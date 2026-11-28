@@ -1075,7 +1075,12 @@
     "deleteInUse": "Remove or change monitors using this machine before deleting it.",
     "featureDisabled": "The machine page is disabled",
     "enableFeature": "Enable machine page",
-    "openFeatureSettings": "Presentation settings"
+    "openFeatureSettings": "Presentation settings",
+    "publicAfterFirstReport": "Will appear on public pages after the first report.",
+    "pauseAgentTitle": "Pause Agent",
+    "pauseAgentWarning": "This machine has {count} active Agent host monitors. Pausing only the machine will make them appear as offline failures on the status page.",
+    "pauseLinkedMonitors": "Also pause these {count} Agent host monitors",
+    "pauseAgentConfirm": "Pause"
   },
   "quick": {
     "lastPush": "Last heartbeat",
@@ -1902,7 +1907,8 @@
     "invalidJsonObject": "Enter a valid JSON object. Use '{}' when no extra options are needed.",
     "clearBody": "Clear extra options",
     "localEndpointHint": "HTTP/HTTPS, localhost and private addresses are supported. Local addresses refer to the backend host; a cloud Worker cannot reach your computer directly. HTTP sends keys unencrypted.",
-    "channelPublicNameHint": "Public models are grouped under this name. Do not include sensitive information."
+    "channelPublicNameHint": "Public models are grouped under this name. Do not include sensitive information.",
+    "publicAfterFirstCheck": "Will appear publicly after the first scheduled check."
   },
   "checkQueue": {
     "title": "Queue batching",

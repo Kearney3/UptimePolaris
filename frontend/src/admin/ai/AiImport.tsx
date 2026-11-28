@@ -217,7 +217,7 @@ export function ImportModels({ channel, existing, onClose, onAdded }: { channel:
             ) : null}
           </section>
         </DrawerBody>
-        <DrawerFooter className="border-t border-[var(--polaris-line)]">
+        <DrawerFooter className="border-t border-[var(--polaris-line)] bg-[var(--polaris-card)]">
           <Button variant="light" isDisabled={busy} onPress={onClose}>
             {action('cancel')}
           </Button>

@@ -153,7 +153,7 @@ func TestBuiltinThemePublicConfig(t *testing.T) {
 	expectStatus(t, code, 201, machine)
 	code, result = s.request(t, "POST", "/api/admin/agents/visibility", Object{"ids": []string{str(machine, "id")}, "is_public": true}, true)
 	expectStatus(t, code, 200, result)
-	if err := s.app.store.put(context.Background(), "machine", str(machine, "id"), Object{"region": "private city, US"}); err != nil {
+	if err := s.app.store.put(context.Background(), "machine", str(machine, "id"), Object{"region": "private city, US", "reported_at": 1}); err != nil {
 		t.Fatal(err)
 	}
 	country := func() Object {

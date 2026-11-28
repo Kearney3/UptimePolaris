@@ -1075,7 +1075,12 @@
     "deleteInUse": "请先删除或更换使用此机器的监控，再删除机器。",
     "featureDisabled": "机器展示页尚未开启",
     "enableFeature": "开启机器展示页",
-    "openFeatureSettings": "展示设置"
+    "openFeatureSettings": "展示设置",
+    "publicAfterFirstReport": "将在完成首次上报后显示在公开页面",
+    "pauseAgentTitle": "停用 Agent",
+    "pauseAgentWarning": "该机器关联了 {count} 条运行中的 Agent 主机监控。仅停用机器会导致这些监控在状态页显示为离线故障。",
+    "pauseLinkedMonitors": "同时暂停这 {count} 条关联的 Agent 主机监控",
+    "pauseAgentConfirm": "确认停用"
   },
   "quick": {
     "lastPush": "最近上报",
@@ -1902,7 +1907,8 @@
     "invalidJsonObject": "请填写有效的 JSON 对象；不需要附加参数时填写 '{}'。",
     "clearBody": "清除附加参数",
     "localEndpointHint": "支持 HTTP/HTTPS、localhost 和内网地址。本地地址指向后端所在机器；云端 Worker 无法直连你的电脑。HTTP 会明文传输密钥。",
-    "channelPublicNameHint": "公开模型会使用此名称分组，请勿填写敏感信息。"
+    "channelPublicNameHint": "公开模型会使用此名称分组，请勿填写敏感信息。",
+    "publicAfterFirstCheck": "完成首次定时检查后将公开显示"
   },
   "checkQueue": {
     "title": "Queue 分批检查",

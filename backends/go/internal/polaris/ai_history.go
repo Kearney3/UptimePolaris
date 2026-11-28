@@ -140,7 +140,9 @@ func (a *App) aiHistoryRoutes() {
 			return failure("ai_storage_unavailable", 503)
 		}
 		for _, view := range modelViews {
-			views = append(views, publicAIModel(view))
+			if aiModelReady(view) {
+				views = append(views, publicAIModel(view))
+			}
 		}
 		respond(w, 200, Object{"models": views})
 		return nil
@@ -161,6 +163,13 @@ func (a *App) aiHistoryRoutes() {
 			if model == nil || !boolean(model["enabled"]) || !boolean(model["isPublic"]) {
 				return failure("not_found", 404)
 			}
+			view, err := a.aiModelView(r.Context(), model)
+			if err != nil {
+				return failure("ai_storage_unavailable", 503)
+			}
+			if !aiModelReady(view) {
+				return failure("not_found", 404)
+			}
 			if history {
 				days, err := aiHistoryRange(r)
 				if err != nil {
@@ -173,12 +182,13 @@ func (a *App) aiHistoryRoutes() {
 				respond(w, 200, result)
 				return nil
 			}
-			view, err := a.aiModelView(r.Context(), model)
-			if err != nil {
-				return failure("ai_storage_unavailable", 503)
-			}
 			respond(w, 200, Object{"model": publicAIModel(view)})
 			return nil
 		})
 	}
+}
+
+func aiModelReady(view Object) bool {
+	live := object(view["live"])
+	return len(array(view["recent"])) > 0 || live["lastAttemptAt"] != nil && (live["skipReason"] == nil || live["checkedAt"] != nil)
 }

@@ -254,6 +254,7 @@ export function AddAgentPanel({
         </DrawerHeader>
 
         <DrawerBody className="polaris-scroll-x min-h-0 gap-4 py-5">
+          {!detected && (!agent || agent.is_public === 1) ? <p className="text-tiny text-default-500">{t('publicAfterFirstReport')}</p> : null}
           <AnimatePresence initial={false} mode="wait">
           <motion.div key={step} className="flex flex-col gap-4"
             initial={{ opacity: 0, transform: reduced ? 'none' : 'translateX(10px)' }}
@@ -396,7 +397,7 @@ export function AddAgentPanel({
                   {installCommands.map((entry) => (
                     <div key={entry.key} className="flex flex-col gap-1.5">
                       <div className="flex items-center gap-2">
-                        <span className="font-mono text-[11px] font-medium tracking-wide text-default-600">{entry.label}</span>
+                        <span className="font-mono text-tiny font-medium tracking-wide text-default-600">{entry.label}</span>
                         <Button
                           className="ml-auto"
                           size="sm"

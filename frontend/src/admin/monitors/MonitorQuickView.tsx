@@ -85,6 +85,7 @@ function QuickViewBody({
   const paused = m.active === 0;
   const isPush = m.type === 'push';
   const reportedAt = isPush ? m.push_last_received_at ?? 0 : m.checked_at;
+  const awaitingFirstReport = (m.type === 'agent' || m.type === 'push') && (reportedAt === 0 || m.st === 4);
   const tone: Tone = paused ? 'idle' : toneForStatus(m.st);
 
   const statusLabel = paused
@@ -275,19 +276,23 @@ function QuickViewBody({
         />
       </DrawerBody>
 
-      <DrawerFooter className="border-t border-[var(--polaris-line)] px-6 py-3.5">
-        {m.is_public !== 0 ? <Button
-          as={Link}
-          to={`/monitor/${m.num_id}`}
-          size="sm"
-          variant="light"
-          className="mr-auto text-[var(--polaris-ink-2)]"
-          endContent={<ArrowUpRight size={14} />}
-        >
-          {t('quick.openPublic')}
-        </Button> : <span className="mr-auto text-tiny text-default-500">{t('list.private')}</span>}
+      <DrawerFooter className="items-center border-t border-[var(--polaris-line)] bg-[var(--polaris-card)]">
+        {m.is_public === 0 ? (
+          <span className="mr-auto text-tiny text-default-500">{t('list.private')}</span>
+        ) : awaitingFirstReport ? (
+          <span className="mr-auto text-tiny text-default-500">{t('agents.publicAfterFirstReport')}</span>
+        ) : (
+          <Button
+            as={Link}
+            to={`/monitor/${m.num_id}`}
+            variant="light"
+            className="mr-auto text-[var(--polaris-ink-2)]"
+            endContent={<ArrowUpRight size={14} />}
+          >
+            {t('quick.openPublic')}
+          </Button>
+        )}
         <Button
-          size="sm"
           variant="bordered"
           startContent={busy ? <Loader2 className="animate-spin" size={15} /> : paused ? <Play size={15} /> : <Pause size={15} />}
           isDisabled={busy}
@@ -295,7 +300,7 @@ function QuickViewBody({
         >
           {paused ? t('action.resume') : t('action.pause')}
         </Button>
-        <Button size="sm" color="primary" startContent={<Pencil size={14} />} onPress={onEdit}>
+        <Button color="primary" startContent={<Pencil size={14} />} onPress={onEdit}>
           {t('action.edit')}
         </Button>
       </DrawerFooter>

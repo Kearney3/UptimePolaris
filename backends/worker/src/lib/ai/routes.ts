@@ -1,6 +1,6 @@
 import { Hono } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
-import type { AiManualResult } from '../../../../../shared/ai-management';
+import { hasScheduledAiCheck, type AiManualResult } from '../../../../../shared/ai-management';
 import type { Env } from '../../types';
 import { loadPresentation } from '../presentation/store';
 import { getDB } from '../db/factory';
@@ -55,13 +55,13 @@ aiRoutes.get('/api/admin/ai/models/:id/history', async c => {
 });
 aiRoutes.get('/api/public/ai/models', async c => {
   c.header('cache-control','private, no-store');
-  try { return c.json({ models: (await new AiStore(getDB(c.env)).models()).filter(model => model.enabled && model.isPublic).map(publicAiModel) }); }
+  try { return c.json({ models: (await new AiStore(getDB(c.env)).models()).filter(model => model.enabled && model.isPublic && hasScheduledAiCheck(model)).map(publicAiModel) }); }
   catch (error) { if ((error as { code?: string })?.code === '42P01' || /no such table: ai_/i.test(String(error))) return c.json({ models: [] }); throw error; }
 });
 for (const history of [false,true]) aiRoutes.get(`/api/public/ai/models/:id${history ? '/history' : ''}`, async c => {
   c.header('cache-control','private, no-store');
   const model = await new AiStore(getDB(c.env)).model(c.req.param('id')!);
-  if (!model.enabled || !model.isPublic) throw new AiError('not_found',404);
+  if (!model.enabled || !model.isPublic || !hasScheduledAiCheck(model)) throw new AiError('not_found',404);
   return history ? c.json(await aiHistory(c.env,model.id,aiHistoryDays(c.req.query('days')))) : c.json({ model: publicAiModel(model) });
 });
 

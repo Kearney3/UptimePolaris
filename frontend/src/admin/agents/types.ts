@@ -119,6 +119,7 @@ export interface AgentProbeJobRow {
 
 export interface AgentDetailResponse {
   agent: FleetAgent;
+  active_host_monitor_count: number;
   gpus_json?: string | null;
   sensors_json?: string | null;
   containers_json?: string | null;

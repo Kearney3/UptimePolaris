@@ -173,6 +173,7 @@ export function AgentDetailDialog({
               <span className="truncate text-medium font-semibold">{agent?.name ?? ''}</span>
               {agent ? <StatusPill tone={liveTone} label={liveLabel} pulse={liveState === 'offline'} /> : null}
             </span>
+            {agent?.is_public === 1 && agent.last_reported_at === null ? <span className="text-tiny font-normal text-default-500">{t('publicAfterFirstReport')}</span> : null}
             <span className="truncate text-tiny font-normal text-default-500">
               {agent ? [agent.os, agent.arch, agent.kernel].filter(Boolean).join(' · ') || t('never') : ''}
             </span>
@@ -363,11 +364,11 @@ export function AgentDetailDialog({
         </DrawerBody>
 
         <DrawerFooter className="border-t border-[var(--polaris-line)] bg-[var(--polaris-card)]">
-          <Button variant="flat" startContent={<Pencil size={15} />} onPress={() => agent && onEdit(agent)}>
-            {t('editTitle')}
-          </Button>
           <Button variant="light" onPress={onClose}>
             {t('close')}
+          </Button>
+          <Button variant="flat" startContent={<Pencil size={15} />} onPress={() => agent && onEdit(agent)}>
+            {t('editTitle')}
           </Button>
         </DrawerFooter>
       </DrawerContent>

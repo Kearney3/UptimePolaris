@@ -29,7 +29,7 @@ import {
   MoreHorizontal,
   Pencil,
   Plus,
-  RotateCw,
+  RefreshCw,
   Search,
   SearchCheck,
   SquareTerminal,
@@ -409,7 +409,7 @@ function AgentFleetPage() {
             <Button
               size="sm"
               variant="flat"
-              startContent={<RotateCw size={15} />}
+              startContent={<RefreshCw size={15} />}
               isDisabled={batchRunning !== null || busy !== null}
               isLoading={batchRunning === 're_report'}
               onPress={() => void runBatch('re_report')}
@@ -531,7 +531,7 @@ function AgentFleetPage() {
                 aria-label={t('refresh')}
                 onPress={() => void load()}
               >
-                <RotateCw size={16} />
+                <RefreshCw size={16} />
               </Button>
               <Button color="primary" size="sm" startContent={<Plus size={16} />} onPress={() => setAddOpen(true)}>
                 {t('enroll')}
@@ -942,6 +942,7 @@ function AgentRow({
                     .join(' · ') || agent.isp || '—'}
                 </span>
               </span>
+              {agent.active && agent.is_public === 1 && needsInstall ? <span className="truncate text-tiny text-default-500">{t('publicAfterFirstReport')}</span> : null}
               {taxonomyLabel ? <span className="truncate text-tiny text-default-500">{taxonomyLabel}</span> : null}
               {visibilityEnabled && agent.is_public !== 1 ? <span className="flex items-center gap-1 text-tiny text-default-500"><EyeOff size={12} />{adminT('list.private')}</span> : null}
               {!needsInstall ? <div className="mt-1 md:hidden">

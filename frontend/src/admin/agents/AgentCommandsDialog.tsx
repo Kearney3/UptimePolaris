@@ -63,24 +63,22 @@ export function AgentCommandsDialog({ agent, onClose, onCommandsLoaded, onUpdate
   return (
     <Drawer isOpen onClose={onClose} placement="right" size="lg" scrollBehavior="inside">
       <DrawerContent className="bg-[var(--polaris-panel)]">
-        <DrawerHeader className="flex flex-col gap-1 border-b border-[var(--polaris-line)] px-6 py-5">
-          <span className="flex items-center gap-2 text-[16px]"><SquareTerminal size={18} />{t('sectionCommands')}</span>
+        <DrawerHeader className="flex flex-col gap-1 border-b border-[var(--polaris-line)] bg-[var(--polaris-card)] px-6 py-5">
+          <span className="flex items-center gap-2 text-medium font-semibold"><SquareTerminal size={18} />{t('sectionCommands')}</span>
           <span className="pr-6 text-[13px] font-normal text-[var(--polaris-ink-3)]">{agent.name}</span>
         </DrawerHeader>
         <DrawerBody className="gap-5 px-6 py-5">
-          <Button variant="bordered" startContent={<SearchCheck size={15} />} isLoading={updateCheck.checking} isDisabled={updateCheck.checking} onPress={() => void updateCheck.check()}>{updateCheck.checking ? adminT('versionStatus.checking') : t('commandCheckUpdate')}</Button>
           {!history && !error ? <div role="status" className="flex items-center gap-2 py-6 text-small text-default-500"><Loader2 size={16} className="animate-spin" />{t('loading')}</div> : null}
           {error ? <div role="alert" className="polaris-well space-y-2 px-4 py-3 text-[13px] text-danger-600"><p>{errorMessage(error)}</p><Button size="sm" variant="light" onPress={refresh}>{adminT('action.retry')}</Button></div> : null}
           {blocked ? <p className="polaris-well px-4 py-3 text-[13px] leading-relaxed text-[var(--polaris-ink-3)]">{blocked}</p> : null}
-          {history ? (
-            <div className="grid grid-cols-2 gap-2">
-              {ACTIONS.map(({ action, label, icon: Icon }) => (
-                <Button key={action} variant="bordered" className="h-11 justify-start" startContent={busy === action ? <Loader2 size={15} className="animate-spin" /> : <Icon size={15} />} isDisabled={busy !== null || Boolean(blocked) || Boolean(error) || history.commands.some(row => row.action === action && (row.state === 'pending' || row.state === 'leased')) || action === 'upgrade' && agent.version_state !== 'behind'} onPress={() => void issue(action)}>
-                  {t(label)}
-                </Button>
-              ))}
-            </div>
-          ) : null}
+          <div className="grid grid-cols-2 gap-2">
+            <Button variant="bordered" className="h-11 w-full justify-start" startContent={updateCheck.checking ? <Loader2 size={15} className="animate-spin" /> : <SearchCheck size={15} />} isDisabled={updateCheck.checking} onPress={() => void updateCheck.check()}>{updateCheck.checking ? adminT('versionStatus.checking') : t('commandCheckUpdate')}</Button>
+            {ACTIONS.map(({ action, label, icon: Icon }) => (
+              <Button key={action} variant="bordered" className="h-11 w-full justify-start" startContent={busy === action ? <Loader2 size={15} className="animate-spin" /> : <Icon size={15} />} isDisabled={!history || busy !== null || Boolean(blocked) || Boolean(error) || history.commands.some(row => row.action === action && (row.state === 'pending' || row.state === 'leased')) || action === 'upgrade' && agent.version_state !== 'behind'} onPress={() => void issue(action)}>
+                {t(label)}
+              </Button>
+            ))}
+          </div>
           {history ? <section className="min-w-0">
             <div className="mb-3 flex items-center justify-between gap-3">
               <h3 className="text-[13px] font-semibold">{t('commandHistory')}</h3>
@@ -103,7 +101,7 @@ export function AgentCommandsDialog({ agent, onClose, onCommandsLoaded, onUpdate
             </ul>}
           </section> : null}
         </DrawerBody>
-        <DrawerFooter className="border-t border-[var(--polaris-line)]"><Button variant="light" onPress={onClose}>{t('close')}</Button></DrawerFooter>
+        <DrawerFooter className="border-t border-[var(--polaris-line)] bg-[var(--polaris-card)]"><Button variant="light" onPress={onClose}>{t('close')}</Button></DrawerFooter>
       </DrawerContent>
     </Drawer>
   );

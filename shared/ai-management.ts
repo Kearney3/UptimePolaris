@@ -48,6 +48,10 @@ export interface AiModel {
   recent?: AiRecentCheck[];
 }
 
+export function hasScheduledAiCheck(model: Pick<AiModel, 'live' | 'recent'>): boolean {
+  return (model.recent?.length ?? 0) > 0 || model.live.lastAttemptAt != null && (model.live.skipReason == null || model.live.checkedAt != null);
+}
+
 export interface AiModelInput {
   channelId: string;
   name: string;

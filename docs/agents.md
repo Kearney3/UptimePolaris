@@ -17,6 +17,8 @@
 
 ## 安装与首次上报
 
+首次指标上报前，机器及其 Agent 主机监控仅在后台可见，状态为等待首次上报。完成上报后，已启用且设为公开的资源自动显示在公开页。停用机器时，若有关联的运行中主机监控，确认窗口默认勾选同时暂停；取消勾选则这些监控仍运行，可能显示为离线故障。重新启用机器不会自动恢复已暂停的监控。
+
 1. 在后台 **设置 → 展示设置** 开启机器展示页（如未开启），进入 **Agent 管理** 新建机器。
 2. 在正式访问域名下复制对应平台的安装命令并在目标机器执行（系统级安装需管理员权限）。
 3. 运行 `pa status` 确认状态，回到控制台查看首次上报。
@@ -149,6 +151,8 @@ Docker 部署请在宿主机执行 `docker compose down`。也可使用原安装
 `polaris-agent` is the host agent for Uptime Polaris, with `pa` as its short command. Both operate the same binary, config, and service.
 
 ### Install and first report
+
+Before the first metrics report, the machine and its Agent host monitors remain visible only in the console, waiting for a report. Enabled resources marked public appear automatically afterward. Pausing a machine with active linked host monitors opens a confirmation with “also pause” selected by default. Deselecting it leaves those monitors running and may show offline failures. Re-enabling the machine does not automatically resume paused monitors.
 
 1. Enable the machine page under **Settings → Presentation**, then add a machine under **Agent management**.
 2. Copy the platform install command from your production origin and run it on the target host (elevated for `system` mode).

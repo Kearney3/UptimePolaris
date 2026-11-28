@@ -9,7 +9,7 @@ import clsx from 'clsx';
 import { Bot, Copy, Download, Eye, EyeOff, History, MoreHorizontal, Pause, Pencil, Play, Plus, SearchCheck, Trash2, X } from 'lucide-react';
 import { useEffect, useRef } from 'react';
 import { useFormatter, useTranslations } from 'use-intl';
-import type { AiChannel, AiModel } from '../../../../shared/ai-management';
+import { hasScheduledAiCheck, type AiChannel, type AiModel } from '../../../../shared/ai-management';
 import { EmptyState } from '../components/ConsolePrimitives';
 import { PulseArt, SearchArt } from '../components/illustrations';
 import { ListFooter, ListFrame, ListToolbar, ManualResult, SortSelect, availabilityInk } from './AiParts';
@@ -317,6 +317,7 @@ function ModelRow({
                 </Tooltip>
               )}
             </div>
+            {model.enabled && model.isPublic && !hasScheduledAiCheck(model) ? <p className="text-tiny text-default-500">{t('publicAfterFirstCheck')}</p> : null}
             <p className="mt-0.5 truncate font-mono text-[12px] text-[var(--polaris-ink-3)]" title={model.modelId}>
               {model.modelId}
             </p>

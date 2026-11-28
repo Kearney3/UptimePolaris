@@ -74,6 +74,10 @@ try {
   assert.equal(fallback.data.presentation.configured, true);
   assert.equal(fallback.data.presentation.kind, 'monitor');
   assert.equal((await req('unknown.example.com', '/api/public/status')).data.monitors.length, 1);
+  assert.deepEqual((await req('servers.example.com', '/api/public/servers')).data.servers, []);
+  assert.equal((await req('servers.example.com', '/api/public/servers/' + machine.id)).status, 404);
+  await db.prepare('INSERT INTO machine_live(agent_id,reported_at,updated_at) VALUES(?,?,?)').bind(machine.id,Math.floor(Date.now()/1000),Math.floor(Date.now()/1000)).run();
+  await write('/api/admin/agents/visibility', 'POST', { ids: [machine.id], is_public: true });
   const servers = await req('servers.example.com', '/api/public/servers');
   assert.deepEqual(servers.data.servers.map(server => server.id), [machine.id]);
   assert.equal((await req('servers.example.com', `/api/public/servers/${hiddenMachine.id}`)).status, 404);

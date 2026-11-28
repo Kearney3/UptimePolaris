@@ -981,6 +981,10 @@ func (a *App) passiveCheck(ctx context.Context, m Object) error {
 		return e
 	}
 	defer a.store.release(context.Background(), "monitor:"+id, owner, now+5)
+	ready, err := a.externalMonitorReady(ctx, m)
+	if err != nil || !ready {
+		return err
+	}
 	result := CheckResult{Status: 4, Message: "waiting for first report"}
 	if str(m, "type") == "push" {
 		p, e := a.store.get(ctx, "push", id)

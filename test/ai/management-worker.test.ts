@@ -14,6 +14,7 @@ import { runTick } from '../../backends/worker/src/lib/jobs/tick';
 import { verifyProtocolUpgrade } from './protocol-upgrade';
 import { aiOptionsScenario } from './options-worker.test';
 import type { Env } from '../../backends/worker/src/types';
+import { hasScheduledAiCheck, type AiModelLive } from '../../shared/ai-management';
 
 export async function workerApiScenario(env: Env, inspect: (id: string) => Promise<string>) {
   let cookie = '', calls = 0, nextStatus = 200, nextBody: unknown = { choices: [{ message: { content: 'OK' } }] };
@@ -54,7 +55,7 @@ export async function workerApiScenario(env: Env, inspect: (id: string) => Promi
     const setup = await request('POST', '/api/auth/setup', { credential: env.ADMIN_TOKEN, username: 'ai-owner', password: 'fixture-owner-password' }, 'none');
     assert.equal(setup.status, 200, JSON.stringify(setup.body));
     const presentation = await loadPresentation(env);
-    await savePresentation(env, { ...presentation.config, aiEnabled: true }, presentation.revision);
+    await savePresentation(env, { ...presentation.config, aiEnabled: true, aiOnMonitorPage: true }, presentation.revision);
     cookie = setup.response.headers.get('set-cookie')!.split(';')[0];
     for (const path of ['/api/admin/ai/channels', '/api/admin/ai/models']) {
       for (const method of ['GET', 'POST', 'PUT', 'DELETE']) await expect(method, path + (method === 'PUT' || method === 'DELETE' ? '/missing' : ''), method === 'GET' ? undefined : {}, 401, 'unauthorized', 'none');
@@ -143,14 +144,22 @@ export async function workerApiScenario(env: Env, inspect: (id: string) => Promi
       const nativePath = `/api/admin/ai/channels/${native.id}`;
       native = (await expect('PUT', nativePath, { ...native, name: `${fixture.protocol} edited` }, 200)).body.channel;
       assert.equal(native.protocol, fixture.protocol);
-      const nativeModel = (await expect('POST', '/api/admin/ai/models', { channelId: native.id, name: 'Native', modelId: 'fixture-model' }, 201)).body.model;
+      const nativeModel = (await expect('POST', '/api/admin/ai/models', { channelId: native.id, name: 'Native', modelId: 'fixture-model', isPublic: true }, 201)).body.model;
+      const publicPath = '/api/public/ai/models/' + nativeModel.id;
+      assert.equal((await expect('GET', '/api/public/ai/models', undefined, 200, undefined, 'none')).body.models.length, 0);
+      await expect('GET', publicPath, undefined, 404, 'not_found', 'none');
+      await expect('GET', publicPath + '/history', undefined, 404, 'not_found', 'none');
       if (fixture.protocol === 'gemini') await expect('POST', '/api/admin/ai/models', { channelId: native.id, name: 'Invalid path', modelId: 'models/fixture-model' }, 400, 'invalid_ai_model_id');
       assert.equal((await expect('POST', `${nativePath}/test`, { revision: native.revision }, 200)).body.result.outcome, 'ok');
       assert.equal((await expect('POST', `/api/admin/ai/models/${nativeModel.id}/check`, { revision: nativeModel.revision, channelRevision: native.revision, confirmPaid: true }, 200)).body.result.outcome, 'ok');
+      await expect('GET', publicPath, undefined, 404, 'not_found', 'none');
       assert.equal((await runTick(env, Math.floor(Date.now()/60000)*60 + index*60)).status, 'completed');
       const live = (await new AiStore(getDB(env)).model(nativeModel.id)).live;
       assert.equal(live.outcome, 'ok', fixture.protocol);
       assert.equal(live.total, 1);
+      await expect('GET', publicPath, undefined, 200, undefined, 'none');
+      await expect('GET', publicPath + '/history', undefined, 200, undefined, 'none');
+      assert.equal((await expect('GET', '/api/public/ai/models', undefined, 200, undefined, 'none')).body.models.length, 1);
       await expect('DELETE', nativePath, { revision: native.revision }, 200);
     }
     await expect('POST', '/api/admin/ai/channels', { ...input, protocol: 'unsupported' }, 400, 'invalid_request');
@@ -159,6 +168,14 @@ export async function workerApiScenario(env: Env, inspect: (id: string) => Promi
 }
 
 export async function runD1() {
+  for (const [live, recent, ready] of [
+    [{ lastAttemptAt: null }, [], false],
+    [{ lastAttemptAt: 100, skipReason: 'channel_backoff' }, [], false],
+    [{ lastAttemptAt: 100, skipReason: 'budget_exhausted' }, [], false],
+    [{ lastAttemptAt: 100 }, [], true],
+    [{ lastAttemptAt: 100, checkedAt: 50, skipReason: 'channel_backoff' }, [], true],
+    [{}, [{ checkedAt: 50, outcome: 'ok', latencyMs: 1, statusCode: 200 }], true],
+  ] as const) assert.equal(hasScheduledAiCheck({ live: live as AiModelLive, recent: [...recent] }), ready);
   for (const fixture of JSON.parse(readFileSync('test/fixtures/ai-url-policy.json', 'utf8'))) {
     if (fixture.valid) assert.doesNotThrow(() => aiBaseUrl(fixture.url), fixture.url);
     else assert.throws(() => aiBaseUrl(fixture.url), /invalid_ai_url/, fixture.url);

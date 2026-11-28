@@ -529,7 +529,7 @@ function GroupForm({
             </p>
           ) : null}
         </DrawerBody>
-        <DrawerFooter>
+        <DrawerFooter className="border-t border-[var(--polaris-line)] bg-[var(--polaris-card)]">
           <Button variant="light" isDisabled={busy} onPress={onClose}>
             {t('action.cancel')}
           </Button>

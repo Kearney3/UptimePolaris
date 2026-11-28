@@ -1075,7 +1075,12 @@
     "deleteInUse": "이 머신을 사용하는 모니터를 삭제하거나 변경한 후 머신을 삭제하세요.",
     "featureDisabled": "머신 페이지가 꺼져 있습니다",
     "enableFeature": "머신 페이지 켜기",
-    "openFeatureSettings": "표시 설정"
+    "openFeatureSettings": "표시 설정",
+    "publicAfterFirstReport": "첫 보고를 받은 후 공개 페이지에 표시됩니다.",
+    "pauseAgentTitle": "Agent 중지",
+    "pauseAgentWarning": "이 머신에 활성 Agent 호스트 모니터 {count}개가 연결되어 있습니다. 머신만 중지하면 상태 페이지에 해당 모니터가 오프라인 장애로 표시됩니다.",
+    "pauseLinkedMonitors": "연결된 Agent 호스트 모니터 {count}개도 일시 중지",
+    "pauseAgentConfirm": "중지 확인"
   },
   "quick": {
     "lastPush": "마지막 수신",
@@ -1902,7 +1907,8 @@
     "invalidJsonObject": "유효한 JSON 객체를 입력하세요. 추가 옵션이 없으면 '{}'를 사용하세요.",
     "clearBody": "추가 옵션 지우기",
     "localEndpointHint": "HTTP/HTTPS, localhost 및 사설 주소를 지원합니다. 로컬 주소는 백엔드 호스트를 가리키며 클라우드 Worker는 사용자 컴퓨터에 직접 연결할 수 없습니다. HTTP는 키를 평문으로 전송합니다.",
-    "channelPublicNameHint": "공개 모델은 이 이름으로 그룹화됩니다. 민감한 정보를 넣지 마세요."
+    "channelPublicNameHint": "공개 모델은 이 이름으로 그룹화됩니다. 민감한 정보를 넣지 마세요.",
+    "publicAfterFirstCheck": "첫 정기 검사 완료 후 공개됩니다."
   },
   "checkQueue": {
     "title": "Queue 일괄 확인",

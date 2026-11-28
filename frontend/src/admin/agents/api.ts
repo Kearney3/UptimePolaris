@@ -26,10 +26,10 @@ export const agentsApi = {
       body: JSON.stringify({ name }),
     }),
   /** Pause or resume an agent. / 暂停或恢复 Agent。 */
-  setAgentActive: (id: string, active: boolean) =>
-    request<{ ok: true; active: boolean }>(`/api/admin/agents/${encodeURIComponent(id)}/active`, {
+  setAgentActive: (id: string, active: boolean, pause_monitors = false) =>
+    request<{ ok: true; active: boolean; paused_monitors: number }>(`/api/admin/agents/${encodeURIComponent(id)}/active`, {
       method: 'POST',
-      body: JSON.stringify({ active }),
+      body: JSON.stringify({ active, pause_monitors }),
     }),
   /** Take an agent in or out of edge probe rotation. / 将 Agent 加入或移出边缘探测轮转。 */
   setAgentProbeEnabled: (id: string, enabled: boolean) =>

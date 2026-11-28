@@ -749,7 +749,7 @@ function ChannelForm({
             </p>
           ) : null}
         </DrawerBody>
-        <DrawerFooter>
+        <DrawerFooter className="border-t border-[var(--polaris-line)] bg-[var(--polaris-card)]">
           <Button variant="light" onPress={onClose}>
             {t('action.cancel')}
           </Button>

@@ -22,6 +22,7 @@ func runAIManagement(t *testing.T, s *testServer) {
 	if err := s.app.store.mutate(context.Background(), func(tx *transaction) error {
 		cfg := defaultPresentation()
 		cfg["aiEnabled"] = true
+		cfg["aiOnMonitorPage"] = true
 		return tx.put("config", "presentation", Object{"config": cfg, "revision": uuid()})
 	}); err != nil {
 		t.Fatal(err)
@@ -269,7 +270,12 @@ func runAIManagement(t *testing.T, s *testServer) {
 		if native["protocol"] != protocol {
 			t.Fatal(native)
 		}
-		nativeModel := object(req("POST", prefix+"models", Object{"name": "Native", "channelId": native["id"], "modelId": "fixture-model"}, 201, "")["model"])
+		nativeModel := object(req("POST", prefix+"models", Object{"name": "Native", "channelId": native["id"], "modelId": "fixture-model", "isPublic": true}, 201, "")["model"])
+		publicPath := "/api/public/ai/models/" + str(nativeModel, "id")
+		code, publicResult := s.request(t, "GET", publicPath, nil, false)
+		expectStatus(t, code, 404, publicResult)
+		code, publicResult = s.request(t, "GET", publicPath+"/history", nil, false)
+		expectStatus(t, code, 404, publicResult)
 		if protocol == "gemini" {
 			req("POST", prefix+"models", Object{"name": "Invalid path", "channelId": native["id"], "modelId": "models/fixture-model"}, 400, "invalid_ai_model_id")
 		}
@@ -279,10 +285,21 @@ func runAIManagement(t *testing.T, s *testServer) {
 		if result := object(req("POST", prefix+"models/"+str(nativeModel, "id")+"/check", Object{"revision": nativeModel["revision"], "channelRevision": native["revision"], "confirmPaid": true}, 200, "")["result"]); result["outcome"] != "ok" {
 			t.Fatal(result)
 		}
+		code, publicResult = s.request(t, "GET", publicPath, nil, false)
+		expectStatus(t, code, 404, publicResult)
 		s.app.aiCycle(context.Background(), true)
 		live := object(object(req("GET", prefix+"models/"+str(nativeModel, "id"), nil, 200, "")["model"])["live"])
 		if live["outcome"] != "ok" || integer(live, "total") != 1 {
 			t.Fatal("native scheduled check", protocol, live)
+		}
+		code, publicResult = s.request(t, "GET", publicPath, nil, false)
+		expectStatus(t, code, 200, publicResult)
+		code, publicResult = s.request(t, "GET", publicPath+"/history", nil, false)
+		expectStatus(t, code, 200, publicResult)
+		code, publicResult = s.request(t, "GET", "/api/public/ai/models", nil, false)
+		expectStatus(t, code, 200, publicResult)
+		if len(array(publicResult["models"])) != 1 {
+			t.Fatal("scheduled model not public", publicResult)
 		}
 		req("DELETE", nativePath, Object{"revision": native["revision"]}, 200, "")
 	}
@@ -290,6 +307,25 @@ func runAIManagement(t *testing.T, s *testServer) {
 	bad["protocol"] = "unsupported"
 	req("POST", prefix+"channels", bad, 400, "invalid_request")
 	runAIOptions(t, s)
+}
+
+func TestAIModelPublicationReadiness(t *testing.T) {
+	for _, row := range []struct {
+		live   Object
+		recent []any
+		ready  bool
+	}{
+		{Object{"lastAttemptAt": nil}, nil, false},
+		{Object{"lastAttemptAt": 100, "skipReason": "channel_backoff"}, nil, false},
+		{Object{"lastAttemptAt": 100, "skipReason": "budget_exhausted"}, nil, false},
+		{Object{"lastAttemptAt": 100}, nil, true},
+		{Object{"lastAttemptAt": 100, "checkedAt": 50, "skipReason": "channel_backoff"}, nil, true},
+		{Object{}, []any{Object{"checkedAt": 50}}, true},
+	} {
+		if got := aiModelReady(Object{"live": row.live, "recent": row.recent}); got != row.ready {
+			t.Fatal(row, got)
+		}
+	}
 }
 
 func TestAIManagementSQLite(t *testing.T) {

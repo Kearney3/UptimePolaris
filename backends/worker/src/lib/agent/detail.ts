@@ -30,6 +30,7 @@ export interface AgentHistoryPoint {
 
 export interface AgentDetail {
   agent: FleetAgent;
+  active_host_monitor_count: number;
   gpus_json?: string;
   sensors_json?: string;
   containers_json?: string;
@@ -92,8 +93,8 @@ export async function loadAgentDetail(env: Env, agentId: string, now: number): P
   const agent = (await loadFleet(env, now)).find((row) => row.id === agentId);
   if (!agent) return null;
 
-  const monitors = await db.query<{ id: string; name: string; options_json: string }>(
-    db.type === 'postgres' ? "SELECT id,name,options_json FROM monitors WHERE agent_id=$1 AND type='agent'" : "SELECT id,name,options_json FROM monitors WHERE agent_id=? AND type='agent'", [agentId]);
+  const monitors = await db.query<{ id: string; name: string; options_json: string; active: number }>(
+    db.type === 'postgres' ? "SELECT id,name,options_json,active FROM monitors WHERE agent_id=$1 AND type='agent'" : "SELECT id,name,options_json,active FROM monitors WHERE agent_id=? AND type='agent'", [agentId]);
   const liveState: LiveState = monitors.length ? await loadLiveFresh(env) : {};
 
   const [recent, daily, probeTargets, probeJobs] = await Promise.all([
@@ -110,6 +111,7 @@ export async function loadAgentDetail(env: Env, agentId: string, now: number): P
 
   return {
     agent,
+    active_host_monitor_count: monitors.filter(row => row.active === 1).length,
     ...(monitor.gpus_json == null ? {} : { gpus_json: monitor.gpus_json }),
     ...(monitor.sensors_json == null ? {} : { sensors_json: monitor.sensors_json }),
     ...(monitor.containers_json == null ? {} : { containers_json: monitor.containers_json }),

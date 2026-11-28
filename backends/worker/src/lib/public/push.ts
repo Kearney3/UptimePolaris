@@ -6,6 +6,7 @@ import { safeEqual, sha256Hex } from '../auth/service';
 import { getDB } from '../db/factory';
 import { heartbeatSQL } from '../db/sql/heartbeat';
 import { monitorSQL } from '../db/sql/monitors';
+import { visibilityRevisionWrite } from './cache';
 
 export const pushRoutes = new Hono<{ Bindings: Env }>();
 
@@ -42,10 +43,13 @@ pushRoutes.post('/:id', bodyLimit({
   if (parsed.error !== undefined) return c.json({ error: parsed.error }, 400);
 
   const now = Math.floor(Date.now() / 1000);
-  const saved = await db.execute(heartbeatSQL[db.type].pushUpsert, [
+  const previous = await db.queryOne(`SELECT ts FROM push_heartbeats WHERE monitor_id=${db.type === 'postgres' ? '$1' : '?'}`, [monitor.id]);
+  const write = { sql: heartbeatSQL[db.type].pushUpsert, params: [
     monitor.id, now, parsed.report.status, parsed.report.message, 0, monitor.id, monitor.push_token,
-  ]);
-  if (!saved.rowsAffected) {
+  ] };
+  const saved = previous ? (await db.execute(write.sql, write.params)).rowsAffected
+    : (await db.commit([write, visibilityRevisionWrite(now, db.type === 'postgres')]))[0];
+  if (!saved) {
     c.header('www-authenticate', 'Bearer');
     return c.json({ error: 'unauthorized' }, 401);
   }

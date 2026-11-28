@@ -11,7 +11,7 @@ import { getProbeSourceState } from '../public/probe-source';
 import { readAll } from '../settings/store';
 import { clampInteger } from '../util';
 import { overallAvailability } from './daily-stats';
-import { lastD1Meta, loadAllMonitors, loadHeartbeats, loadLive, loadPushHeartbeats, loadUptime, logMeta } from './store';
+import { lastD1Meta, loadAllMonitors, loadHeartbeats, loadLive, loadPushHeartbeats, loadUptime, logMeta, pendingExternalMonitors } from './store';
 
 overviewRoutes.get('/api/events', async (c) => {
   c.header('cache-control', 'private, no-store');
@@ -52,13 +52,14 @@ overviewRoutes.get('/api/overview', async (c) => {
   const now = Math.floor(Date.now() / 1000);
 
   const counts = { total: monitors.length, up: 0, warn: 0, down: 0, pending: 0, paused: 0 };
+  const pending = await pendingExternalMonitors(c.env, monitors);
 
   const rows = monitors.map((m) => {
     const days = history.get(m.id) ?? [];
     const entry = live[m.id];
 
     /** Null means no completed observation; a new monitor is not an outage. / Null 表示尚无完成的观测；新监控不应视为故障。 */
-    const st = entry && entry.ts > 0 ? entry.st : null;
+    const st = pending.has(m.id) ? 4 : entry && entry.ts > 0 ? entry.st : null;
 
     // A paused monitor is counted as paused and nothing else; folding it into
     // "down" would make pausing a monitor look like an outage.

@@ -41,6 +41,7 @@ import {
   loadLiveFresh,
   loadMonitors,
   loadPushHeartbeats,
+  pendingExternalMonitors,
   prepareAvailabilityDayWrites,
   prepareHeartbeatWrites,
 } from '../monitor/store';
@@ -354,6 +355,7 @@ export async function runClaimedTick(env: Env, now: number, tickOwner: string, e
    * 一次读取所有 Push 心跳；公共端点写独立行而非 live_state。
    */
   const pushHeartbeats = await loadPushHeartbeats(env);
+  const pendingPushes = await pendingExternalMonitors(env, probeDue.filter(m => m.type === 'push' && !pushHeartbeats.has(m.id)));
 
   /**
    * One snapshot per monitor: primary and add-ons run together so status, latency and add-ons describe the same minute.
@@ -457,6 +459,10 @@ export async function runClaimedTick(env: Env, now: number, tickOwner: string, e
 
   for (let i = 0; i < probeDue.length; i++) {
     const m = probeDue[i];
+    if (pendingPushes.has(m.id)) {
+      next[m.id] = { st: PENDING, ts: 0, v: null, code: 0, msg: 'waiting for first push heartbeat', fails: 0 };
+      continue;
+    }
     const r = results[i];
     if (r.status !== 'fulfilled') {
       if(options.batch)continue;

@@ -1075,7 +1075,12 @@
     "deleteInUse": "請先刪除或更換使用此機器的監控，再刪除機器。",
     "featureDisabled": "機器展示頁尚未開啟",
     "enableFeature": "開啟機器展示頁",
-    "openFeatureSettings": "展示設定"
+    "openFeatureSettings": "展示設定",
+    "publicAfterFirstReport": "將在完成首次回報後顯示於公開頁面",
+    "pauseAgentTitle": "停用 Agent",
+    "pauseAgentWarning": "此機器關聯了 {count} 項運行中的 Agent 主機監控。僅停用機器會令這些監控在狀態頁顯示為離線故障。",
+    "pauseLinkedMonitors": "同時暫停這 {count} 項關聯的 Agent 主機監控",
+    "pauseAgentConfirm": "確認停用"
   },
   "quick": {
     "lastPush": "最近上報",
@@ -1902,7 +1907,8 @@
     "invalidJsonObject": "請填寫有效的 JSON 物件；不需要額外參數時填寫 '{}'。",
     "clearBody": "清除額外參數",
     "localEndpointHint": "支援 HTTP/HTTPS、localhost 及內網地址。本機地址指向後端所在主機；雲端 Worker 無法直連你的電腦。HTTP 會以明文傳送金鑰。",
-    "channelPublicNameHint": "公開模型會以此名稱分組，請勿填寫敏感資料。"
+    "channelPublicNameHint": "公開模型會以此名稱分組，請勿填寫敏感資料。",
+    "publicAfterFirstCheck": "完成首次排程檢查後將公開顯示"
   },
   "checkQueue": {
     "title": "Queue 分批檢查",

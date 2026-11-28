@@ -172,6 +172,14 @@ func (a *App) agentRoutes() {
 					return failure("invalid_"+input, 400)
 				}
 			}
+			if action == "active" {
+				if value, exists := b["pause_monitors"]; exists {
+					if _, ok := value.(bool); !ok {
+						return failure("invalid_request", 400)
+					}
+				}
+			}
+			paused := 0
 			e = a.store.mutate(r.Context(), func(t *transaction) error {
 				agent, e := t.get("agent", r.PathValue("id"))
 				if e != nil {
@@ -182,12 +190,31 @@ func (a *App) agentRoutes() {
 				}
 				agent[field] = b[input]
 				agent["updated_at"] = time.Now().Unix()
+				if action == "active" && b[input] == false && b["pause_monitors"] == true {
+					monitors, err := t.list("monitor")
+					if err != nil {
+						return err
+					}
+					for _, m := range monitors {
+						if str(m, "type") == "agent" && str(m, "agent_id") == str(agent, "id") && boolean(m["active"]) {
+							m["active"], m["updated_at"] = 0, time.Now().Unix()
+							if err = t.put("monitor", str(m, "id"), m); err != nil {
+								return err
+							}
+							paused++
+						}
+					}
+				}
 				return t.put("agent", str(agent, "id"), agent)
 			})
 			if e != nil {
 				return e
 			}
-			respond(w, 200, Object{"ok": true, field: b[input]})
+			response := Object{"ok": true, field: b[input]}
+			if action == "active" {
+				response["paused_monitors"] = paused
+			}
+			respond(w, 200, response)
 			return nil
 		})
 	}
@@ -287,11 +314,15 @@ func (a *App) agentDetail(w http.ResponseWriter, r *http.Request) error {
 		return e
 	}
 	targets, alerts := []Object{}, []Object{}
+	activeHostMonitors := 0
 	for _, m := range monitors {
 		if source, id := checkSource(m); source == "agent" && id == str(agent, "id") {
 			targets = append(targets, Object{"monitor_id": m["id"], "num_id": m["num_id"], "name": m["name"], "type": m["type"], "target": m["target"], "interval_sec": m["interval_sec"], "active": boolean(m["active"])})
 		}
 		if str(m, "type") == "agent" && str(m, "agent_id") == str(agent, "id") {
+			if boolean(m["active"]) {
+				activeHostMonitors++
+			}
 			state, _ := a.store.get(r.Context(), "alert_state", str(m, "id"))
 			for resource, v := range object(options(m)["alerts"]) {
 				rule := clone(object(v))
@@ -325,6 +356,7 @@ func (a *App) agentDetail(w http.ResponseWriter, r *http.Request) error {
 		return e
 	}
 	detail := Object{"agent": a.fleetRow(r.Context(), agent), "install": Object{"token": agent["token"]}, "mounts": mounts, "interfaces": interfaces, "alerts": alerts, "history": history, "probe_targets": targets, "probe_jobs": agentJobs}
+	detail["active_host_monitor_count"] = activeHostMonitors
 	for _, key := range []string{"gpus_json", "sensors_json", "containers_json"} {
 		if machine[key] != nil {
 			detail[key] = machine[key]

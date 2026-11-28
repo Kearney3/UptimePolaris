@@ -2,6 +2,7 @@ import type { Agent, Env } from '../../types';
 import { getDB, withDBScope } from '../db/factory';
 import { writeAgentHistory } from './history';
 import { agentLiveSQL } from '../db/sql/agent';
+import { visibilityRevisionWrite } from '../public/cache';
 import { asBasicReportParams, asReportParams, type AgentRpcFrame } from './protocol';
 
 export function isSupportedFrame(frame: unknown): frame is AgentRpcFrame {
@@ -111,7 +112,9 @@ async function persistReport(
 ): Promise<boolean> {
   const now = Math.floor(Date.now() / 1000);
   const db = getDB(env);
-  if (!(await db.queryOne<{ active: number }>(agentLiveSQL[db.type].isActive, [monitorId]))?.active) return false;
+  const previous = await db.queryOne<{ active: number; reported_at: number | null }>(
+    `SELECT a.active,ml.reported_at FROM agents a LEFT JOIN machine_live ml ON ml.agent_id=a.id WHERE a.id=${db.type === 'postgres' ? '$1' : '?'}`, [monitorId]);
+  if (!previous?.active) return false;
   const observedAt = p.observed_at;
   if (!Number.isInteger(observedAt) || observedAt < now - 86_400 || observedAt > now + 300) return false;
   /**
@@ -125,7 +128,7 @@ async function persistReport(
    */
   const interfacesJson = p.interfaces == null ? null : JSON.stringify(p.interfaces);
   const mountsJson = p.mounts == null ? null : JSON.stringify(p.mounts);
-  await db.execute(agentLiveSQL[db.type].upsertDynamic, [
+  const write = { sql: agentLiveSQL[db.type].upsertDynamic, params: [
     monitorId,
     p.cpu.usage,
     p.ram.used,
@@ -153,7 +156,9 @@ async function persistReport(
     p.gpus == null ? null : JSON.stringify(p.gpus),
     p.sensors == null ? null : JSON.stringify(p.sensors),
     p.containers == null ? null : JSON.stringify(p.containers),
-  ]);
+  ] };
+  if (previous.reported_at == null) await db.commit([write, visibilityRevisionWrite(now, db.type === 'postgres')]);
+  else await db.execute(write.sql, write.params);
 
   writeAgentHistory(env, monitorId, p, now);
   return true;

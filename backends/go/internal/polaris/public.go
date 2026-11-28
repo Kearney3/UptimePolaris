@@ -274,6 +274,14 @@ func (a *App) overview(w http.ResponseWriter, r *http.Request) error {
 			push, _ := a.store.get(r.Context(), "push", str(m, "id"))
 			row["push_last_received_at"] = push["ts"]
 		}
+		ready, err := a.externalMonitorReady(r.Context(), m)
+		if err != nil {
+			return err
+		}
+		if !ready {
+			row["st"], row["checked_at"], row["v"] = 4, 0, nil
+			row["msg"] = "waiting for first report"
+		}
 		for k, v := range a.source(r.Context(), m, live) {
 			row[k] = v
 		}
@@ -288,8 +296,8 @@ func (a *App) overview(w http.ResponseWriter, r *http.Request) error {
 		key := ""
 		if !boolean(m["active"]) {
 			key = "paused"
-		} else if live != nil {
-			key = map[int64]string{0: "down", 1: "up", 2: "warn", 4: "pending"}[integer(live, "st")]
+		} else if row["st"] != nil {
+			key = map[int64]string{0: "down", 1: "up", 2: "warn", 4: "pending"}[integer(row, "st")]
 		}
 		if key != "" {
 			counts[key] = integer(counts, key) + 1
@@ -367,12 +375,36 @@ func (a *App) pageMonitors(r *http.Request) ([]Object, error) {
 	out := []Object{}
 	for _, m := range rows {
 		if boolean(m["is_public"]) && boolean(m["active"]) {
-			out = append(out, m)
+			ready, err := a.externalMonitorReady(r.Context(), m)
+			if err != nil {
+				return nil, err
+			}
+			if ready {
+				out = append(out, m)
+			}
 		}
 	}
 	sort.Slice(out, func(i, j int) bool { return integer(out[i], "num_id") < integer(out[j], "num_id") })
 	return out, nil
 }
+func (a *App) externalMonitorReady(ctx context.Context, m Object) (bool, error) {
+	switch str(m, "type") {
+	case "agent":
+		live, err := a.store.get(ctx, "machine", str(m, "agent_id"))
+		return live != nil && live["reported_at"] != nil, err
+	case "push":
+		push, err := a.store.get(ctx, "push", str(m, "id"))
+		if err != nil || push["ts"] != nil {
+			return push["ts"] != nil, err
+		}
+		var exists bool
+		err = a.store.db.QueryRowContext(ctx, a.store.query("SELECT EXISTS (SELECT 1 FROM polaris_readings WHERE monitor_id=? AND status<>4)"), str(m, "id")).Scan(&exists)
+		return exists, err
+	default:
+		return true, nil
+	}
+}
+
 func (a *App) publicMonitorRow(ctx context.Context, m Object) (Object, []reading, error) {
 	live, e := a.store.get(ctx, "live", str(m, "id"))
 	if e != nil {

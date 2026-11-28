@@ -29,6 +29,8 @@
 
 ## 结果、通知与公开展示
 
+尚未实际执行首次定时检查的模型仅在后台可见，即使已设为公开也不会提前出现在 `/ai` 或主监控页。完成首次定时检查后自动公开，检查失败也算已执行；手动测试和因预算或冷却而跳过的检查不触发首次公开。
+
 - **延迟与状态**：延迟统计完整响应耗时（非首字延迟）；自动区分鉴权失败、权限不足、模型不可用、限流、额度不足、超时与响应不匹配。修改名称、公开状态或通知保留历史状态条；改地址、协议或模型等探测参数后重新累计。
 - **通知路由**：在渠道中指定通知渠道时下属模型共用；留空走全局规则（发往未限定分组的已启用渠道）。
 - **公开页**：公开模型展示在 `/ai`（可映射独立域名），开启“在主监控页显示 AI 模型”后同步出现在 `/`；在 **主题管理 → AI 模型展示页** 可自定义布局与显示字段。公开数据仅含分组用的渠道 ID 和名称，勿在名称中写入敏感内容。
@@ -70,6 +72,8 @@ Key notes:
 - **Billing**: scheduled checks make real API calls; manual checks do not count toward scheduled history or availability.
 
 ### Results, alerts, and visibility
+
+Models remain visible only in the console until their first actual scheduled check, even when marked public. Enabled public models then appear automatically on `/ai` and the main monitor page when configured. A failed check counts as an attempt; manual tests and checks skipped for budget or cooldown do not trigger first publication.
 
 - Measures full-response latency (not TTFT) and distinguishes auth, permission, missing model, rate limits, quota exhaustion, timeouts, and mismatches.
 - Set notification channels on the AI channel or leave empty for global ungrouped rules.

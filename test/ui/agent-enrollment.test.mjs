@@ -32,8 +32,8 @@ const modeSelect = tree => find(tree, 'Select', 'admin.agent.installMode');
 function load(path, modules = {}, window = {}) {
   if (!sources.has(path)) sources.set(path, esbuild.transformSync(readFileSync(path, 'utf8'), { loader: path.endsWith('.tsx') ? 'tsx' : 'ts', format: 'cjs', jsx: 'transform' }).code);
   const module = { exports: {} };
-  Function('require', 'module', 'exports', 'React', 'window', sources.get(path))(
-    id => id in modules ? modules[id] : components, module, module.exports, React, window,
+  Function('require', 'module', 'exports', 'React', 'window', 'setTimeout', 'clearTimeout', sources.get(path))(
+    id => id in modules ? modules[id] : components, module, module.exports, React, window, () => 1, () => {},
   );
   return module.exports;
 }
@@ -61,11 +61,14 @@ function fixture(component = 'AddAgentPanel') {
     return translations.get(namespace);
   };
   const taxonomy = { enabled: true, groups: [{ id: 'g1', name: 'Fleet', weight: 0, count: 0 }], tags: [{ id: 't1', name: 'Edge', color: '#123456', count: 0 }], error: null, load: async () => {} };
+  const commandState = { history: null, error: null, refreshing: false, refresh() {} };
+  const updateState = { checking: false, check: async () => requests.push('check-update') };
+  const detailState = { active_host_monitor_count: 2 };
   const window = { location: { origin: 'http://preview.test' }, setTimeout: () => 1, clearTimeout: () => {}, setInterval: () => 1, clearInterval: () => {} };
   const errorMessage = error => `api:${error.message}`;
   const modules = {
     react: { useState, useEffect, useMemo, useRef, useCallback: (fn, deps) => useMemo(() => fn, deps) },
-    'use-intl': { useTranslations },
+    'use-intl': { useTranslations, useLocale: () => 'en-US' },
     '@/api/useApiErrorMessage': { useApiErrorMessage: () => errorMessage },
     '@/api/client': { requestJson: (url, options) => {
       requests.push({ url, options });
@@ -79,20 +82,27 @@ function fixture(component = 'AddAgentPanel') {
     './Taxonomy': { useAgentTaxonomy: () => taxonomy, TaxonomyFields: 'TaxonomyFields' },
     '../useConsoleData': { useFleet: () => ({ data: { agents: [], summary: null }, error: null, mutate: async () => {} }) },
     './api': {
-      agentsApi: { createAgent: async input => { creations.push(input); return { id: 'regression-agent', token: 'fixture-token' }; }, listAgents: async () => ({ agents: [], summary: null }) },
+      agentsApi: { createAgent: async input => { creations.push(input); return { id: 'regression-agent', token: 'fixture-token' }; }, listAgents: async () => ({ agents: [], summary: null }),
+        agentDetail: async () => ({ ...detailState }), configuration: async () => ({ supported: false, allowed: false, desired: null, current: null }),
+        setAgentActive: async (...args) => { requests.push(args); return { ok: true }; } },
       taxonomyApi: { assign: async () => {} },
     },
     // Agent management sits behind the machine-page setting, so these tests
     // stub the gate open and cover the enabled page.
     // Agent 管理受机器页设置控制，这里让 gate 直接放行，验证已启用时的页面。
     './AgentManagementGate': { AgentManagementGate: ({ children }) => React.createElement('Gate', null, children) },
-    './useAgentUpdateCheck': { useAgentUpdateCheck: () => ({ checking: false, check: async () => {} }) },
+    './useAgentUpdateCheck': { useAgentUpdateCheck: () => updateState },
+    './useAgentCommands': { useAgentCommands: () => commandState },
+    '../../../../shared/agent-runtime-config': { parseAgentRuntimeConfig: () => null },
+    './config-edit': { configEditConflicts: () => false, syncConfigEdit: () => ({ draft: null, baseline: null }) },
     '@/components/ui/toast': { toast: { success: () => {}, error: () => {} } },
     '../settings/presentation-api': { usePresentation: () => ({ data: { config: { agentEnabled: true } } }), updatePresentation: async () => {} },
     'react-router': { useNavigate: () => () => {}, useSearchParams: () => [new URLSearchParams(), () => {}] },
   };
   const Component = load(`frontend/src/admin/agents/${component === 'TaxonomyFields' ? 'Taxonomy' : component}.tsx`, modules, window)[component];
   const props = { open: true, onClose: () => { props.open = false; closes++; }, onCreated: async () => {} };
+  if (component === 'AgentCommandsDialog') Object.assign(props, { agent: { id: 'fixture', name: 'Fixture', capabilities: [], active: true, online: false, version_state: 'behind' }, onUpdated() {}, onCommandsLoaded() {} });
+  if (component === 'AgentEditDrawer') Object.assign(props, { agent: { id: 'fixture', name: 'Fixture', active: true, probe_enabled: true, is_public: 1, last_reported_at: null }, onUpdated() {} });
   if (component === 'TaxonomyFields') Object.assign(props, {
     groups: taxonomy.groups, tags: taxonomy.tags, groupId: null, tagIds: [],
     onGroupChange: id => { props.groupId = id; }, onTagsChange: ids => { props.tagIds = ids; },
@@ -109,8 +119,65 @@ function fixture(component = 'AddAgentPanel') {
     throw Error('fixture render did not settle');
   };
   const dispose = () => slots.forEach(slot => slot?.cleanup?.());
-  return { render, props, requests, creations, taxonomy, dispose, get closes() { return closes; } };
+  return { render, props, requests, creations, taxonomy, commandState, updateState, detailState, dispose, get closes() { return closes; } };
 }
+
+test('pausing an Agent confirms active host monitors and sends the chosen pause flag', async () => {
+  for (const [count, pause] of [[2, true], [2, false], [0, false]]) {
+    const f = fixture('AgentEditDrawer');
+    try {
+      f.detailState.active_host_monitor_count = count;
+      let tree = f.render();
+      await settle();
+      find(tree, 'Switch', 'admin.agents.agentActive').props.onValueChange(false);
+      await find(f.render(), 'Button', 'admin.action.save').props.onPress();
+      await settle();
+      tree = f.render();
+      if (count) {
+        assert.deepEqual(f.requests, []);
+        assert.equal(find(tree, 'Modal').props.isOpen, true);
+        assert.equal(find(tree, 'Checkbox').props.isSelected, true);
+        if (!pause) find(tree, 'Checkbox').props.onValueChange(false);
+        find(f.render(), 'Button', 'admin.agents.pauseAgentConfirm').props.onPress();
+        await settle();
+      } else assert.equal(find(tree, 'Modal').props.isOpen, false);
+      assert.deepEqual(f.requests, [['fixture', false, pause]]);
+    } finally { f.dispose(); }
+  }
+});
+
+test('Agent commands preserve release lookup during loading, offline and disabled commands', async () => {
+  const f = fixture('AgentCommandsDialog');
+  try {
+    const buttons = () => {
+      const grid = findAll(f.render(), node => node.props.className === 'grid grid-cols-2 gap-2')[0];
+      return findAll(grid, node => node.type === 'Button');
+    };
+    let rows = buttons();
+    assert.equal(rows.length, 4);
+    for (const row of rows) {
+      assert.equal(row.props.className, 'h-11 w-full justify-start');
+      assert.equal(row.props.variant, 'bordered');
+      assert.equal(row.props.isLoading, undefined);
+    }
+    assert.equal(rows[0].props.isDisabled, false);
+    assert.ok(rows.slice(1).every(row => row.props.isDisabled));
+    await rows[0].props.onPress();
+    assert.deepEqual(f.requests, ['check-update']);
+    f.commandState.history = { enabled: false, commands: [] };
+    rows = buttons();
+    assert.equal(rows[0].props.isDisabled, false);
+    assert.ok(rows.slice(1).every(row => row.props.isDisabled));
+    f.commandState.history.enabled = true;
+    f.props.agent.capabilities = ['commands'];
+    assert.ok(buttons().slice(1).every(row => row.props.isDisabled));
+    f.props.agent.online = true;
+    assert.ok(buttons().every(row => !row.props.isDisabled));
+    f.updateState.checking = true;
+    assert.equal(buttons()[0].props.startContent.type, 'Loader2');
+    assert.equal(buttons()[0].props.isDisabled, true);
+  } finally { f.dispose(); }
+});
 
 function nameAgent(f) {
   find(f.render(), 'Input', 'admin.agents.addName').props.onValueChange('Stagewise Agent UI regression');

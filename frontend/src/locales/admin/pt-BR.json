@@ -1075,7 +1075,12 @@
     "deleteInUse": "Remova ou altere os monitores que usam esta máquina antes de excluí-la.",
     "featureDisabled": "A página de máquinas está desativada",
     "enableFeature": "Ativar página de máquinas",
-    "openFeatureSettings": "Configurações de apresentação"
+    "openFeatureSettings": "Configurações de apresentação",
+    "publicAfterFirstReport": "Será exibido nas páginas públicas após o primeiro relatório.",
+    "pauseAgentTitle": "Pausar Agent",
+    "pauseAgentWarning": "Esta máquina tem {count} monitores de host Agent ativos. Pausar apenas a máquina fará com que apareçam como falhas offline na página de status.",
+    "pauseLinkedMonitors": "Pausar também estes {count} monitores de host Agent",
+    "pauseAgentConfirm": "Pausar"
   },
   "quick": {
     "lastPush": "Último sinal",
@@ -1902,7 +1907,8 @@
     "invalidJsonObject": "Insira um objeto JSON válido. Use '{}' se não precisar de opções extras.",
     "clearBody": "Limpar opções extras",
     "localEndpointHint": "Aceita HTTP/HTTPS, localhost e endereços privados. Endereços locais se referem ao host do backend; um Worker na nuvem não acessa seu computador diretamente. HTTP envia chaves sem criptografia.",
-    "channelPublicNameHint": "Os modelos públicos são agrupados com este nome. Não inclua informações sensíveis."
+    "channelPublicNameHint": "Os modelos públicos são agrupados com este nome. Não inclua informações sensíveis.",
+    "publicAfterFirstCheck": "Será exibido publicamente após a primeira verificação agendada."
   },
   "checkQueue": {
     "title": "Verificações por Queue",

@@ -1,6 +1,6 @@
-import { Drawer } from '@/components/ui/MotionOverlays';
+import { Drawer, Modal } from '@/components/ui/MotionOverlays';
 import { useApiErrorMessage } from '@/api/useApiErrorMessage';
-import { Button, DrawerBody, DrawerContent, DrawerFooter, DrawerHeader, Input, Switch } from '@heroui/react';
+import { Button, Checkbox, DrawerBody, DrawerContent, DrawerFooter, DrawerHeader, Input, ModalBody, ModalContent, ModalFooter, ModalHeader, Switch } from '@heroui/react';
 import { useEffect, useRef, useState } from 'react';
 import { toast } from '@/components/ui/toast';
 import { useTranslations } from 'use-intl';
@@ -34,6 +34,8 @@ export function AgentEditDrawer({ agent, onClose, onUpdated }: {
   const [savedPublic, setSavedPublic] = useState(agent.is_public === 1);
   const [saved, setSaved] = useState({ name: agent.name, active: agent.active, probeEnabled: agent.probe_enabled !== false });
   const [busy, setBusy] = useState(false);
+  const [pauseCount, setPauseCount] = useState<number | null>(null);
+  const [pauseMonitors, setPauseMonitors] = useState(true);
   const [error, setError] = useState('');
   const [detail, setDetail] = useState<AgentDetailResponse | null>(null);
   const [detailError, setDetailError] = useState('');
@@ -81,16 +83,37 @@ export function AgentEditDrawer({ agent, onClose, onUpdated }: {
   const taxonomyChanged = taxonomy.enabled && (groupId !== savedTaxonomy.groupId || JSON.stringify([...tagIds].sort()) !== JSON.stringify(savedTaxonomy.tagIds));
   const visibilityChanged = taxonomy.enabled && isPublic !== savedPublic;
   const changed = visibilityChanged || taxonomyChanged || name.trim() !== saved.name || active !== saved.active || probeEnabled !== saved.probeEnabled || configChanged;
-  const save = async () => {
+  const save = async (confirmed = false) => {
     if (saving.current || !name.trim() || !changed || configInvalid || configChanged && (!runtime?.allowed || configConflict)) return;
     saving.current = true;
     setBusy(true);
     setError('');
+    if (saved.active && !active && !confirmed) {
+      try {
+        const latest = await agentsApi.agentDetail(agent.id);
+        if (!mounted.current) return;
+        setDetail(latest);
+        if (latest.active_host_monitor_count > 0) {
+          setPauseCount(latest.active_host_monitor_count);
+          setPauseMonitors(true);
+          setBusy(false);
+          saving.current = false;
+          return;
+        }
+      } catch (failure) {
+        if (!mounted.current) return;
+        setError(apiErrorMessage(failure));
+        setBusy(false);
+        saving.current = false;
+        return;
+      }
+    }
+    setPauseCount(null);
     const next = { name: name.trim(), active, probeEnabled };
     const writes: Array<{ field: 'name' | 'active' | 'probeEnabled' | 'runtime' | 'taxonomy' | 'visibility'; request: Promise<unknown> }> = [
       ...(visibilityChanged ? [{ field: 'visibility' as const, request: agentsApi.setVisibility([agent.id], isPublic) }] : []),
       ...(next.name !== saved.name ? [{ field: 'name' as const, request: agentsApi.renameAgent(agent.id, next.name) }] : []),
-      ...(next.active !== saved.active ? [{ field: 'active' as const, request: agentsApi.setAgentActive(agent.id, next.active) }] : []),
+      ...(next.active !== saved.active ? [{ field: 'active' as const, request: agentsApi.setAgentActive(agent.id, next.active, confirmed && pauseMonitors) }] : []),
       ...(next.probeEnabled !== saved.probeEnabled ? [{ field: 'probeEnabled' as const, request: agentsApi.setAgentProbeEnabled(agent.id, next.probeEnabled) }] : []),
       ...(taxonomyChanged ? [{ field: 'taxonomy' as const, request: taxonomyApi.assign(agent.id, groupId, tagIds) }] : []),
       ...(configChanged && configuration && runtime ? [{ field: 'runtime' as const, request: agentsApi.saveConfiguration(agent.id, configuration, configEdit?.revision ?? null) }] : []),
@@ -129,7 +152,8 @@ export function AgentEditDrawer({ agent, onClose, onUpdated }: {
   };
 
   return (
-    <Drawer isOpen onClose={() => !busy && onClose()} isDismissable={!busy} isKeyboardDismissDisabled={busy} placement="right" size="xl" scrollBehavior="inside" classNames={{ base: 'bg-[var(--polaris-canvas)]' }}>
+    <>
+      <Drawer isOpen onClose={() => !busy && onClose()} isDismissable={!busy} isKeyboardDismissDisabled={busy} placement="right" size="xl" scrollBehavior="inside" classNames={{ base: 'bg-[var(--polaris-canvas)]' }}>
       <DrawerContent>
         <DrawerHeader className="flex flex-col gap-1 border-b border-[var(--polaris-line)] bg-[var(--polaris-card)] pr-12">
           <span>{t('editTitle')}</span>
@@ -139,7 +163,12 @@ export function AgentEditDrawer({ agent, onClose, onUpdated }: {
           <Input label={t('colName')} value={name} onValueChange={setName} maxLength={200} isRequired isDisabled={busy} autoFocus />
           {taxonomy.enabled ? <TaxonomyFields groups={taxonomy.groups} tags={taxonomy.tags} groupId={groupId} tagIds={tagIds} onGroupChange={setGroupId} onTagsChange={setTagIds} onCreateGroup={taxonomy.createGroup} onCreateTag={taxonomy.createTag} disabled={busy || !!taxonomy.error} /> : null}
           {taxonomy.error ? <p role="alert" className="text-small text-danger">{apiErrorMessage(taxonomy.error)}</p> : null}
-          {taxonomy.enabled ? <Switch isSelected={isPublic} onValueChange={setIsPublic} isDisabled={busy}>{adminT('action.showOnPublic')}</Switch> : null}
+          {taxonomy.enabled ? (
+            <div className="flex flex-col gap-1.5">
+              <Switch isSelected={isPublic} onValueChange={setIsPublic} isDisabled={busy}>{adminT('action.showOnPublic')}</Switch>
+              {isPublic && agent.last_reported_at === null ? <p className="text-tiny text-default-500">{t('publicAfterFirstReport')}</p> : null}
+            </div>
+          ) : null}
           <section className="flex flex-col gap-3" aria-label={t('sectionInstall')}>
             <h3 className="text-small font-semibold">{t('sectionInstall')}</h3>
             <div className="polaris-well flex items-center justify-between gap-4 px-3.5 py-3">
@@ -191,5 +220,19 @@ export function AgentEditDrawer({ agent, onClose, onUpdated }: {
       </DrawerContent>
       {reinstall && detail?.install?.token ? <AgentReinstallDialog token={detail.install.token} config={runtime?.desired ?? runtime?.current ?? null} onClose={() => setReinstall(false)} /> : null}
     </Drawer>
+    <Modal isOpen={pauseCount !== null} onClose={() => setPauseCount(null)}>
+      <ModalContent>
+        <ModalHeader>{t('pauseAgentTitle')}</ModalHeader>
+        <ModalBody>
+          <p className="text-small text-default-600">{t('pauseAgentWarning', { count: pauseCount ?? 0 })}</p>
+          <Checkbox size="sm" isSelected={pauseMonitors} onValueChange={setPauseMonitors}>{t('pauseLinkedMonitors', { count: pauseCount ?? 0 })}</Checkbox>
+        </ModalBody>
+        <ModalFooter>
+          <Button variant="light" autoFocus onPress={() => setPauseCount(null)}>{adminT('action.cancel')}</Button>
+          <Button color="warning" onPress={() => void save(true)}>{t('pauseAgentConfirm')}</Button>
+        </ModalFooter>
+      </ModalContent>
+    </Modal>
+    </>
   );
 }

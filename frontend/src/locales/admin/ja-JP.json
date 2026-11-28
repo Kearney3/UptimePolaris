@@ -1075,7 +1075,12 @@
     "deleteInUse": "このマシンを使用する監視を削除または変更してから、マシンを削除してください。",
     "featureDisabled": "マシンページが無効です",
     "enableFeature": "マシンページを有効にする",
-    "openFeatureSettings": "表示設定"
+    "openFeatureSettings": "表示設定",
+    "publicAfterFirstReport": "初回のレポート受信後に公開ページに表示されます。",
+    "pauseAgentTitle": "Agent を停止",
+    "pauseAgentWarning": "このマシンには有効な Agent ホスト監視が {count} 件あります。マシンのみを停止すると、ステータスページでこれらの監視がオフライン障害として表示されます。",
+    "pauseLinkedMonitors": "関連する {count} 件の Agent ホスト監視も一時停止する",
+    "pauseAgentConfirm": "停止する"
   },
   "quick": {
     "lastPush": "最終受信",
@@ -1902,7 +1907,8 @@
     "invalidJsonObject": "有効な JSON オブジェクトを入力してください。追加設定が不要な場合は '{}' を使います。",
     "clearBody": "追加設定をクリア",
     "localEndpointHint": "HTTP/HTTPS、localhost、プライベートアドレスに対応します。ローカルはバックエンドのホストを指し、クラウド Worker から端末には直接接続できません。HTTP ではキーが平文で送信されます。",
-    "channelPublicNameHint": "公開モデルはこの名前でグループ化されます。機密情報は含めないでください。"
+    "channelPublicNameHint": "公開モデルはこの名前でグループ化されます。機密情報は含めないでください。",
+    "publicAfterFirstCheck": "初回の定期チェック完了後に公開されます。"
   },
   "checkQueue": {
     "title": "Queue による分割確認",

@@ -94,6 +94,8 @@ curl --fail-with-body -X POST \
 
 ## 公开页面、域名与维护窗口
 
+首次上报前的 Agent 机器及 Agent 主机监控、首次有效心跳前且没有历史观测的 Push 监控，以及首次实际定时检查前的 AI 模型，仅在后台可见。满足就绪条件后，已启用且设为公开的资源会自动出现在公开页；普通主动监控不受此限制。停用 Agent 时，可同时暂停关联的主机监控，避免公开页将计划停用显示为故障。
+
 | 页面 | 路径 | 开关位置 |
 | --- | --- | --- |
 | 主监控状态页 | `/` | 始终开启 |
@@ -204,6 +206,8 @@ After installing `polaris-agent` ([Agent guide](agents.md#english)):
 Groups organize status pages and notification scope; tags classify items. Enabling the machine page adds agent and common groups. **Deleting a group moves members to ungrouped and removes channel scope links—if a channel's group list becomes empty, it switches to matching all monitors.**
 
 ### Public pages, domains, and maintenance
+
+Agent machines and host monitors stay private until their first report. Push monitors stay private until a valid heartbeat or an existing observation, and AI models until their first actual scheduled check. Once ready, enabled resources marked public appear automatically. Active network monitors are unaffected. When pausing an Agent, also pause its linked host monitors to prevent planned downtime from appearing as an outage.
 
 - `/` (monitors, always on), `/servers` & `/server/:id` (machines, opt-in), `/ai` (AI models, opt-in).
 - Configure DNS and backend domain bindings before mapping hostnames (host only, no scheme/port/path) in Presentation settings (domain mappings take effect once the machine or AI page is enabled). Admin sessions are per domain.

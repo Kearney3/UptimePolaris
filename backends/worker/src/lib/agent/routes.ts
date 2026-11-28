@@ -7,6 +7,7 @@ import { loadFleetWithSummary } from './fleet';
 import { handleGetAgentConfiguration, handleSaveAgentConfiguration } from './runtime-config';
 import { agentPresentationEnabled } from '../presentation/store';
 import { visibilityRevisionWrite } from '../public/cache';
+import { invalidateConfig } from '../monitor/store';
 import { agentReleaseFailureReason, latestAgentRelease } from './release';
 
 /** 管理 Agent 清单、运行配置、命令及详情的接口。 / Endpoints for managing the Agent fleet, runtime configuration, commands, and details. */
@@ -101,16 +102,20 @@ agentRoutes.post('/api/admin/agents/:id/active', async (c) => {
   }
   const active = (body as { active?: unknown })?.active;
   if (typeof active !== 'boolean') return c.json({ error: 'invalid_active' }, 400);
+  const pauseMonitors = (body as { pause_monitors?: unknown })?.pause_monitors;
+  if (pauseMonitors !== undefined && typeof pauseMonitors !== 'boolean') return c.json({ error: 'invalid_request' }, 400);
 
   const db = getDB(c.env);
-  const result = await db.execute(
-    db.type === 'postgres'
-      ? "UPDATE agents SET active = $1, updated_at = $2 WHERE id = $3"
-      : "UPDATE agents SET active = ?, updated_at = ? WHERE id = ?",
-    [active ? 1 : 0, Math.floor(Date.now() / 1000), c.req.param('id')],
-  );
-  if (!result.rowsAffected) return c.json({ error: 'agent_not_found' }, 404);
-  return c.json({ ok: true, active });
+  const pg = db.type === 'postgres', now = Math.floor(Date.now() / 1000), id = c.req.param('id');
+  const writes = [{ sql: `UPDATE agents SET active=${pg ? '$1' : '?'},updated_at=${pg ? '$2' : '?'} WHERE id=${pg ? '$3' : '?'}`, params: [active ? 1 : 0, now, id] }];
+  if (!active && pauseMonitors === true) writes.push({
+    sql: `UPDATE monitors SET active=0,updated_at=${pg ? '$1' : '?'} WHERE type='agent' AND agent_id=${pg ? '$2' : '?'} AND active=1 AND EXISTS (SELECT 1 FROM agents WHERE id=${pg ? '$3' : '?'} AND active=0)`,
+    params: [now, id, id],
+  });
+  const results = await db.commit([...writes, visibilityRevisionWrite(now, pg)]);
+  if (!results[0]) return c.json({ error: 'agent_not_found' }, 404);
+  invalidateConfig();
+  return c.json({ ok: true, active, paused_monitors: !active && pauseMonitors === true ? results[1] : 0 });
 });
 
 agentRoutes.post('/api/admin/agents/:id/probe', async (c) => {

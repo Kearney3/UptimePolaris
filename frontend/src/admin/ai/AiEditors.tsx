@@ -27,7 +27,7 @@ function Editor({ title, subtitle, formId, busy, onClose, children }: { title: s
           {subtitle ? <span className="flex min-w-0 items-center gap-2 text-[12px] font-normal text-[var(--polaris-ink-3)]">{subtitle}</span> : null}
         </DrawerHeader>
         <DrawerBody className="py-6">{children}</DrawerBody>
-        <DrawerFooter className="border-t border-[var(--polaris-line)]">
+        <DrawerFooter className="border-t border-[var(--polaris-line)] bg-[var(--polaris-card)]">
           <Button variant="light" isDisabled={busy} onPress={onClose}>
             {t('cancel')}
           </Button>
@@ -323,9 +323,9 @@ export function ChannelEditor({ channel, onClose, onSaved }: { channel: AiChanne
                   maxLength={4096}
                   isDisabled={busy}
                   className="min-w-0 flex-1"
-                  classNames={{ input: 'font-mono text-[13px]', inputWrapper: 'h-11 min-h-11', innerWrapper: 'items-center' }}
+                  classNames={{ input: 'font-mono text-[13px]', inputWrapper: 'h-10 min-h-10', innerWrapper: 'items-center' }}
                 />
-                <Button type="button" isIconOnly variant="flat" isDisabled={busy} onPress={() => setShowKey(value => !value)} aria-label={t(showKey ? 'hideKey' : 'showKey')} aria-pressed={showKey} className="h-11 w-11 min-w-11 shrink-0 text-[var(--polaris-ink-2)]">
+                <Button type="button" isIconOnly variant="flat" isDisabled={busy} onPress={() => setShowKey(value => !value)} aria-label={t(showKey ? 'hideKey' : 'showKey')} aria-pressed={showKey} className="h-10 w-10 min-w-10 shrink-0 text-[var(--polaris-ink-2)]">
                   {showKey ? <EyeOff size={18} /> : <Eye size={18} />}
                 </Button>
               </div>

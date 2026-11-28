@@ -617,6 +617,13 @@ func (a *App) themeValues(ctx context.Context, definition, page Object) Object {
 			row, _ := a.store.get(ctx, kind, fmt.Sprint(value))
 			if row == nil || !boolean(row["is_public"]) || !boolean(row["active"]) {
 				value = nil
+			} else if kind == "agent" {
+				live, err := a.store.get(ctx, "machine", str(row, "id"))
+				if err != nil || live["reported_at"] == nil {
+					value = nil
+				}
+			} else if ready, err := a.externalMonitorReady(ctx, row); err != nil || !ready {
+				value = nil
 			}
 		}
 		values[key] = value

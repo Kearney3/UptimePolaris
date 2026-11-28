@@ -617,6 +617,9 @@ func (a *App) publicServers(w http.ResponseWriter, r *http.Request) error {
 		if e != nil {
 			return e
 		}
+		if live == nil || live["reported_at"] == nil {
+			continue
+		}
 		row := Object{"id": agent["id"], "name": agent["name"], "online": agentOnline(live, time.Now().Unix()), "reportedAt": live["reported_at"], "group": nil, "tags": a.tags(r.Context(), "agent_tag", stringsOf(agent["tag_ids"]))}
 		if publicPageCountry(page) {
 			country := publicCountry(live["region"])

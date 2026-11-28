@@ -50,7 +50,25 @@ export async function loadAllMonitors(env: Env): Promise<Monitor[]> {
 }
 
 export async function loadPublicMonitors(env: Env): Promise<Monitor[]> {
-  return getDB(env).query<Monitor>('SELECT * FROM monitors WHERE active=1 AND is_public=1 ORDER BY created_at');
+  const monitors = await getDB(env).query<Monitor>('SELECT * FROM monitors WHERE active=1 AND is_public=1 ORDER BY created_at');
+  const pending = await pendingExternalMonitors(env, monitors);
+  return monitors.filter(m => !pending.has(m.id));
+}
+
+export async function pendingExternalMonitors(env: Env, monitors: Monitor[]): Promise<Set<string>> {
+  const pending = new Set<string>();
+  const agents = monitors.filter(m => m.type === 'agent');
+  if (agents.length) {
+    const reports = await getDB(env).query<{ agent_id: string }>('SELECT agent_id FROM machine_live WHERE reported_at IS NOT NULL');
+    const ready = new Set(reports.map(row => row.agent_id));
+    for (const m of agents) if (!ready.has(m.agent_id ?? '')) pending.add(m.id);
+  }
+  const pushes = monitors.filter(m => m.type === 'push');
+  if (pushes.length) {
+    const [received, history] = await Promise.all([loadPushHeartbeats(env), loadHeartbeats(env, pushes.map(m => m.id))]);
+    for (const m of pushes) if (!received.has(m.id) && !history.get(m.id)?.some(point => point.up !== 4)) pending.add(m.id);
+  }
+  return pending;
 }
 
 /** One row holds the live status for every monitor. / 一行保存所有监控的实时状态。 */
