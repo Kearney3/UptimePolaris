@@ -773,7 +773,9 @@
     "groupFeatures": "Optional features",
     "groupFeaturesDesc": "Enable the console features you need. Disabling keeps their configuration.",
     "agentManagement": "Agent management",
-    "agentManagementHint": "Agent management appears when the machine page is enabled. Disabling it preserves settings and does not stop existing Agent reports or monitor checks."
+    "agentManagementHint": "Agent management appears when the machine page is enabled. Disabling it preserves settings and does not stop existing Agent reports or monitor checks.",
+    "groupLatencyPresets": "Outbound Latency Presets",
+    "groupLatencyPresetsDesc": "Reusable TCP/ICMP latency probe templates for individual Agents."
   },
   "toast": {
     "saved": "Saved",
@@ -1331,7 +1333,25 @@
     "latencyFieldSortOrder": "Sort order",
     "latencyDeleteTitle": "Delete latency target",
     "latencyDeleteConfirm": "Delete outbound latency target \"{name}\"? Historical latency series for this target will no longer be updated.",
-    "latestVersionLabel": "Latest version"
+    "latestVersionLabel": "Latest version",
+    "latencyPresetsNotice": "Preset templates can be applied on demand inside each Agent edit drawer and are never auto-assigned to hosts.",
+    "latencyPresetsQuickFill": "Quick fill",
+    "latencyPresetAdd": "New Preset",
+    "latencyPresetEdit": "Edit Preset",
+    "latencyPresetSaved": "Latency preset saved",
+    "latencyPresetDeleted": "Latency preset deleted",
+    "latencyPresetsEmpty": "No global latency presets yet",
+    "latencyPresetsEmptyHint": "Create reusable probe templates here, then apply them inside any Agent edit drawer.",
+    "latencyColDefaultPublic": "Public by default",
+    "latencyPresetDeleteTitle": "Delete latency preset",
+    "latencyPresetDeleteConfirm": "Delete preset \"{name}\"? Existing probe targets already applied to hosts will not be affected.",
+    "agentLatencySectionHint": "Configure outbound TCP or ICMP latency and packet-loss targets for this host, or apply from global presets.",
+    "latencyAddFromPresets": "Add from global presets",
+    "latencyManagePresetsLink": "Manage presets",
+    "latencyNoPresetsHint": "No global presets configured yet. Add reusable templates in Settings.",
+    "agentLatencyEmpty": "No outbound latency targets configured for this host yet.",
+    "latencyTargetDeleteTitle": "Delete latency target",
+    "latencyTargetDeleteConfirm": "Delete outbound latency target \"{name}\" from this host?"
   },
   "quick": {
     "lastPush": "Last heartbeat",

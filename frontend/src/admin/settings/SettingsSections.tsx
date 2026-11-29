@@ -45,6 +45,7 @@ export const SETTING_GROUPS = [
   'presentation',
   'site',
   'monitor',
+  'latencyPresets',
   'retention',
   'maintenance',
   'security',
@@ -61,6 +62,7 @@ const GROUP_ICON: Record<SettingGroup, { icon: LucideIcon; hue: Hue }> = {
   presentation: { icon: Globe, hue: 'primary' },
   site: { icon: Globe, hue: 'primary' },
   monitor: { icon: Activity, hue: 'cyan' },
+  latencyPresets: { icon: Activity, hue: 'cyan' },
   retention: { icon: Database, hue: 'indigo' },
   maintenance: { icon: Clock, hue: 'amber' },
   security: { icon: ShieldCheck, hue: 'success' },
@@ -72,7 +74,7 @@ const GROUP_ICON: Record<SettingGroup, { icon: LucideIcon; hue: Hue }> = {
 };
 
 /** Groups that hold no writable setting and therefore take no part in auto-save. / 不含可写设置的分组，不参与自动保存。 */
-const READ_ONLY_GROUPS: readonly SettingGroup[] = ['presentation', 'system', 'operations', 'migration', 'account', 'events'];
+const READ_ONLY_GROUPS: readonly SettingGroup[] = ['presentation', 'latencyPresets', 'system', 'operations', 'migration', 'account', 'events'];
 
 /**
  * Which settings belong to which group.
@@ -88,6 +90,7 @@ const GROUP_KEYS: Record<SettingGroup, string[]> = {
   presentation: [],
   site: ['site.title', 'site.description', 'site.icon', 'site.syncMonitorIcons', 'site.showPublicAgentHardware'],
   monitor: ['monitor.defaultIntervalSec', 'monitor.defaultTimeoutMs', 'monitor.defaultRetries'],
+  latencyPresets: [],
   retention: ['retention.availabilityDays', 'retention.detailDays', 'retention.eventDays'],
   maintenance: ['maintenance.enabled','maintenance.scheduleEnabled','alerts.maintenanceWindows','maintenance.announcementTitle','maintenance.announcementDescription','maintenance.title','maintenance.description'],
   security: [

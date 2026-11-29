@@ -46,6 +46,25 @@ try {
   assert.equal(detail.agent.traffic_tx_bytes, 60); assert.equal(detail.agent.traffic_rx_bytes, 100); assert.equal(detail.agent.has_ipv6, true);
   const publicRow = await request(`/api/public/agents/${id}`, 'GET', undefined, 200, false);
   assert.doesNotMatch(JSON.stringify(publicRow), /billing_amount|192\.0\.2\.1|2001:db8::1/);
+  const presetPath = '/api/admin/agent-latency-presets';
+  await request(presetPath, 'GET', undefined, 401, false);
+  await request(presetPath, 'PUT', { presets: [] }, 401, false);
+  assert.deepEqual(await request(presetPath), { presets: [] });
+  const preset = { name: 'Postgres template', protocol: 'tcp', host: 'example.com', port: 443 };
+  const library = await request(presetPath, 'PUT', { presets: [preset, { ...preset, id: '' }] });
+  assert.equal(library.presets.length, 2);
+  assert.notEqual(library.presets[0].id, library.presets[1].id);
+  assert.deepEqual(await request(presetPath), library);
+  assert.deepEqual(JSON.parse(kv.get('agent_latency_presets')!), library.presets);
+  assert.equal((await request(presetPath, 'PUT', { presets: [library.presets[0], library.presets[0]] }, 400)).error, 'duplicate_latency_preset_id');
+  const updatedPreset = { ...library.presets[0], name: 'Updated Postgres template', protocol: 'icmp', port: null, is_public: false };
+  assert.deepEqual(await request(presetPath, 'PUT', { presets: [updatedPreset] }), { presets: [updatedPreset] });
+  assert.deepEqual(await request(presetPath), { presets: [updatedPreset] });
+  assert.doesNotMatch(JSON.stringify(await request('/api/admin/settings')), /agent_latency_presets/);
+  assert.equal((await request('/api/admin/settings', 'PUT', { agent_latency_presets: [] }, 400)).error, 'invalid_settings');
+  assert.deepEqual((await request(`/api/public/agent/jobs/${token}`, 'GET', undefined, 200, false)).jobs, []);
+  assert.equal(Number((await sql`SELECT COUNT(*) AS n FROM agent_latency_targets`)[0].n), 0);
+  assert.equal(Number((await sql`SELECT COUNT(*) AS n FROM agent_probe_jobs`)[0].n), 0);
   const { target } = await request('/api/admin/agent-latency-targets', 'POST', { name: 'Postgres edge', protocol: 'tcp', host: 'example.com', port: 443, agent_ids: [id] }, 201);
   await withDBScope(env, async scoped => {
     const [first, second] = await Promise.all([pollLatencyJobs(scoped, agent, now), pollLatencyJobs(scoped, agent, now)]);

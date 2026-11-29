@@ -41,7 +41,6 @@ import { useNavigate, useSearchParams } from 'react-router';
 import { toast } from '@/components/ui/toast';
 import { useTranslations } from 'use-intl';
 import { Meter } from '../../components/ui/MetricMeters';
-import { Segmented } from '../../components/ui/Segmented';
 import type { Tone } from '../../types/tone';
 import { EmptyState } from '../components/ConsolePrimitives';
 import { CountryFlag, countryOf, placeOf } from '../components/CountryFlag';
@@ -57,7 +56,6 @@ import { AgentManagementGate } from './AgentManagementGate';
 import { AgentCommandsDialog } from './AgentCommandsDialog';
 import { AgentDetailDialog } from './AgentDetailDialog';
 import { AgentEditDrawer } from './AgentEditDrawer';
-import { AgentLatencyTargetsSection } from './AgentLatencyTargetsSection';
 import { AgentVersionPopover } from './AgentVersionPopover';
 import { agentsApi } from './api';
 import { useAgentTaxonomy } from './Taxonomy';
@@ -112,7 +110,6 @@ function AgentFleetPage() {
   const summary = fleet.data?.summary ?? null;
   const error = fleet.error ? apiErrorMessage(fleet.error) : '';
   const [query, setQuery] = useState('');
-  const [section, setSection] = useState<'fleet' | 'latency'>('fleet');
   const [stateFilter, setStateFilter] = useState<string | null>(null);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [busy, setBusy] = useState<string | null>(null);
@@ -340,7 +337,7 @@ function AgentFleetPage() {
   };
 
   return (
-    <AdminPage title={t('title')} description={t('description')} actions={<Button variant="bordered" startContent={<SearchCheck size={15} />} isLoading={updateCheck.checking} isDisabled={updateCheck.checking} onPress={() => void updateCheck.check()}>{updateCheck.checking ? adminT('versionStatus.checking') : t('commandCheckUpdate')}</Button>}>
+    <AdminPage title={t('title')} description={t('description')}>
       <div className="flex min-h-0 flex-1 flex-col gap-4">
         {/*
           Summary strip. Six tiles, each with the shape that answers its own
@@ -357,23 +354,6 @@ function AgentFleetPage() {
           仅在有 Agent 时显示概览；空列表上方若出现六个零值卡和 `0 / 0`，
           会更像仪表板故障，而不是尚未添加 Agent；下方空状态已经用文字说明。
         */}
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <Segmented<'fleet' | 'latency'>
-            value={section}
-            onChange={setSection}
-            label={t('sectionSwitchLabel')}
-            size="md"
-            options={[
-              { value: 'fleet', label: t('tabFleet'), count: agents?.length },
-              { value: 'latency', label: t('tabLatencyTargets') },
-            ]}
-          />
-        </div>
-
-        {section === 'latency' ? (
-          <AgentLatencyTargetsSection agents={agents ?? []} />
-        ) : (
-        <>
         {summary && agents && agents.length > 0 ? (
           <FleetOverview
             agents={agents}
@@ -746,8 +726,6 @@ function AgentFleetPage() {
             </span>
           </div>
         </FillingPanel>
-        </>
-        )}
       </div>
 
       <AgentDetailDialog agent={detail} onClose={() => setDetail(null)} onEdit={(agent) => { setDetail(null); setEditing(agent); }} />

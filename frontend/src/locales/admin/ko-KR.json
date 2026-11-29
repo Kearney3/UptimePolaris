@@ -773,7 +773,9 @@
     "groupFeatures": "선택 기능",
     "groupFeaturesDesc": "필요한 관리 기능을 켜세요. 꺼도 기존 설정은 유지됩니다.",
     "agentManagement": "Agent 관리",
-    "agentManagementHint": "머신 페이지를 켜면 Agent 관리가 표시됩니다. 꺼도 설정은 유지되며 기존 Agent 보고와 모니터 검사는 중단되지 않습니다."
+    "agentManagementHint": "머신 페이지를 켜면 Agent 관리가 표시됩니다. 꺼도 설정은 유지되며 기존 Agent 보고와 모니터 검사는 중단되지 않습니다.",
+    "groupLatencyPresets": "아웃바운드 지연 프리셋",
+    "groupLatencyPresetsDesc": "개별 Agent에 필요 시 적용할 수 있는 TCP/ICMP 지연 측정 템플릿입니다."
   },
   "toast": {
     "saved": "저장했습니다",
@@ -1331,7 +1333,25 @@
     "latencyFieldSortOrder": "정렬 순서",
     "latencyDeleteTitle": "지연 대상 삭제",
     "latencyDeleteConfirm": "아웃바운드 지연 대상 \"{name}\"을(를) 삭제하시겠습니까?",
-    "latestVersionLabel": "최신 버전"
+    "latestVersionLabel": "최신 버전",
+    "latencyPresetsNotice": "프리셋 템플릿은 각 Agent 편집 서랍에서 필요할 때 적용할 수 있으며 호스트에 자동 적용되지 않습니다.",
+    "latencyPresetsQuickFill": "빠른 입력",
+    "latencyPresetAdd": "새 프리셋",
+    "latencyPresetEdit": "프리셋 편집",
+    "latencyPresetSaved": "지연 프리셋이 저장되었습니다",
+    "latencyPresetDeleted": "지연 프리셋이 삭제되었습니다",
+    "latencyPresetsEmpty": "전역 지연 프리셋이 없습니다",
+    "latencyPresetsEmptyHint": "재사용 가능한 측정 템플릿을 추가하면 각 Agent 편집 서랍에서 한 번에 적용할 수 있습니다.",
+    "latencyColDefaultPublic": "기본 공개",
+    "latencyPresetDeleteTitle": "지연 프리셋 삭제",
+    "latencyPresetDeleteConfirm": "프리셋 \"{name}\"을(를) 삭제하시겠습니까? 이미 호스트에 적용된 측정 대상에는 영향을 주지 않습니다.",
+    "agentLatencySectionHint": "이 호스트의 아웃바운드 TCP/ICMP 지연 및 패킷 손실 대상을 직접 구성하거나 전역 프리셋에서 추가하세요.",
+    "latencyAddFromPresets": "전역 프리셋에서 추가",
+    "latencyManagePresetsLink": "프리셋 관리",
+    "latencyNoPresetsHint": "설정된 전역 프리셋이 없습니다. 설정 페이지에서 템플릿을 추가하세요.",
+    "agentLatencyEmpty": "이 호스트에 구성된 아웃바운드 지연 대상이 없습니다.",
+    "latencyTargetDeleteTitle": "지연 대상 삭제",
+    "latencyTargetDeleteConfirm": "이 호스트에서 아웃바운드 지연 대상 \"{name}\"을(를) 삭제하시겠습니까?"
   },
   "quick": {
     "lastPush": "마지막 수신",

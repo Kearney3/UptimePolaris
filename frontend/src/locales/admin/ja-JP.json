@@ -773,7 +773,9 @@
     "groupFeatures": "オプション機能",
     "groupFeaturesDesc": "必要な管理機能を有効にします。無効にしても設定は保持されます。",
     "agentManagement": "Agent 管理",
-    "agentManagementHint": "マシンページを有効にすると Agent 管理が表示されます。無効にしても設定は保持され、既存の Agent の報告や監視チェックは停止しません。"
+    "agentManagementHint": "マシンページを有効にすると Agent 管理が表示されます。無効にしても設定は保持され、既存の Agent の報告や監視チェックは停止しません。",
+    "groupLatencyPresets": "アウトバウンド遅延プリセット",
+    "groupLatencyPresetsDesc": "各 Agent にオンデマンドで適用できる TCP/ICMP 遅延計測テンプレート。"
   },
   "toast": {
     "saved": "保存しました",
@@ -1331,7 +1333,25 @@
     "latencyFieldSortOrder": "並び順",
     "latencyDeleteTitle": "遅延ターゲットを削除",
     "latencyDeleteConfirm": "アウトバウンド遅延ターゲット「{name}」を削除しますか？",
-    "latestVersionLabel": "最新バージョン"
+    "latestVersionLabel": "最新バージョン",
+    "latencyPresetsNotice": "プリセットテンプレートは各 Agent の編集ドロワーから必要に応じて適用でき、ホストへ自動割り当てはされません。",
+    "latencyPresetsQuickFill": "クイック入力",
+    "latencyPresetAdd": "プリセットを追加",
+    "latencyPresetEdit": "プリセットを編集",
+    "latencyPresetSaved": "遅延プリセットを保存しました",
+    "latencyPresetDeleted": "遅延プリセットを削除しました",
+    "latencyPresetsEmpty": "グローバル遅延プリセットはまだありません",
+    "latencyPresetsEmptyHint": "再利用可能な計測テンプレートを作成すると、各 Agent の編集ドロワーからワンクリックで追加できます。",
+    "latencyColDefaultPublic": "デフォルトで公開",
+    "latencyPresetDeleteTitle": "遅延プリセットを削除",
+    "latencyPresetDeleteConfirm": "プリセット「{name}」を削除しますか？すでにホストへ適用済みの計測ターゲットには影響しません。",
+    "agentLatencySectionHint": "このホストのアウトバウンド TCP/ICMP 遅延・パケットロス計測ターゲットを設定するか、グローバルプリセットから追加します。",
+    "latencyAddFromPresets": "グローバルプリセットから追加",
+    "latencyManagePresetsLink": "プリセット管理",
+    "latencyNoPresetsHint": "グローバルプリセットがまだ設定されていません。設定ページで追加できます。",
+    "agentLatencyEmpty": "このホストにはアウトバウンド遅延ターゲットが設定されていません。",
+    "latencyTargetDeleteTitle": "遅延ターゲットを削除",
+    "latencyTargetDeleteConfirm": "このホストからアウトバウンド遅延ターゲット「{name}」を削除しますか？"
   },
   "quick": {
     "lastPush": "最終受信",

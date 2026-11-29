@@ -773,7 +773,9 @@
     "groupFeatures": "Дополнительные функции",
     "groupFeaturesDesc": "Включите нужные функции консоли. При отключении настройки сохраняются.",
     "agentManagement": "Управление Agent",
-    "agentManagementHint": "Управление Agent отображается при включённой странице машин. При отключении настройки сохраняются, а отчёты агентов и проверки продолжаются."
+    "agentManagementHint": "Управление Agent отображается при включённой странице машин. При отключении настройки сохраняются, а отчёты агентов и проверки продолжаются.",
+    "groupLatencyPresets": "Шаблоны исходящей задержки",
+    "groupLatencyPresetsDesc": "Переиспользуемые шаблоны TCP/ICMP-проверок для отдельных Agent."
   },
   "toast": {
     "saved": "Сохранено",
@@ -1331,7 +1333,25 @@
     "latencyFieldSortOrder": "Порядок",
     "latencyDeleteTitle": "Удалить цель задержки",
     "latencyDeleteConfirm": "Удалить цель исходящей задержки «{name}»?",
-    "latestVersionLabel": "Последняя версия"
+    "latestVersionLabel": "Последняя версия",
+    "latencyPresetsNotice": "Шаблоны применяются вручную в панели редактирования конкретного Agent и не назначаются хостам автоматически.",
+    "latencyPresetsQuickFill": "Быстрое заполнение",
+    "latencyPresetAdd": "Новый шаблон",
+    "latencyPresetEdit": "Редактировать шаблон",
+    "latencyPresetSaved": "Шаблон задержки сохранён",
+    "latencyPresetDeleted": "Шаблон задержки удалён",
+    "latencyPresetsEmpty": "Глобальные шаблоны задержки не заданы",
+    "latencyPresetsEmptyHint": "Создайте шаблоны здесь, чтобы добавлять их одним нажатием при редактировании Agent.",
+    "latencyColDefaultPublic": "Публичный по умолчанию",
+    "latencyPresetDeleteTitle": "Удалить шаблон",
+    "latencyPresetDeleteConfirm": "Удалить шаблон «{name}»? Уже добавленные на хосты цели не будут затронуты.",
+    "agentLatencySectionHint": "Настройте исходящие TCP/ICMP-цели задержки и потерь для этого хоста или добавьте их из глобальных шаблонов.",
+    "latencyAddFromPresets": "Добавить из шаблонов",
+    "latencyManagePresetsLink": "Настроить шаблоны",
+    "latencyNoPresetsHint": "Глобальные шаблоны ещё не настроены. Добавьте их в разделе настроек.",
+    "agentLatencyEmpty": "Для этого хоста ещё не настроены цели исходящей задержки.",
+    "latencyTargetDeleteTitle": "Удалить цель задержки",
+    "latencyTargetDeleteConfirm": "Удалить исходящую цель задержки «{name}» с этого хоста?"
   },
   "quick": {
     "lastPush": "Последний сигнал",

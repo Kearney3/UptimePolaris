@@ -773,7 +773,9 @@
     "groupFeatures": "Recursos opcionais",
     "groupFeaturesDesc": "Ative os recursos necessários. Desativá-los mantém as configurações.",
     "agentManagement": "Gerenciamento de Agents",
-    "agentManagementHint": "O gerenciamento de Agents aparece quando a página de máquinas está ativada. Ao desativá-la, as configurações são mantidas e os relatórios e verificações existentes continuam."
+    "agentManagementHint": "O gerenciamento de Agents aparece quando a página de máquinas está ativada. Ao desativá-la, as configurações são mantidas e os relatórios e verificações existentes continuam.",
+    "groupLatencyPresets": "Predefinições de latência de saída",
+    "groupLatencyPresetsDesc": "Modelos reutilizáveis de sondas TCP/ICMP para aplicar por Agent."
   },
   "toast": {
     "saved": "Salvo",
@@ -1331,7 +1333,25 @@
     "latencyFieldSortOrder": "Ordem",
     "latencyDeleteTitle": "Excluir alvo de latência",
     "latencyDeleteConfirm": "Excluir o alvo de latência de saída \"{name}\"?",
-    "latestVersionLabel": "Versão mais recente"
+    "latestVersionLabel": "Versão mais recente",
+    "latencyPresetsNotice": "Os modelos podem ser aplicados sob demanda no painel de edição de cada Agent e nunca são atribuídos automaticamente aos hosts.",
+    "latencyPresetsQuickFill": "Preenchimento rápido",
+    "latencyPresetAdd": "Nova predefinição",
+    "latencyPresetEdit": "Editar predefinição",
+    "latencyPresetSaved": "Predefinição de latência salva",
+    "latencyPresetDeleted": "Predefinição de latência excluída",
+    "latencyPresetsEmpty": "Nenhuma predefinição global configurada",
+    "latencyPresetsEmptyHint": "Adicione modelos reutilizáveis aqui para aplicá-los com um clique ao editar um Agent.",
+    "latencyColDefaultPublic": "Público por padrão",
+    "latencyPresetDeleteTitle": "Excluir predefinição",
+    "latencyPresetDeleteConfirm": "Excluir a predefinição \"{name}\"? Os alvos já aplicados aos hosts não serão afetados.",
+    "agentLatencySectionHint": "Configure alvos TCP ou ICMP de latência e perda de pacotes para este host, ou adicione a partir das predefinições globais.",
+    "latencyAddFromPresets": "Adicionar das predefinições",
+    "latencyManagePresetsLink": "Gerenciar predefinições",
+    "latencyNoPresetsHint": "Nenhuma predefinição global cadastrada. Adicione modelos nas configurações.",
+    "agentLatencyEmpty": "Nenhum alvo de latência de saída configurado para este host.",
+    "latencyTargetDeleteTitle": "Excluir alvo de latência",
+    "latencyTargetDeleteConfirm": "Excluir o alvo de latência de saída \"{name}\" deste host?"
   },
   "quick": {
     "lastPush": "Último sinal",

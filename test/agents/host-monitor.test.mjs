@@ -20,6 +20,31 @@ for (const item of fixture.cycles) {
 const targetInput = { name: 'Global edge', protocol: 'tcp', host: 'example.com', port: 443 };
 for (const input of fixture.invalid_targets) assert.throws(() => shared.validateLatencyTarget({ ...targetInput, ...input }), undefined, JSON.stringify(input));
 assert.equal(shared.validateLatencyTarget({ ...targetInput, protocol: 'icmp', port: null }).port, null);
+const presetBase = fixture.preset_base;
+const invalidPresetRequests = [
+  ...fixture.invalid_preset_requests,
+  ...fixture.invalid_presets.map(({ patch, error }) => ({ input: { presets: [{ ...presetBase, ...patch }] }, error })),
+];
+for (const { input, error } of invalidPresetRequests) {
+  assert.throws(() => shared.validateAgentLatencyPresets(input), { code: error }, JSON.stringify(input));
+}
+for (const field of ['port', 'interval_seconds', 'timeout_ms']) {
+  for (const value of [NaN, Infinity, -Infinity]) assert.throws(() => shared.validateAgentLatencyPresets({ presets: [{ ...presetBase, [field]: value }] }));
+}
+const expectedPreset = { ...presetBase, name: presetBase.name.trim(), interval_seconds: 60, timeout_ms: 3000, is_public: true };
+assert.deepEqual(shared.validateAgentLatencyPresets({ presets: [presetBase] }), [expectedPreset]);
+assert.deepEqual(shared.validateAgentLatencyPresets({ presets: [] }), []);
+let nextPresetId = 0;
+assert.deepEqual(shared.validateAgentLatencyPresets({ presets: [{ ...presetBase, id: '' }, presetBase] }, () => nextPresetId++ ? 'generated' : presetBase.id).map(p => p.id), ['generated', presetBase.id]);
+const validPresets = [
+  { ...presetBase, id: '', name: '界'.repeat(80), host: '2001:db8::1', protocol: 'icmp', port: null, interval_seconds: 15, timeout_ms: 500, is_public: false },
+  { ...presetBase, id: 'x'.repeat(128), host: '192.0.2.1', port: 65535, interval_seconds: 3600, timeout_ms: 15000 },
+  { ...presetBase, id: 'tcp-v6', host: '2001:db8::1', port: 1 },
+];
+const validatedPresets = shared.validateAgentLatencyPresets({ presets: validPresets });
+assert.equal(validatedPresets[0].name.length, 80);
+assert.equal(validatedPresets[0].is_public, false);
+assert.equal(validatedPresets[0].port, null);
 const stamp = Date.parse('2024-02-27T12:00:00Z') / 1000;
 let state = shared.advanceTraffic(null, stamp, 100, 200, 28);
 state = shared.advanceTraffic(state, stamp + 1, 150, 280, 28);
@@ -58,7 +83,7 @@ const mf = new Miniflare({ modules: true, script: bundle.outputFiles[0].text, co
   bindings: { ADMIN_TOKEN: 'host-monitor-fixture', DATABASE_TYPE: 'd1' } });
 async function request(path, method = 'GET', body, auth = true) {
   const response = await mf.dispatchFetch(`http://localhost${path}`, { method, headers: { ...(auth ? { authorization: 'Bearer host-monitor-fixture' } : {}), 'content-type': 'application/json' }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
-  return { status: response.status, body: await response.json() };
+  return { status: response.status, headers: response.headers, body: await response.json() };
 }
 async function ok(path, method = 'GET', body, auth = true) {
   const result = await request(path, method, body, auth); assert.ok(result.status >= 200 && result.status < 300, `${path}: ${JSON.stringify(result)}`); return result.body;
@@ -74,6 +99,51 @@ try {
   const push = (method, params) => ok(`/api/public/agent/push/${agent.token}`, 'POST', { method, params }, false);
   await push('basicReport', { name: 'Host', os: 'linux', arch: 'x86_64', kernel: 'test', cpu_model: 'CPU', cpu_cores: 1, mem_total: 100,
     version: '1.0.0', publicIp: '192.0.2.10', publicIpv6: '2001:db8::10', transport: 'http', report_interval_secs: 60, capabilities: ['probe_tcp', 'probe_icmp'] });
+  const presetPath = '/api/admin/agent-latency-presets';
+  const presetRequest = async (method, input, status = 200, auth = true) => {
+    const result = await request(presetPath, method, input, auth);
+    assert.equal(result.status, status, JSON.stringify(result.body));
+    assert.equal(result.headers.get('cache-control'), 'private, no-store');
+    return result.body;
+  };
+  await presetRequest('GET', undefined, 401, false);
+  await presetRequest('PUT', { presets: [] }, 401, false);
+  assert.deepEqual(await presetRequest('GET'), { presets: [] });
+  const { id: omittedId, ...missingIdPreset } = presetBase;
+  const saved = await presetRequest('PUT', { presets: [missingIdPreset, { ...presetBase, id: '' }, presetBase] });
+  assert.equal(saved.presets.length, 3);
+  assert.equal(new Set(saved.presets.map(p => p.id)).size, 3);
+  for (const preset of saved.presets) {
+    assert.match(preset.id, /^[a-zA-Z0-9_-]{1,128}$/);
+    assert.deepEqual({ ...preset, id: presetBase.id }, expectedPreset);
+  }
+  assert.equal(saved.presets[2].id, omittedId);
+  assert.deepEqual(await presetRequest('GET'), saved);
+  const config = await mf.getKVNamespace('CONFIG');
+  assert.deepEqual(await config.get('agent_latency_presets', 'json'), saved.presets);
+  for (const { input, error } of invalidPresetRequests) assert.deepEqual(await presetRequest('PUT', input, 400), { error });
+  const malformed = await mf.dispatchFetch(`http://localhost${presetPath}`, { method: 'PUT', headers: { authorization: 'Bearer host-monitor-fixture', 'content-type': 'application/json' }, body: '{' });
+  assert.equal(malformed.status, 400);
+  assert.deepEqual(await malformed.json(), { error: 'invalid_request' });
+  assert.deepEqual(await presetRequest('GET'), saved);
+  const replacement = { ...saved.presets[0], name: 'Updated template', protocol: 'icmp', port: null, is_public: false };
+  const updated = await presetRequest('PUT', { presets: [replacement] });
+  assert.deepEqual(updated, { presets: [replacement] });
+  assert.deepEqual(await presetRequest('GET'), updated);
+  assert.doesNotMatch(JSON.stringify(await ok('/api/admin/settings')), /agent_latency_presets/);
+  const rejectedSetting = await request('/api/admin/settings', 'PUT', { agent_latency_presets: [] });
+  assert.equal(rejectedSetting.status, 400);
+  assert.deepEqual(rejectedSetting.body, { error: 'invalid_settings', failures: [{ key: 'agent_latency_presets', error: 'unknown_key' }] });
+  await ok('/api/admin/settings', 'PUT', { 'site.title': 'Preset fixture' });
+  assert.deepEqual(await presetRequest('GET'), updated);
+  const fullLibrary = await presetRequest('PUT', { presets: Array.from({ length: 50 }, () => missingIdPreset) });
+  assert.equal(fullLibrary.presets.length, 50);
+  assert.equal(new Set(fullLibrary.presets.map(p => p.id)).size, 50);
+  assert.deepEqual(await presetRequest('PUT', { presets: [] }), { presets: [] });
+  assert.deepEqual(await presetRequest('GET'), { presets: [] });
+  await presetRequest('PUT', { presets: validPresets });
+  assert.deepEqual((await ok(`/api/public/agent/jobs/${agent.token}`, 'GET', undefined, false)).jobs, []);
+  for (const table of ['agent_latency_targets', 'agent_probe_jobs']) assert.equal((await db.prepare(`SELECT COUNT(*) AS n FROM ${table}`).first()).n, 0);
   const report = (at, tx, rx) => ({ observed_at: at, summaries: [], interfaces: null, mounts: null, message: '', cpu: { usage: 5 }, ram: { total: 100, used: 10 }, swap: { total: 0, used: 0 },
     load: { load1: 0, load5: 0, load15: 0 }, disk: { total: 100, used: 10 }, network: { up: 0, down: 0, totalUp: tx, totalDown: rx }, connections: { tcp: 0, udp: 0 }, uptime: 1, process: 1 });
   await push('report', report(now - 5, 100, 200)); await push('report', report(now - 4, 150, 280)); await push('report', report(now - 3, 10, 20));

@@ -28,6 +28,7 @@ import { RefreshCw } from 'lucide-react';
 import { parseAgentRuntimeConfig, type AgentConfigurationState } from '../../../../shared/agent-runtime-config';
 import { AgentRuntimeFields } from './AgentRuntimeFields';
 import { AgentReinstallDialog } from './AgentReinstallDialog';
+import { AgentLatencySection } from './AgentLatencySection';
 import { KeyValueList } from '../components/ConsolePrimitives';
 import { agentsApi, taxonomyApi } from './api';
 import { TaxonomyFields, useAgentTaxonomy } from './Taxonomy';
@@ -471,6 +472,9 @@ export function AgentEditDrawer({ agent, onClose, onUpdated }: {
               </div>
             </div>
           </section>
+
+          {/* Outbound latency targets / 出向延迟探测目标 */}
+          <AgentLatencySection agentId={agent.id} disabled={busy} />
 
           {/* Runtime configuration / 当前配置 */}
           <section className="polaris-card flex flex-col gap-3 p-4" aria-label={t('configTitle')}>

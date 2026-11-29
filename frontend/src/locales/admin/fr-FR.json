@@ -773,7 +773,9 @@
     "groupFeatures": "Fonctions facultatives",
     "groupFeaturesDesc": "Activez les fonctions nécessaires. Leur désactivation conserve les réglages.",
     "agentManagement": "Gestion des Agents",
-    "agentManagementHint": "La gestion des Agents apparaît lorsque la page des machines est activée. La désactivation conserve les réglages et ne coupe pas les rapports ni les vérifications existants."
+    "agentManagementHint": "La gestion des Agents apparaît lorsque la page des machines est activée. La désactivation conserve les réglages et ne coupe pas les rapports ni les vérifications existants.",
+    "groupLatencyPresets": "Préréglages de latence sortante",
+    "groupLatencyPresetsDesc": "Modèles réutilisables de sondes TCP/ICMP à appliquer par Agent."
   },
   "toast": {
     "saved": "Enregistré",
@@ -1331,7 +1333,25 @@
     "latencyFieldSortOrder": "Ordre",
     "latencyDeleteTitle": "Supprimer la cible de latence",
     "latencyDeleteConfirm": "Supprimer la cible de latence sortante « {name} » ?",
-    "latestVersionLabel": "Dernière version"
+    "latestVersionLabel": "Dernière version",
+    "latencyPresetsNotice": "Les modèles peuvent être appliqués à la demande dans le tiroir d’édition de chaque Agent et ne s’appliquent jamais automatiquement.",
+    "latencyPresetsQuickFill": "Remplissage rapide",
+    "latencyPresetAdd": "Nouveau préréglage",
+    "latencyPresetEdit": "Modifier le préréglage",
+    "latencyPresetSaved": "Préréglage de latence enregistré",
+    "latencyPresetDeleted": "Préréglage de latence supprimé",
+    "latencyPresetsEmpty": "Aucun préréglage global configuré",
+    "latencyPresetsEmptyHint": "Ajoutez des modèles ici pour les appliquer en un clic dans le tiroir d’édition d’un Agent.",
+    "latencyColDefaultPublic": "Public par défaut",
+    "latencyPresetDeleteTitle": "Supprimer le préréglage",
+    "latencyPresetDeleteConfirm": "Supprimer le préréglage « {name} » ? Les cibles déjà appliquées aux hôtes ne seront pas modifiées.",
+    "agentLatencySectionHint": "Configurez les cibles de latence et perte de paquets TCP/ICMP pour cet hôte, ou ajoutez-les depuis les préréglages globaux.",
+    "latencyAddFromPresets": "Ajouter depuis les préréglages",
+    "latencyManagePresetsLink": "Gérer les préréglages",
+    "latencyNoPresetsHint": "Aucun préréglage global défini. Ajoutez des modèles dans les paramètres.",
+    "agentLatencyEmpty": "Aucune cible de latence sortante configurée pour cet hôte.",
+    "latencyTargetDeleteTitle": "Supprimer la cible de latence",
+    "latencyTargetDeleteConfirm": "Supprimer la cible de latence sortante « {name} » de cet hôte ?"
   },
   "quick": {
     "lastPush": "Dernier signal",

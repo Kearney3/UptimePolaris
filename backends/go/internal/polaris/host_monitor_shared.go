@@ -243,6 +243,95 @@ func validateLatencyTarget(input, previous Object) (Object, error) {
 	out["name"], out["agent_ids"] = name, unique
 	return out, nil
 }
+
+type AgentLatencyPreset struct {
+	ID              string `json:"id"`
+	Name            string `json:"name"`
+	Protocol        string `json:"protocol"`
+	Host            string `json:"host"`
+	Port            *int64 `json:"port"`
+	IntervalSeconds int64  `json:"interval_seconds"`
+	TimeoutMS       int64  `json:"timeout_ms"`
+	IsPublic        bool   `json:"is_public"`
+}
+
+func validateAgentLatencyPresets(input Object) ([]AgentLatencyPreset, error) {
+	if input == nil || len(input) > 1 {
+		return nil, failure("invalid_request", 400)
+	}
+	for key := range input {
+		if key != "presets" {
+			return nil, failure("invalid_request", 400)
+		}
+	}
+	items, ok := input["presets"].([]any)
+	if !ok {
+		return nil, failure("invalid_latency_presets", 400)
+	}
+	if len(items) > 50 {
+		return nil, failure("latency_preset_limit_exceeded", 400)
+	}
+	presets := make([]AgentLatencyPreset, 0, len(items))
+	ids := map[string]bool{}
+	for _, value := range items {
+		item := object(value)
+		if item == nil {
+			return nil, failure("invalid_request", 400)
+		}
+		for key := range item {
+			if !contains([]string{"id", "name", "protocol", "host", "port", "interval_seconds", "timeout_ms", "is_public"}, key) {
+				return nil, failure("invalid_request", 400)
+			}
+		}
+		id, validID := item["id"].(string)
+		if _, exists := item["id"]; exists && (!validID || id != "" && !latencyIDPattern.MatchString(id)) {
+			return nil, failure("invalid_latency_preset_id", 400)
+		}
+		if id != "" && ids[id] {
+			return nil, failure("duplicate_latency_preset_id", 400)
+		}
+		if id != "" {
+			ids[id] = true
+		}
+		name := strings.TrimSpace(str(item, "name"))
+		if name == "" || len([]rune(name)) > 80 {
+			return nil, failure("invalid_latency_name", 400)
+		}
+		if _, exists := item["protocol"]; !exists {
+			return nil, failure("invalid_latency_protocol", 400)
+		}
+		if _, exists := item["port"]; !exists {
+			return nil, failure("invalid_latency_port", 400)
+		}
+		fields := clone(item)
+		delete(fields, "id")
+		target, err := validateLatencyTarget(fields, nil)
+		if err != nil {
+			return nil, err
+		}
+		var port *int64
+		if target["port"] != nil {
+			value := integer(target, "port")
+			port = &value
+		}
+		presets = append(presets, AgentLatencyPreset{ID: id, Name: str(target, "name"), Protocol: str(target, "protocol"), Host: str(target, "host"), Port: port,
+			IntervalSeconds: integer(target, "interval_seconds"), TimeoutMS: integer(target, "timeout_ms"), IsPublic: boolean(target["is_public"])})
+	}
+	for i := range presets {
+		if presets[i].ID != "" {
+			continue
+		}
+		for {
+			id := uuid()
+			if !ids[id] {
+				presets[i].ID, ids[id] = id, true
+				break
+			}
+		}
+	}
+	return presets, nil
+}
+
 func latencySummary(points []Object) Object {
 	sort.SliceStable(points, func(i, j int) bool { return str(points[i], "checked_at") < str(points[j], "checked_at") })
 	values := []float64{}

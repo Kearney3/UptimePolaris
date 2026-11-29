@@ -773,7 +773,9 @@
     "groupFeatures": "可选功能",
     "groupFeaturesDesc": "按需开启控制台功能，关闭后保留已有配置。",
     "agentManagement": "Agent 管理",
-    "agentManagementHint": "开启机器展示页后，才会显示 Agent 管理入口。关闭后保留设置，不影响已有探针上报和监控检查。"
+    "agentManagementHint": "开启机器展示页后，才会显示 Agent 管理入口。关闭后保留设置，不影响已有探针上报和监控检查。",
+    "groupLatencyPresets": "出向延迟预设",
+    "groupLatencyPresetsDesc": "供单台 Agent 按需套用的 TCP/ICMP 出向延迟探测模板库。"
   },
   "toast": {
     "saved": "已保存",
@@ -1331,7 +1333,25 @@
     "latencyFieldSortOrder": "排序权重",
     "latencyDeleteTitle": "删除延迟目标",
     "latencyDeleteConfirm": "确定删除出向延迟目标“{name}”吗？删除后将不再采集该目标的延迟数据。",
-    "latestVersionLabel": "最新版本"
+    "latestVersionLabel": "最新版本",
+    "latencyPresetsNotice": "预设模板可在单台 Agent 编辑抽屉中按需套用，不会自动对主机生效。",
+    "latencyPresetsQuickFill": "快捷填充",
+    "latencyPresetAdd": "新建预设",
+    "latencyPresetEdit": "编辑预设",
+    "latencyPresetSaved": "延迟预设已保存",
+    "latencyPresetDeleted": "延迟预设已删除",
+    "latencyPresetsEmpty": "尚未配置全局延迟预设",
+    "latencyPresetsEmptyHint": "在此添加常用探测模板后，可在单台 Agent 编辑抽屉中一键套用。",
+    "latencyColDefaultPublic": "默认公开",
+    "latencyPresetDeleteTitle": "删除延迟预设",
+    "latencyPresetDeleteConfirm": "确定删除预设「{name}」吗？已套用到主机的探测目标不受影响。",
+    "agentLatencySectionHint": "配置此主机的出向 TCP 或 ICMP 延迟与丢包探测目标，可手动新建或从全局预设一键添加。",
+    "latencyAddFromPresets": "从全局预设添加",
+    "latencyManagePresetsLink": "管理全局预设",
+    "latencyNoPresetsHint": "尚未配置全局预设模板，可前往设置页添加常用模板。",
+    "agentLatencyEmpty": "此主机暂未配置出向延迟探测目标。",
+    "latencyTargetDeleteTitle": "删除延迟目标",
+    "latencyTargetDeleteConfirm": "确定从此主机删除出向延迟目标「{name}」吗？"
   },
   "quick": {
     "lastPush": "最近上报",

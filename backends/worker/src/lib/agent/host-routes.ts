@@ -1,7 +1,8 @@
 import { Hono } from 'hono';
-import { HostValidationError, validateHostPatch, validateLatencyTarget } from '../../../../../shared/host-monitor';
+import { HostValidationError, validateAgentLatencyPresets, validateHostPatch, validateLatencyTarget, type AgentLatencyPreset } from '../../../../../shared/host-monitor';
 import type { Env } from '../../types';
 import { getDB } from '../db/factory';
+import { deploymentEnv } from '../db/setup-control';
 import { visibilityRevisionWrite } from '../public/cache';
 import { loadFleet } from './fleet';
 import { hostSQL } from './host-monitor';
@@ -11,6 +12,19 @@ export const hostRoutes = new Hono<{ Bindings: Env }>();
 hostRoutes.use('/api/admin/*', async (c, next) => {
   c.header('cache-control', 'private, no-store');
   await next();
+});
+hostRoutes.get('/api/admin/agent-latency-presets', async c => {
+  const presets = await deploymentEnv(c.env).CONFIG?.get<AgentLatencyPreset[]>('agent_latency_presets', 'json') ?? [];
+  return c.json({ presets });
+});
+hostRoutes.put('/api/admin/agent-latency-presets', async c => {
+  let presets;
+  try { presets = validateAgentLatencyPresets(await c.req.json().catch(() => null)); }
+  catch (error) { if (error instanceof HostValidationError) return c.json({ error: error.code }, 400); throw error; }
+  const namespace = deploymentEnv(c.env).CONFIG;
+  if (!namespace) throw new Error('settings_unavailable');
+  await namespace.put('agent_latency_presets', JSON.stringify(presets));
+  return c.json({ presets });
 });
 hostRoutes.on(['PUT', 'PATCH'], '/api/admin/agents/:id', async c => {
   let patch;

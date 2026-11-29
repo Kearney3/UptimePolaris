@@ -137,6 +137,41 @@ export function validateLatencyTarget(input: unknown, previous?: LatencyTarget):
   return { ...row, name: row.name.trim(), agent_ids: [...new Set(row.agent_ids)] } as Omit<LatencyTarget, 'id' | 'created_at' | 'updated_at'>;
 }
 export interface LatencyPoint { checked_at: string; latency_ms: number | null; success: boolean }
+export interface AgentLatencyPreset {
+  id: string;
+  name: string;
+  protocol: 'tcp' | 'icmp';
+  host: string;
+  port: number | null;
+  interval_seconds: number;
+  timeout_ms: number;
+  is_public: boolean;
+}
+export function validateAgentLatencyPresets(input: unknown, createId: () => string = () => crypto.randomUUID()): AgentLatencyPreset[] {
+  if (!record(input) || Object.keys(input).some(key => key !== 'presets')) throw new HostValidationError('invalid_request');
+  if (!Array.isArray(input.presets)) throw new HostValidationError('invalid_latency_presets', 'presets');
+  if (input.presets.length > 50) throw new HostValidationError('latency_preset_limit_exceeded', 'presets');
+  const ids = new Set<string>();
+  const presets = input.presets.map(item => {
+    if (!record(item) || Object.keys(item).some(key => !['id', 'name', 'protocol', 'host', 'port', 'interval_seconds', 'timeout_ms', 'is_public'].includes(key))) throw new HostValidationError('invalid_request');
+    const { id = '', ...fields } = item;
+    if (typeof id !== 'string' || id !== '' && !/^[a-zA-Z0-9_-]{1,128}$/.test(id)) throw new HostValidationError('invalid_latency_preset_id', 'id');
+    if (id && ids.has(id)) throw new HostValidationError('duplicate_latency_preset_id', 'id');
+    if (id) ids.add(id);
+    if (typeof fields.name !== 'string' || !fields.name.trim() || [...fields.name.trim()].length > 80) throw new HostValidationError('invalid_latency_name', 'name');
+    if (!Object.hasOwn(fields, 'protocol')) throw new HostValidationError('invalid_latency_protocol', 'protocol');
+    if (!Object.hasOwn(fields, 'port')) throw new HostValidationError('invalid_latency_port', 'port');
+    const target = validateLatencyTarget(fields);
+    return { id, name: target.name, protocol: target.protocol, host: target.host, port: target.port,
+      interval_seconds: target.interval_seconds, timeout_ms: target.timeout_ms, is_public: target.is_public };
+  });
+  for (const preset of presets) {
+    if (preset.id) continue;
+    do { preset.id = createId(); } while (ids.has(preset.id));
+    ids.add(preset.id);
+  }
+  return presets;
+}
 export interface LatencySummary { target_id: string; name: string; protocol: 'tcp' | 'icmp'; latest_ms: number | null; loss_percent: number; points: LatencyPoint[] }
 export function latencySummary(points: LatencyPoint[]) {
   const sorted = [...points].sort((a, b) => a.checked_at.localeCompare(b.checked_at));

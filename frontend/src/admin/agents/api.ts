@@ -2,7 +2,9 @@ import { requestJson as request } from '../../api/client';
 import type { AgentCommandRecord, AgentDetailResponse, BatchCommandAction, BatchCommandResult, FleetAgent, FleetSummary } from './types';
 import type { AgentConfigurationState, AgentRuntimeConfig } from '../../../../shared/agent-runtime-config';
 import {
+  parseLatencyPresetsResponse,
   parseLatencyTargetsResponse,
+  type AgentLatencyPreset,
   type AgentLatencyTarget,
   type AgentLatencyTargetInput,
   type BillingCycle,
@@ -42,6 +44,20 @@ export const latencyTargetsApi = {
     request<{ ok: true }>(`/api/admin/agent-latency-targets/${encodeURIComponent(id)}`, {
       method: 'DELETE',
     }),
+};
+
+export const latencyPresetsApi = {
+  list: async (): Promise<AgentLatencyPreset[]> => {
+    const raw = await request<unknown>('/api/admin/agent-latency-presets');
+    return parseLatencyPresetsResponse(raw);
+  },
+  save: async (presets: AgentLatencyPreset[]): Promise<AgentLatencyPreset[]> => {
+    const raw = await request<unknown>('/api/admin/agent-latency-presets', {
+      method: 'PUT',
+      body: JSON.stringify({ presets }),
+    });
+    return parseLatencyPresetsResponse(raw);
+  },
 };
 
 export interface AgentGroup { id: string; name: string; weight: number; count: number }

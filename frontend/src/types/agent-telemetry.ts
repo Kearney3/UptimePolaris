@@ -77,6 +77,39 @@ export interface AgentLatencyTarget {
 
 export type AgentLatencyTargetInput = Omit<AgentLatencyTarget, 'id'>;
 
+export interface AgentLatencyPreset {
+  id: string;
+  name: string;
+  protocol: LatencyProtocol;
+  host: string;
+  port: number | null;
+  interval_seconds: number;
+  timeout_ms: number;
+  is_public: boolean;
+}
+
+export const INTERNATIONAL_LATENCY_PRESETS: readonly Omit<AgentLatencyPreset, 'id'>[] = [
+  { name: 'Cloudflare DNS', protocol: 'tcp', host: '1.1.1.1', port: 443, interval_seconds: 60, timeout_ms: 5000, is_public: true },
+  { name: 'Google DNS', protocol: 'tcp', host: '8.8.8.8', port: 443, interval_seconds: 60, timeout_ms: 5000, is_public: true },
+  { name: 'GitHub', protocol: 'tcp', host: 'github.com', port: 443, interval_seconds: 60, timeout_ms: 5000, is_public: true },
+  { name: 'Cloudflare ICMP', protocol: 'icmp', host: '1.1.1.1', port: null, interval_seconds: 60, timeout_ms: 5000, is_public: true },
+];
+
+export function latencyTargetSignature(item: { protocol: LatencyProtocol; host: string; port: number | null }): string {
+  const host = item.host.trim().toLowerCase();
+  const port = item.protocol === 'tcp' ? (item.port ?? 443) : '';
+  return `${item.protocol}|${host}|${port}`;
+}
+
+export function parseLatencyPresetsResponse(raw: unknown): AgentLatencyPreset[] {
+  if (Array.isArray(raw)) return raw as AgentLatencyPreset[];
+  if (!raw || typeof raw !== 'object') return [];
+  const obj = raw as Record<string, unknown>;
+  if (Array.isArray(obj.presets)) return obj.presets as AgentLatencyPreset[];
+  if (Array.isArray(obj.data)) return obj.data as AgentLatencyPreset[];
+  return [];
+}
+
 export interface PublicAgentLatencySeries {
   target_id: string;
   name: string;

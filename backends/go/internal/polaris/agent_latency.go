@@ -69,6 +69,33 @@ func latencyAddress(target Object) string {
 	return net.JoinHostPort(str(target, "host"), fmt.Sprint(integer(target, "port")))
 }
 func (a *App) latencyRoutes() {
+	a.route("GET /api/admin/agent-latency-presets", false, func(w http.ResponseWriter, r *http.Request) error {
+		stored, err := a.store.get(r.Context(), "config", "agent_latency_presets")
+		if err != nil {
+			return err
+		}
+		if stored == nil {
+			stored = Object{"presets": []AgentLatencyPreset{}}
+		}
+		respond(w, 200, stored)
+		return nil
+	})
+	a.route("PUT /api/admin/agent-latency-presets", false, func(w http.ResponseWriter, r *http.Request) error {
+		input, err := body(r)
+		if err != nil {
+			return err
+		}
+		presets, err := validateAgentLatencyPresets(input)
+		if err != nil {
+			return err
+		}
+		stored := Object{"presets": presets}
+		if err := a.store.put(r.Context(), "config", "agent_latency_presets", stored); err != nil {
+			return err
+		}
+		respond(w, 200, stored)
+		return nil
+	})
 	a.route("PUT /api/admin/agents/{id}", false, a.updateHost)
 	a.route("PATCH /api/admin/agents/{id}", false, a.updateHost)
 	a.route("GET /api/admin/agent-latency-targets", false, func(w http.ResponseWriter, r *http.Request) error {

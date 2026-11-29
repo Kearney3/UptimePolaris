@@ -23,6 +23,7 @@ import { AccountAvatarUpload } from './AccountAvatarUpload';
 import { DatabaseMigration } from './DatabaseMigration';
 import { PresentationPanel } from './PresentationPanel';
 import { MaintenanceStatus } from './MaintenanceStatus';
+import { AgentLatencyPresetsPanel } from './AgentLatencyPresetsPanel';
 
 /** Keep this rule aligned with USERNAME_RE in src/lib/auth/service.ts. / 此规则须与 src/lib/auth/service.ts 中的 USERNAME_RE 一致。 */
 const USERNAME_RE = /^[a-z0-9._-]{2,32}$/;
@@ -211,6 +212,7 @@ export function SettingsPage() {
           groups={SETTING_GROUPS}
           renderGroup={(group) => {
             if (group === 'presentation') return <PresentationPanel />;
+            if (group === 'latencyPresets') return <AgentLatencyPresetsPanel />;
             if (group === 'maintenance') return <MaintenanceStatus />;
             if (group === 'migration') return <DatabaseMigration />;
             if (group === 'operations') {

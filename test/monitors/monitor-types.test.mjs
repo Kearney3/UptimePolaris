@@ -771,15 +771,15 @@ const readJson = async (res) => ({ status: res.status, body: await res.json() })
   const monitors = await mf.dispatchFetch(`${origin}/api/monitors`);
   check('and so is the monitor listing', monitors.status === 401, monitors.status);
 
-  // dns is a retired type: naming it now fails like any other unknown type.
-  // dns 是已停用类型，现在与其他未知类型一样被拒绝。
+  // dns on Worker requires an Agent probe source; without one it is refused.
+  // Worker 上的 dns 监控需要 Agent 探测来源，未指定来源时被拒绝。
   const dnsType = await readJson(
     await post('/api/monitors', { name: 'x', type: 'dns', target: 'example.com' }, 'POST', auth),
   );
-  check('dns as a type is refused', dnsType.status === 400, dnsType);
+  check('dns without an agent source is refused on Worker', dnsType.status === 400, dnsType);
   /* API 返回稳定错误码，界面负责翻译。
    * Return stable API error codes for the interface to translate. */
-  eq('with the type code', dnsType.body.error, 'type_invalid');
+  eq('with the agent_source_required code', dnsType.body.error, 'agent_source_required');
 
   // The DNS add-on: a flag on an http/tcp monitor whose options carry a
   // `dns` sub-block.

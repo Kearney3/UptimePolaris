@@ -1,10 +1,12 @@
 package polaris
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
 	"math"
+	"net/http/httptest"
 	"os"
 	"strings"
 	"testing"
@@ -107,6 +109,183 @@ func TestHostMonitorContract(t *testing.T) {
 }
 
 func TestHostMonitorAPI(t *testing.T) { testHostMonitorAPI(t, newTestServer(t)) }
+
+func invalidPresetRequests(t *testing.T) []Object {
+	t.Helper()
+	fixture := hostFixture(t)
+	cases := []Object{}
+	for _, value := range array(fixture["invalid_preset_requests"]) {
+		cases = append(cases, object(value))
+	}
+	for _, value := range array(fixture["invalid_presets"]) {
+		item := object(value)
+		preset := clone(object(fixture["preset_base"]))
+		for key, value := range object(item["patch"]) {
+			preset[key] = value
+		}
+		cases = append(cases, Object{"input": Object{"presets": []any{preset}}, "error": item["error"]})
+	}
+	return cases
+}
+
+func TestAgentLatencyPresetsContract(t *testing.T) {
+	for _, item := range invalidPresetRequests(t) {
+		_, err := validateAgentLatencyPresets(object(item["input"]))
+		if err == nil || err.Error() != str(item, "error") {
+			t.Fatalf("input %s: got %v, want %s", encode(item["input"]), err, str(item, "error"))
+		}
+	}
+	base := object(hostFixture(t)["preset_base"])
+	for _, field := range []string{"port", "interval_seconds", "timeout_ms"} {
+		for _, value := range []float64{math.NaN(), math.Inf(1), math.Inf(-1)} {
+			preset := clone(base)
+			preset[field] = value
+			if _, err := validateAgentLatencyPresets(Object{"presets": []any{preset}}); err == nil {
+				t.Fatal("accepted nonfinite preset", field)
+			}
+		}
+	}
+	presets, err := validateAgentLatencyPresets(Object{"presets": []any{base}})
+	if err != nil || len(presets) != 1 || presets[0].Name != strings.TrimSpace(str(base, "name")) || presets[0].IntervalSeconds != 60 || presets[0].TimeoutMS != 3000 || !presets[0].IsPublic {
+		t.Fatal("preset defaults", presets, err)
+	}
+	valid := clone(base)
+	valid["name"], valid["protocol"], valid["host"], valid["port"] = strings.Repeat("界", 80), "icmp", "2001:db8::1", nil
+	valid["interval_seconds"], valid["timeout_ms"], valid["is_public"] = 15, 500, false
+	presets, err = validateAgentLatencyPresets(Object{"presets": []any{valid}})
+	if err != nil || len(presets) != 1 || presets[0].Port != nil || presets[0].IsPublic {
+		t.Fatal("ICMP preset boundaries", presets, err)
+	}
+	valid["id"], valid["protocol"], valid["host"], valid["port"] = strings.Repeat("x", 128), "tcp", "192.0.2.1", 65535
+	valid["interval_seconds"], valid["timeout_ms"] = 3600, 15000
+	if _, err := validateAgentLatencyPresets(Object{"presets": []any{valid}}); err != nil {
+		t.Fatal("TCP preset boundaries", err)
+	}
+	valid["host"], valid["port"] = "2001:db8::1", 1
+	if _, err := validateAgentLatencyPresets(Object{"presets": []any{valid}}); err != nil {
+		t.Fatal("TCP IPv6 preset", err)
+	}
+}
+
+func testAgentLatencyPresetsAPI(t *testing.T, s *testServer, token string) {
+	t.Helper()
+	const path = "/api/admin/agent-latency-presets"
+	call := func(method string, input any, auth bool, status int) Object {
+		t.Helper()
+		request := httptest.NewRequest(method, path, bytes.NewBufferString(encode(input)))
+		request.Header.Set("Content-Type", "application/json")
+		if auth {
+			request.Header.Set("Authorization", "Bearer "+s.config.AdminToken)
+		}
+		response := httptest.NewRecorder()
+		s.app.Handler().ServeHTTP(response, request)
+		var result Object
+		if err := json.Unmarshal(response.Body.Bytes(), &result); err != nil {
+			t.Fatal(err)
+		}
+		expectStatus(t, response.Code, status, result)
+		if response.Header().Get("Cache-Control") != "private, no-store" {
+			t.Fatal("preset response may be cached", response.Header())
+		}
+		return result
+	}
+	call("GET", nil, false, 401)
+	call("PUT", Object{"presets": []any{}}, false, 401)
+	if got := encode(call("GET", nil, true, 200)); got != `{"presets":[]}` {
+		t.Fatal("initial presets", got)
+	}
+	base := object(hostFixture(t)["preset_base"])
+	missing, empty := clone(base), clone(base)
+	delete(missing, "id")
+	empty["id"] = ""
+	result := call("PUT", Object{"presets": []any{missing, empty, base}}, true, 200)
+	ids := map[string]bool{}
+	for _, value := range array(result["presets"]) {
+		row := object(value)
+		id := str(row, "id")
+		if !latencyIDPattern.MatchString(id) || ids[id] || str(row, "name") != strings.TrimSpace(str(base, "name")) || integer(row, "interval_seconds") != 60 || integer(row, "timeout_ms") != 3000 || row["is_public"] != true {
+			t.Fatal("preset normalization", row)
+		}
+		ids[id] = true
+	}
+	if len(ids) != 3 || !ids[str(base, "id")] || encode(call("GET", nil, true, 200)) != encode(result) {
+		t.Fatal("preset round trip", result)
+	}
+	stored, err := s.app.store.get(context.Background(), "config", "agent_latency_presets")
+	if err != nil || encode(stored) != encode(result) {
+		t.Fatal("preset config document", stored, err)
+	}
+	for _, item := range invalidPresetRequests(t) {
+		if got := str(call("PUT", item["input"], true, 400), "error"); got != str(item, "error") {
+			t.Fatalf("preset error %s, want %s", got, str(item, "error"))
+		}
+	}
+	for _, raw := range []string{"{", `{"presets":[]} {}`} {
+		request := httptest.NewRequest("PUT", path, strings.NewReader(raw))
+		request.Header.Set("Authorization", "Bearer "+s.config.AdminToken)
+		response := httptest.NewRecorder()
+		s.app.Handler().ServeHTTP(response, request)
+		if response.Code != 400 || strings.TrimSpace(response.Body.String()) != `{"error":"invalid_request"}` {
+			t.Fatal("malformed preset request", response.Code, response.Body.String())
+		}
+	}
+	if encode(call("GET", nil, true, 200)) != encode(result) {
+		t.Fatal("invalid write replaced presets")
+	}
+	updated := object(array(result["presets"])[0])
+	updated["name"], updated["protocol"], updated["port"], updated["is_public"] = "Updated template", "icmp", nil, false
+	result = call("PUT", Object{"presets": []any{updated}}, true, 200)
+	if len(array(result["presets"])) != 1 || encode(call("GET", nil, true, 200)) != encode(result) {
+		t.Fatal("preset replacement", result)
+	}
+	settingsCode, settings := s.request(t, "GET", "/api/admin/settings", nil, true)
+	expectStatus(t, settingsCode, 200, settings)
+	if strings.Contains(encode(settings), "agent_latency_presets") {
+		t.Fatal("presets entered settings whitelist", settings)
+	}
+	settingsCode, settings = s.request(t, "PUT", "/api/admin/settings", Object{"agent_latency_presets": []any{}}, true)
+	expectStatus(t, settingsCode, 400, settings)
+	if str(settings, "error") != "invalid_settings" {
+		t.Fatal(settings)
+	}
+	settingsCode, settings = s.request(t, "PUT", "/api/admin/settings", Object{"site.title": "Preset fixture"}, true)
+	expectStatus(t, settingsCode, 200, settings)
+	if encode(call("GET", nil, true, 200)) != encode(result) {
+		t.Fatal("settings write replaced presets")
+	}
+	many := make([]any, 50)
+	for i := range many {
+		many[i] = missing
+	}
+	result = call("PUT", Object{"presets": many}, true, 200)
+	ids = map[string]bool{}
+	for _, value := range array(result["presets"]) {
+		ids[str(object(value), "id")] = true
+	}
+	if len(ids) != 50 {
+		t.Fatal("preset capacity or ID uniqueness", result)
+	}
+	if got := encode(call("PUT", Object{"presets": []any{}}, true, 200)); got != `{"presets":[]}` {
+		t.Fatal("clear presets", got)
+	}
+	if got := encode(call("GET", nil, true, 200)); got != `{"presets":[]}` {
+		t.Fatal("cleared presets were not persisted", got)
+	}
+	call("PUT", Object{"presets": []any{updated}}, true, 200)
+	code, poll := s.request(t, "GET", "/api/public/agent/jobs/"+token, nil, false)
+	expectStatus(t, code, 200, poll)
+	if len(array(poll["jobs"])) != 0 {
+		t.Fatal("presets scheduled probe jobs", poll)
+	}
+	var count int
+	if err := s.app.store.db.QueryRow("SELECT COUNT(*) FROM agent_latency_targets").Scan(&count); err != nil || count != 0 {
+		t.Fatal("presets created targets", count, err)
+	}
+	jobs, err := s.app.store.list(context.Background(), "probe_job")
+	if err != nil || len(jobs) != 0 {
+		t.Fatal("presets created probe jobs", jobs, err)
+	}
+}
 func TestHostMonitorPostgres(t *testing.T) {
 	config := DefaultConfig()
 	config.DataDir = t.TempDir()
@@ -138,6 +317,7 @@ func testHostMonitorAPI(t *testing.T, s *testServer) {
 	id := str(agent, "id")
 	pushPath := "/api/public/agent/push/" + str(agent, "token")
 	call("POST", pushPath, Object{"method": "basicReport", "params": Object{"name": "Host", "os": "linux", "arch": "x86_64", "kernel": "test", "cpu_model": "CPU", "cpu_cores": 1, "mem_total": 100, "version": "1.0.0", "publicIp": "192.0.2.10", "publicIpv6": "2001:db8::10", "transport": "http", "report_interval_secs": 60, "capabilities": []string{"probe_tcp", "probe_icmp"}}}, false, 200)
+	testAgentLatencyPresetsAPI(t, s, str(agent, "token"))
 	for _, step := range []struct {
 		at     int64
 		tx, rx int
