@@ -154,7 +154,13 @@ func (a *App) validateMonitor(t *transaction, input, stored Object) (Object, err
 	if err := validateMonitorAlertOptions(o); err != nil {
 		return nil, err
 	}
-	if err := validateMultiProbeSource(t, m, stored, o); err != nil {
+	sourceStored := stored
+	for _, field := range []string{"options_json", "target", "type"} {
+		if _, present := input[field]; present {
+			sourceStored = nil
+		}
+	}
+	if err := validateMultiProbeSource(t, m, sourceStored, o); err != nil {
 		return nil, err
 	}
 	id := str(m, "id")
@@ -200,7 +206,7 @@ func (a *App) validateMonitor(t *transaction, input, stored Object) (Object, err
 	if err := validateMonitorOptions(o); err != nil {
 		return nil, err
 	}
-	if err := validateMonitorSource(t, m, stored, o); err != nil {
+	if err := validateMonitorSource(t, m, sourceStored, o); err != nil {
 		return nil, err
 	}
 	if kind != "push" && kind != "agent" {
@@ -900,6 +906,9 @@ func (a *App) persistCheck(ctx context.Context, m Object, primary CheckResult, a
 		for k, v := range addons {
 			live[k] = v
 		}
+		for k, v := range checkResultDetails(primary) {
+			live[k] = v
+		}
 		wantNotify := status != 4 && int64(status) != integer(live, "prev_st")
 		parentSuppressed, e := monitorParentSuppressesAlerts(t, current)
 		if e != nil {
@@ -1036,6 +1045,12 @@ func (a *App) cycle(ctx context.Context, wait bool) {
 	}
 	if wait {
 		cycle.Wait()
+	}
+	if err := a.scheduleLatencyJobs(ctx, time.Now().Unix(), ""); err != nil {
+		a.logHostError("latency_schedule", err)
+	}
+	if err := a.checkHostAlerts(ctx, time.Now().Unix()); err != nil {
+		a.logHostError("host_alerts", err)
 	}
 	a.aiCycle(ctx, wait)
 	a.subscriptionCycle(ctx, wait)

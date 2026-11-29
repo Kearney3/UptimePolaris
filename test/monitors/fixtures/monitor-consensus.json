@@ -3780,7 +3780,7 @@
       "error": "check_sources_type_unsupported"
     },
     {
-      "name": "unsupported dns",
+      "name": "agent dns",
       "type": "dns",
       "local": "server",
       "options": {
@@ -3796,10 +3796,10 @@
         ],
         "check_consensus": "majority"
       },
-      "error": "check_sources_type_unsupported"
+      "error": ""
     },
     {
-      "name": "unsupported tls",
+      "name": "agent tls",
       "type": "tls",
       "local": "server",
       "options": {
@@ -3815,10 +3815,10 @@
         ],
         "check_consensus": "majority"
       },
-      "error": "check_sources_type_unsupported"
+      "error": ""
     },
     {
-      "name": "unsupported websocket",
+      "name": "agent websocket",
       "type": "websocket",
       "local": "server",
       "options": {
@@ -3834,7 +3834,7 @@
         ],
         "check_consensus": "majority"
       },
-      "error": "check_sources_type_unsupported"
+      "error": ""
     },
     {
       "name": "maximum nodes",

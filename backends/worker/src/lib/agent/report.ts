@@ -1,3 +1,5 @@
+import { dualStack } from '../../../../../shared/host-monitor';
+import { hostSQL, trafficWrite } from './host-monitor';
 import type { Agent, Env } from '../../types';
 import { getDB, withDBScope } from '../db/factory';
 import { writeAgentHistory } from './history';
@@ -76,7 +78,8 @@ async function persistBasicReport(
   const now = Math.floor(Date.now() / 1000);
   const db = getDB(env);
   if (!(await db.queryOne<{ active: number }>(agentLiveSQL[db.type].isActive, [monitorId]))?.active) return false;
-  await db.execute(agentLiveSQL[db.type].upsertStatic, [
+  const flags = dualStack(p as unknown as Record<string, unknown>);
+  await db.commit([{ sql: agentLiveSQL[db.type].upsertStatic, params: [
     monitorId,
     p.os,
     p.arch,
@@ -93,7 +96,7 @@ async function persistBasicReport(
     p.report_interval_secs,
     JSON.stringify(p.capabilities),
     now,
-  ]);
+  ] }, { sql: hostSQL(db, 'UPDATE agents SET has_ipv4=?,has_ipv6=? WHERE id=?'), params: [Number(flags.has_ipv4), Number(flags.has_ipv6), monitorId] }]);
   return true;
 }
 
@@ -157,8 +160,8 @@ async function persistReport(
     p.sensors == null ? null : JSON.stringify(p.sensors),
     p.containers == null ? null : JSON.stringify(p.containers),
   ] };
-  if (previous.reported_at == null) await db.commit([write, visibilityRevisionWrite(now, db.type === 'postgres')]);
-  else await db.execute(write.sql, write.params);
+  const traffic = await trafficWrite(env, monitorId, observedAt, p.network.totalUp, p.network.totalDown);
+  await db.commit([...traffic, write, ...(previous.reported_at == null ? [visibilityRevisionWrite(now, db.type === 'postgres')] : [])]);
 
   writeAgentHistory(env, monitorId, p, now);
   return true;

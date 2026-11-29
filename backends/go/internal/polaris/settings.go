@@ -279,6 +279,9 @@ func (a *App) pageContext(r *http.Request) (string, bool, bool, Object, error) {
 		if path == "/ai" {
 			explicit = "ai"
 		}
+		if isPublicAgentsPath(path) {
+			explicit = "agent"
+		}
 		if path == "/servers" || strings.HasPrefix(path, "/server/") && !strings.Contains(strings.TrimPrefix(path, "/server/"), "/") && len(path) > len("/server/") {
 			explicit = "agent"
 		}
@@ -655,6 +658,12 @@ func (a *App) rollupHistory(ctx context.Context, force bool) error {
 			if !force && processed >= 7 {
 				break
 			}
+		}
+		if _, e := t.tx.Exec(t.store.query("DELETE FROM agent_latency_samples WHERE checked_at<?"), hostISO(now-int64(number(settings["retention.detailDays"]))*86400)); e != nil {
+			return e
+		}
+		if _, e := t.tx.Exec(t.store.query("DELETE FROM polaris_documents WHERE kind='agent_host_alert' AND CAST("+t.store.jsonField("created_at")+" AS BIGINT)<?"), now-400*86400); e != nil {
+			return e
 		}
 		for kind, field := range map[string]string{"probe_job": "scheduled_at", "probe_sample": "scheduled_at", "command": "queued_at"} {
 			stamp := `CAST(COALESCE(` + t.store.jsonField(field) + `,'0') AS BIGINT)`

@@ -1,3 +1,4 @@
+import type { ProbeResultDetails } from '../../../shared/probe-results';
 import type { MonitorAlertOptions } from '../../../shared/monitor-alerts';
 import type { MultiProbeOptions } from '../../../shared/monitor-consensus';
 
@@ -301,7 +302,7 @@ export interface DnsAddonReading {
  * Deliberately flat and small so the JSON stays cheap to rewrite.
  * 单个监控的实时状态。所有监控共用一条 D1 行；结构保持扁平且精简，降低 JSON 重写成本。
  */
-export interface LiveEntry {
+export interface LiveEntry extends ProbeResultDetails {
   consensus_round?: number;
   consensus_version?: string;
   /** Overall verdict: DOWN, WARN, PENDING, or UP. / 总体结果：DOWN、WARN、PENDING 或 UP。 */

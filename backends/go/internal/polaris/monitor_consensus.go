@@ -53,7 +53,7 @@ func multiProbeOptionsError(kind string, o Object, local string) string {
 	if _, exists := o["check_source"]; exists {
 		return "check_source_conflict"
 	}
-	if !contains([]string{"http", "tcp", "udp", "icmp"}, kind) {
+	if !isActiveProbeType(kind) {
 		return "check_sources_type_unsupported"
 	}
 	nodes, ok := raw.([]any)
@@ -282,7 +282,13 @@ func (a *App) monitorProbeDetail(ctx context.Context, m Object, now int64, publi
 		for _, sample := range samples {
 			history = append(history, Object{"timestamp": sample["observed_at"], "status": sample["status"], "latency_ms": sample["latency_ms"]})
 		}
-		nodes = append(nodes, Object{"node_id": probeNodeID(node), "name": name, "region": state["country"], "country": state["country"], "status": status, "available": reason == nil, "reason": reason, "latency_ms": latency, "observed_at": latest["observed_at"], "history": history})
+		nodeDetail := Object{"node_id": probeNodeID(node), "name": name, "region": state["country"], "country": state["country"], "status": status, "available": reason == nil, "reason": reason, "latency_ms": latency, "observed_at": latest["observed_at"], "history": history}
+		if !public {
+			for key, value := range object(latest["primary"]) {
+				nodeDetail[key] = value
+			}
+		}
+		nodes = append(nodes, nodeDetail)
 	}
 	out["check_consensus"], out["probe_nodes"] = options(m)["check_consensus"], nodes
 	return out, nil

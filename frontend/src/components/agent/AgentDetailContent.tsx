@@ -23,6 +23,10 @@ import { useSearchParams } from 'react-router';
 import useSWR from 'swr';
 import { useTranslations } from 'use-intl';
 import { AvailabilityRail } from '../monitor/AvailabilityRail';
+import { OutboundLatencyCard } from '../servers/OutboundLatencyCard';
+import { IpStackBadges } from '../servers/SegmentedBar';
+import { ServerBillingQuotaCard } from '../servers/ServerBillingQuotaCard';
+import type { AgentTelemetryExtension } from '@/types/agent-telemetry';
 import { PercentGauge } from './widgets/PercentGauge';
 import { TimeSeriesChart } from './widgets/TimeSeriesChart';
 
@@ -43,7 +47,7 @@ interface MachineHistoryBucket {
   network_duration_sec: number | null;
 }
 
-interface MachineLive {
+interface MachineLive extends AgentTelemetryExtension {
   os: string | null;
   arch: string | null;
   kernel: string | null;
@@ -129,9 +133,10 @@ function parseMounts(raw: string | null | undefined): MountRow[] | null {
   }
 }
 
-interface AgentDetailResponse {
+interface AgentDetailResponse extends AgentTelemetryExtension {
   now: number;
-  monitor: { id: string; num_id: number; name: string; type: 'agent'; active: number };
+  agent_id?: string | null;
+  monitor: { id: string; num_id: number; name: string; type: 'agent'; active: number; agent_id?: string | null };
   live: MachineLive | null;
   online: boolean | null;
   staleAfterSec: number;
@@ -573,6 +578,14 @@ export function AgentDetailContent({ numId, monitorName, target }: AgentDetailCo
                     {live?.public_ip?.trim() ? (
                       <InfoRow label={t('detail.publicIp')} value={live.public_ip.trim()} />
                     ) : null}
+                    {(data?.has_ipv4 ?? live?.has_ipv4 ?? Boolean(live?.public_ip)) || (data?.has_ipv6 ?? live?.has_ipv6 ?? Boolean(live?.public_ipv6)) ? (
+                      <InfoRow label={t('presentation.ipStack')}>
+                        <IpStackBadges
+                          hasIpv4={data?.has_ipv4 ?? live?.has_ipv4 ?? Boolean(live?.public_ip)}
+                          hasIpv6={data?.has_ipv6 ?? live?.has_ipv6 ?? Boolean(live?.public_ipv6)}
+                        />
+                      </InfoRow>
+                    ) : null}
                     {live?.isp?.trim() ? (
                       <InfoRow label={t('detail.isp')} value={live.isp.trim()} />
                     ) : null}
@@ -668,6 +681,17 @@ export function AgentDetailContent({ numId, monitorName, target }: AgentDetailCo
               </div>
             </CardBody>
           </Card>
+
+          <ServerBillingQuotaCard
+            data={{
+              ...(live ?? {}),
+              ...(data ?? {}),
+              has_ipv4: data?.has_ipv4 ?? live?.has_ipv4 ?? Boolean(live?.public_ip),
+              has_ipv6: data?.has_ipv6 ?? live?.has_ipv6 ?? Boolean(live?.public_ipv6),
+            }}
+          />
+
+          <OutboundLatencyCard agentId={data?.agent_id ?? data?.monitor?.agent_id ?? null} />
 
           {/* ------------------------------------------------- performance history / 性能历史 */}
           <Card>

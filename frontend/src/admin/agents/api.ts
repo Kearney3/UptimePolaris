@@ -1,6 +1,48 @@
 import { requestJson as request } from '../../api/client';
 import type { AgentCommandRecord, AgentDetailResponse, BatchCommandAction, BatchCommandResult, FleetAgent, FleetSummary } from './types';
 import type { AgentConfigurationState, AgentRuntimeConfig } from '../../../../shared/agent-runtime-config';
+import {
+  parseLatencyTargetsResponse,
+  type AgentLatencyTarget,
+  type AgentLatencyTargetInput,
+  type BillingCycle,
+  type TrafficQuotaMode,
+} from '@/types/agent-telemetry';
+
+export interface AgentMetaUpdate {
+  billing_amount?: number | null;
+  billing_currency?: string | null;
+  billing_cycle?: BillingCycle | null;
+  billing_expires_at?: string | null;
+  billing_auto_renew?: boolean;
+  billing_alert_days?: number | null;
+  billing_public?: boolean;
+  traffic_quota_bytes?: number | null;
+  traffic_quota_mode?: TrafficQuotaMode;
+  traffic_reset_day?: number;
+  traffic_alert_percent?: number | null;
+}
+
+export const latencyTargetsApi = {
+  list: async (): Promise<AgentLatencyTarget[]> => {
+    const raw = await request<unknown>('/api/admin/agent-latency-targets');
+    return parseLatencyTargetsResponse(raw);
+  },
+  create: (input: AgentLatencyTargetInput) =>
+    request<{ target?: AgentLatencyTarget; id?: string }>('/api/admin/agent-latency-targets', {
+      method: 'POST',
+      body: JSON.stringify(input),
+    }),
+  update: (id: string, input: Partial<AgentLatencyTargetInput>) =>
+    request<{ target?: AgentLatencyTarget; ok?: boolean }>(`/api/admin/agent-latency-targets/${encodeURIComponent(id)}`, {
+      method: 'PUT',
+      body: JSON.stringify(input),
+    }),
+  remove: (id: string) =>
+    request<{ ok: true }>(`/api/admin/agent-latency-targets/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    }),
+};
 
 export interface AgentGroup { id: string; name: string; weight: number; count: number }
 export interface AgentTag { id: string; name: string; color: string; count: number }
@@ -24,6 +66,11 @@ export const agentsApi = {
     request<{ ok: true; name: string }>(`/api/admin/agents/${encodeURIComponent(id)}/rename`, {
       method: 'POST',
       body: JSON.stringify({ name }),
+    }),
+  updateAgentMeta: (id: string, input: AgentMetaUpdate) =>
+    request<{ ok: true }>(`/api/admin/agents/${encodeURIComponent(id)}`, {
+      method: 'PUT',
+      body: JSON.stringify(input),
     }),
   /** Pause or resume an agent. / 暂停或恢复 Agent。 */
   setAgentActive: (id: string, active: boolean, pause_monitors = false) =>

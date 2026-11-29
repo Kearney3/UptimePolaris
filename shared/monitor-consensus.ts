@@ -1,3 +1,4 @@
+import type { ProbeResultDetails } from './probe-results';
 import { isActiveProbeType, requiresAgentProbe } from './probe-capabilities';
 
 export const MAX_CHECK_SOURCES = 8;
@@ -15,7 +16,7 @@ export interface ProbeSample {
   status: 0 | 1 | 2;
   latency_ms: number;
 }
-export interface ProbeNodeDetail {
+export interface ProbeNodeDetail extends ProbeResultDetails {
   node_id: string;
   name: string;
   region: string | null;
@@ -36,6 +37,18 @@ export function checkNodeId(node: CheckNode): string {
   return node.type === 'agent' ? node.agent_id : node.type;
 }
 
+export function probeSourceOptionsError(type: string, options: Record<string, unknown>, local: 'server' | 'worker'): string | null {
+  const multi = multiProbeOptionsError(type, options, local);
+  if (multi) return multi;
+  if (!Object.hasOwn(options, 'check_source')) return null;
+  const source = options.check_source;
+  if (!source || typeof source !== 'object' || Array.isArray(source)) return 'check_source_invalid';
+  const node = source as Record<string, unknown>;
+  if (node.type === local && Object.keys(node).length === 1) return null;
+  return node.type === 'agent' && Object.keys(node).length === 2 && typeof node.agent_id === 'string' &&
+    /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(node.agent_id) ? null : 'check_source_invalid';
+}
+
 export function multiProbeOptionsError(type: string, options: Record<string, unknown>, local: 'server' | 'worker'): string | null {
   if (!Object.hasOwn(options, 'check_sources')) return Object.hasOwn(options, 'check_consensus') ? 'check_sources_required' : null;
   if (Object.hasOwn(options, 'check_source')) return 'check_source_conflict';
@@ -47,7 +60,7 @@ export function multiProbeOptionsError(type: string, options: Record<string, unk
     if (!item || typeof item !== 'object' || Array.isArray(item)) return 'check_sources_invalid';
     const node = item as Record<string, unknown>;
     if (node.type === local && Object.keys(node).length === 1) {
-      if (requiresAgentProbe(type)) return 'agent_source_required';
+      if (requiresAgentProbe(type, local)) return 'agent_source_required';
     } else if (node.type !== 'agent' || Object.keys(node).length !== 2 || typeof node.agent_id !== 'string' ||
         !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(node.agent_id)) return 'check_sources_invalid';
     const id = checkNodeId(item as CheckNode);

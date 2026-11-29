@@ -22,11 +22,13 @@ type migrationTable struct {
 // 复制业务文档、读数和编号；不继承源进程的调度租约。
 // Copy business documents, readings, and numbering without inheriting the source process's scheduling leases.
 var migrationColumns = map[string][]string{
-	"incidents":         {"id", "title", "status", "impact", "is_public", "monitor_ids", "created_at", "updated_at", "resolved_at"},
-	"incident_updates":  {"id", "incident_id", "status", "message", "created_at"},
-	"polaris_documents": {"kind", "id", "data", "updated_at"},
-	"polaris_readings":  {"seq", "monitor_id", "ts", "status", "value", "code", "message", "addons"},
-	"polaris_sequences": {"name", "value"},
+	"agent_latency_targets": strings.Split(latencyColumns, ","),
+	"agent_latency_samples": {"id", "target_id", "agent_id", "latency_ms", "success", "error", "checked_at"},
+	"incidents":             {"id", "title", "status", "impact", "is_public", "monitor_ids", "created_at", "updated_at", "resolved_at"},
+	"incident_updates":      {"id", "incident_id", "status", "message", "created_at"},
+	"polaris_documents":     {"kind", "id", "data", "updated_at"},
+	"polaris_readings":      {"seq", "monitor_id", "ts", "status", "value", "code", "message", "addons"},
+	"polaris_sequences":     {"name", "value"},
 }
 
 func (s *Store) snapshot(ctx context.Context) ([]migrationTable, error) {
@@ -40,7 +42,7 @@ func (s *Store) snapshot(ctx context.Context) ([]migrationTable, error) {
 		return nil, e
 	}
 	defer tx.Rollback()
-	names := []string{"incidents", "incident_updates", "polaris_documents", "polaris_readings", "polaris_sequences"}
+	names := []string{"incidents", "incident_updates", "polaris_documents", "polaris_readings", "polaris_sequences", "agent_latency_targets", "agent_latency_samples"}
 	out := []migrationTable{}
 	total, size := 0, 0
 	for _, name := range names {
@@ -192,7 +194,7 @@ func (a *App) databaseMigration(w http.ResponseWriter, r *http.Request) error {
 		}
 	}
 	if !needs {
-		expected := []string{"incident_updates", "incidents", "polaris_documents", "polaris_leases", "polaris_readings", "polaris_sequences"}
+		expected := []string{"agent_latency_samples", "agent_latency_targets", "incident_updates", "incidents", "polaris_documents", "polaris_leases", "polaris_readings", "polaris_sequences"}
 		if strings.Join(names, ",") != strings.Join(expected, ",") {
 			return failure("schema_mismatch", 400)
 		}
@@ -222,6 +224,21 @@ func (a *App) databaseMigration(w http.ResponseWriter, r *http.Request) error {
 				}
 				if name == "polaris_readings" && column == "value" {
 					expectedType = "double precision"
+				}
+				if name == "agent_latency_targets" {
+					expectedType = "text"
+					if contains([]string{"port", "interval_seconds", "timeout_ms", "is_public", "enabled", "sort_order"}, column) {
+						expectedType = "integer"
+					}
+				}
+				if name == "agent_latency_samples" {
+					expectedType = "text"
+					if column == "latency_ms" {
+						expectedType = "double precision"
+					}
+					if column == "success" {
+						expectedType = "integer"
+					}
 				}
 				if dataType != expectedType {
 					columnRows.Close()
@@ -256,7 +273,7 @@ func (a *App) databaseMigration(w http.ResponseWriter, r *http.Request) error {
 			}
 		}
 		if execute {
-			if _, e = tx.ExecContext(ctx, `LOCK TABLE polaris_documents,polaris_readings,polaris_sequences,polaris_leases,incidents,incident_updates IN ACCESS EXCLUSIVE MODE`); e != nil {
+			if _, e = tx.ExecContext(ctx, `LOCK TABLE polaris_documents,polaris_readings,polaris_sequences,polaris_leases,incidents,incident_updates,agent_latency_targets,agent_latency_samples IN ACCESS EXCLUSIVE MODE`); e != nil {
 				return failure("migration_failed", 503)
 			}
 		}
@@ -277,7 +294,7 @@ func (a *App) databaseMigration(w http.ResponseWriter, r *http.Request) error {
 			`CREATE INDEX polaris_readings_monitor_time ON polaris_readings(monitor_id,ts)`,
 			`CREATE TABLE polaris_leases(id TEXT PRIMARY KEY,owner TEXT NOT NULL,expires_at BIGINT NOT NULL,next_due BIGINT NOT NULL)`,
 			`CREATE TABLE polaris_sequences(name TEXT PRIMARY KEY,value BIGINT NOT NULL)`,
-		}, incidentSchema...) {
+		}, append(incidentSchema, latencySchema...)...) {
 			if _, e = tx.ExecContext(ctx, statement); e != nil {
 				return failure("migration_failed", 503)
 			}

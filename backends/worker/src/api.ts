@@ -1,6 +1,7 @@
 import { WORKER_MONITOR_TYPES, WORKER_NATIVE_TYPES } from '../../../shared/backend-capabilities';
 import { incidentRoutes } from './lib/operations/incidents';
 import { operationsRoutes } from './lib/operations/routes';
+import { hostRoutes } from './lib/agent/host-routes';
 import { Hono } from 'hono';
 import { aiRoutes } from './lib/ai/routes';
 import { versionRoutes } from './lib/updates/version';
@@ -171,6 +172,7 @@ api.use('/api/*', async (c, next) => {
     // 当前主题修订版本，可供匿名无缓存轮询。
     '/api/public/theme',
     '/api/public/servers',
+    '/api/public/agents',
     '/api/public/ai/models',
     '/api/public/subscriptions/items',
   ]);
@@ -180,6 +182,7 @@ api.use('/api/*', async (c, next) => {
     '/api/public/ai/models/',
     '/api/public/agent/',
     '/api/public/servers/',
+    '/api/public/agents/',
     '/api/public/push/',
     // `/api/public/monitors/:numId`, the detail page's 90-day read. A prefix
     // because the path carries an id; the bare `/api/public/monitors` list is
@@ -227,6 +230,7 @@ api.route('/', checkQueueRoutes);
 
 
 api.route('/', agentRoutes);
+api.route('/', hostRoutes);
 api.route('/', presentationRoutes);
 api.route('/', agentTaxonomyRoutes);
 api.route('/', serverRoutes);

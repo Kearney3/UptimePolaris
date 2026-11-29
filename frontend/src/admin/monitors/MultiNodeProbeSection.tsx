@@ -45,9 +45,20 @@ const CONSENSUS_DESC_KEY: Record<CheckConsensus, string> = {
 
 const CAPABILITY_BADGE: Record<string, string> = {
   probe_http: 'HTTP',
+  probe_http_chain: 'CHAIN',
   probe_tcp: 'TCP',
   probe_udp: 'UDP',
   probe_icmp: 'ICMP',
+  probe_dns: 'DNS',
+  probe_tls: 'TLS',
+  probe_websocket: 'WS',
+  probe_redis: 'Redis',
+  probe_postgres: 'PostgreSQL',
+  probe_mysql: 'MySQL',
+  probe_grpc: 'gRPC',
+  probe_smtp: 'SMTP',
+  probe_imap: 'IMAP',
+  probe_mqtt: 'MQTT',
 };
 
 export function MultiNodeProbeSection({
@@ -193,8 +204,8 @@ export function MultiNodeProbeSection({
                         : 'form.agentOffline',
               );
               const protoBadges = agent.capabilities
-                .map((cap) => CAPABILITY_BADGE[cap])
-                .filter((label): label is string => Boolean(label));
+                .filter((cap) => Boolean(CAPABILITY_BADGE[cap]))
+                .map((cap) => ({ cap, label: CAPABILITY_BADGE[cap], matched: requiredCapabilities.includes(cap) }));
 
               return (
                 <label
@@ -236,12 +247,17 @@ export function MultiNodeProbeSection({
                     </div>
                     {protoBadges.length > 0 ? (
                       <div className="mt-1.5 flex flex-wrap gap-1">
-                        {protoBadges.map((badge) => (
+                        {protoBadges.map(({ cap, label, matched }) => (
                           <span
-                            key={badge}
-                            className="rounded bg-[var(--polaris-active)] px-1.5 py-px font-mono text-[9.5px] text-[var(--polaris-ink-3)]"
+                            key={cap}
+                            className={clsx(
+                              'rounded px-1.5 py-px font-mono text-[9.5px]',
+                              matched
+                                ? 'bg-primary/15 font-semibold text-primary'
+                                : 'bg-[var(--polaris-active)] text-[var(--polaris-ink-3)]',
+                            )}
                           >
-                            {badge}
+                            {label}
                           </span>
                         ))}
                       </div>

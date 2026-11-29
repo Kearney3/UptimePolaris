@@ -1,3 +1,4 @@
+import { probeSourceOptionsError, type CheckNode, type MultiProbeOptions } from './monitor-consensus';
 import { MONITOR_ALERT_FIELDS, type MonitorAlertOptions } from './monitor-alerts';
 import { hasNonCanonicalHttpIPv4, isMonitorHostname } from './monitor-hostname';
 
@@ -13,11 +14,11 @@ export interface HttpChainStep {
   keyword?: string;
   extract?: HttpChainExtract[];
 }
-export interface HttpChainOptions extends MonitorAlertOptions {
+export interface HttpChainOptions extends MonitorAlertOptions, MultiProbeOptions {
   steps: HttpChainStep[];
   stepTimeoutMs?: number;
   maxLatencyMs?: number;
-  check_source?: { type: 'server' | 'worker' };
+  check_source?: CheckNode;
   notificationEnabled?: boolean;
   notificationChannelIds?: string[];
 }
@@ -99,9 +100,9 @@ export function extractChainJson(root: unknown, path: string): string | null {
 }
 
 export function httpChainOptionsError(options: Record<string, unknown>, local: 'server' | 'worker'): string | null {
-  if (Object.hasOwn(options, 'check_sources') || Object.hasOwn(options, 'check_consensus') ||
-      Object.hasOwn(options, 'check_source') && (!record(options.check_source) || options.check_source.type !== local || Object.keys(options.check_source).length !== 1)) return 'http_chain_source_unsupported';
-  if (!known(options, ['steps', 'stepTimeoutMs', 'maxLatencyMs', 'check_source', 'notificationEnabled', 'notificationChannelIds', ...MONITOR_ALERT_FIELDS])) return 'http_chain_options_invalid';
+  const sourceError = probeSourceOptionsError('http_chain', options, local);
+  if (sourceError) return sourceError === 'check_source_invalid' ? 'http_chain_source_unsupported' : sourceError;
+  if (!known(options, ['steps', 'stepTimeoutMs', 'maxLatencyMs', 'check_source', 'check_sources', 'check_consensus', 'notificationEnabled', 'notificationChannelIds', ...MONITOR_ALERT_FIELDS])) return 'http_chain_options_invalid';
   if (options.stepTimeoutMs !== undefined && (!Number.isInteger(options.stepTimeoutMs) || Number(options.stepTimeoutMs) < 100 || Number(options.stepTimeoutMs) > 60000)) return 'http_chain_step_timeout_invalid';
   if (options.maxLatencyMs !== undefined && (typeof options.maxLatencyMs !== 'number' || !Number.isFinite(options.maxLatencyMs) || options.maxLatencyMs <= 0 || options.maxLatencyMs > 120000)) return 'http_chain_max_latency_invalid';
   if (!Array.isArray(options.steps) || options.steps.length < 2 || options.steps.length > 5) return 'http_chain_steps_invalid';
@@ -136,7 +137,6 @@ export function httpChainOptionsError(options: Record<string, unknown>, local: '
 
 export function httpChainFieldsError(fields: Record<string, unknown>, firstUrl: string): string | null {
   if (fields.target !== undefined && fields.target !== firstUrl) return 'http_chain_target_invalid';
-  if (fields.agent_id !== undefined && fields.agent_id !== null && fields.agent_id !== '') return 'http_chain_source_unsupported';
   if (['check_ssl', 'check_domain', 'check_dns'].some(key => fields[key] !== undefined && fields[key] !== false && fields[key] !== 0)) return 'http_chain_addons_unsupported';
   if (fields.method !== undefined && fields.method !== 'GET' || fields.expected_status !== undefined && fields.expected_status !== '200-299' || fields.keyword !== undefined && fields.keyword !== null) return 'http_chain_transport_invalid';
   return null;

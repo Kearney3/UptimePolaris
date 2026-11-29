@@ -231,7 +231,14 @@ export function serializeHttpChainOptions(
   if (Array.isArray(existing.notificationChannelIds)) {
     options.notificationChannelIds = existing.notificationChannelIds;
   }
-  if (localSource) {
+  if (Array.isArray(existing.check_sources)) {
+    options.check_sources = existing.check_sources;
+    if (typeof existing.check_consensus === 'string') {
+      options.check_consensus = existing.check_consensus;
+    }
+  } else if (existing.check_source && typeof existing.check_source === 'object' && !Array.isArray(existing.check_source)) {
+    options.check_source = existing.check_source;
+  } else if (localSource) {
     options.check_source = { type: localSource };
   }
 
@@ -297,7 +304,20 @@ export function serializeHttpChainOptions(
     options.maxLatencyMs = Number(maxLatencyText);
   }
 
-  const error = duplicateHeaderError ?? httpChainOptionsError(options, localSource ?? 'server');
+  const hasExternalSource =
+    Array.isArray(options.check_sources) ||
+    (Boolean(options.check_source) && typeof options.check_source === 'object' && (options.check_source as { type?: string }).type === 'agent');
+  const validationCopy = hasExternalSource
+    ? (() => {
+        const copy = { ...options };
+        delete copy.check_sources;
+        delete copy.check_consensus;
+        copy.check_source = { type: localSource ?? 'server' };
+        return copy;
+      })()
+    : options;
+
+  const error = duplicateHeaderError ?? httpChainOptionsError(validationCopy, localSource ?? 'server');
   return {
     options,
     firstUrl: steps[0]?.url ?? '',

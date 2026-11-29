@@ -618,7 +618,7 @@ func (a *App) deliverPending() {
 		if str(row, "state") != "pending" {
 			continue
 		}
-		key := encode([]string{str(row, "channel_id"), str(object(row["event"]), "monitorId")})
+		key := encode([]string{str(row, "channel_id"), notificationSourceID(object(row["event"]))})
 		head := heads[key]
 		if head == nil || integer(row, "sequence") < integer(head, "sequence") {
 			heads[key] = row
@@ -660,7 +660,7 @@ func (a *App) deliverPending() {
 				return
 			}
 			for _, other := range pending {
-				if str(other, "state") == "pending" && str(other, "channel_id") == str(latest, "channel_id") && str(object(other["event"]), "monitorId") == str(object(latest["event"]), "monitorId") && integer(other, "sequence") < integer(latest, "sequence") {
+				if str(other, "state") == "pending" && str(other, "channel_id") == str(latest, "channel_id") && notificationSourceID(object(other["event"])) == notificationSourceID(object(latest["event"])) && integer(other, "sequence") < integer(latest, "sequence") {
 					return
 				}
 			}
@@ -688,6 +688,13 @@ func (a *App) deliverPending() {
 					if err != nil {
 						return
 					}
+				} else if str(event, "agentId") != "" {
+					agent, err := a.store.get(a.ctx, "agent", str(event, "agentId"))
+					if err != nil {
+						return
+					}
+					event["groupId"] = agent["group_id"]
+					aiCurrent = agent != nil && boolean(agent["active"]) && notificationRoutingReason(channel, event) == ""
 				} else if str(event, "aiModelId") == "" && str(event, "monitorId") != "" {
 					monitor, err := a.store.get(a.ctx, "monitor", str(event, "monitorId"))
 					if err != nil {
@@ -756,4 +763,11 @@ func (a *App) notificationStats(w http.ResponseWriter, r *http.Request) error {
 	}
 	respond(w, 200, Object{"channels": channels, "now": now})
 	return nil
+}
+
+func notificationSourceID(event Object) string {
+	if id := str(event, "agentId"); id != "" {
+		return "agent:" + id
+	}
+	return str(event, "monitorId")
 }

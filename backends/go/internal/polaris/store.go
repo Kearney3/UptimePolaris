@@ -114,7 +114,7 @@ func openStore(ctx context.Context, databaseURL string, newPostgres bool) (*Stor
 		`CREATE INDEX IF NOT EXISTS polaris_readings_time ON polaris_readings(ts)`,
 		`CREATE TABLE IF NOT EXISTS polaris_leases(id TEXT PRIMARY KEY,owner TEXT NOT NULL,expires_at BIGINT NOT NULL,next_due BIGINT NOT NULL)`,
 		`CREATE TABLE IF NOT EXISTS polaris_sequences(name TEXT PRIMARY KEY,value BIGINT NOT NULL)`,
-	}, incidentSchema...) {
+	}, append(incidentSchema, latencySchema...)...) {
 		if _, err = executor.ExecContext(ctx, stmt); err != nil {
 			if schemaTx != nil {
 				schemaTx.Rollback()
@@ -168,6 +168,10 @@ func openStore(ctx context.Context, databaseURL string, newPostgres bool) (*Stor
 		db.Close()
 		return nil, &databaseOpenError{}
 	}
+	if err = s.upgradeHostMonitor(ctx); err != nil {
+		db.Close()
+		return nil, &databaseOpenError{}
+	}
 	return s, nil
 }
 
@@ -191,6 +195,9 @@ func (s *Store) queueDocuments(ctx context.Context, db documentQueryer, kind, fi
 	if completed {
 		where = s.jsonField("state") + `='completed' AND COALESCE(CAST(` + s.jsonField("consumed") + ` AS TEXT),'false') IN ('false','0') AND ` + s.jsonField("source_version") + `=?`
 		order = s.jsonField("observed_at") + ` DESC`
+	}
+	if kind == "probe_job" && field == "agent_id" && !completed {
+		where += ` AND ` + s.jsonField("latency_target_id") + ` IS NULL`
 	}
 	query := `SELECT data FROM polaris_documents WHERE kind=? AND ` + s.jsonField(field) + `=? AND ` + where + ` ORDER BY ` + order + `,id LIMIT ?`
 	args := []any{kind, id}

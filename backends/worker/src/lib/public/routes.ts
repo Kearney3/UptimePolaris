@@ -1,4 +1,6 @@
 import { queryAgentHistory } from '../agent/history';
+import { hostViews } from '../agent/host-monitor';
+import { latencySummaries } from '../agent/latency';
 import { queryMonitorHistory } from '../analytics-engine';
 import { isActiveProbeType } from '../../../../../shared/probe-capabilities';
 /**
@@ -139,6 +141,9 @@ publicRoutes.get('/api/public/agent/detail/:numId', async (c) => {
 
   const now = Math.floor(Date.now() / 1000);
   const staleAfterSec = agentStaleAfterSec(live?.report_interval_secs as number | string | null);
+  const agent = await db.queryOne<Record<string, unknown>>(`SELECT * FROM agents WHERE id=${db.type === 'postgres' ? '$1' : '?'}`, [monitor.agent_id]);
+  const host = agent ? (await hostViews(c.env, [agent], now, true)).get(String(agent.id)) : {};
+  const summaries = await latencySummaries(c.env, [monitor.agent_id!], true, undefined, now);
   const online = live && Number(live.agent_active) === 0 ? false : agentIsOnline(
     live?.reported_at as number | string | null,
     now,
@@ -165,8 +170,8 @@ publicRoutes.get('/api/public/agent/detail/:numId', async (c) => {
     },
     live: live
       ? showHardware
-        ? publicAgentLive(live)
-        : Object.fromEntries(Object.entries(publicAgentLive(live)).filter(([key]) => key !== 'interfaces_json' && key !== 'mounts_json'))
+        ? { ...publicAgentLive(live), ...host, latency_summaries: summaries.get(monitor.agent_id!) ?? [] }
+        : { ...Object.fromEntries(Object.entries(publicAgentLive(live)).filter(([key]) => key !== 'interfaces_json' && key !== 'mounts_json')), ...host, latency_summaries: summaries.get(monitor.agent_id!) ?? [] }
       : null,
     online,
     staleAfterSec,
@@ -299,7 +304,7 @@ publicRoutes.get('/api/public/monitors/:numId', async (c) => {
   const now = Math.floor(Date.now() / 1000);
   const detailHistory = await queryMonitorHistory(c.env, row.id, live[row.id]?.recent_checks?.[0] ?? now - 86400, now);
   const probeDetail = await monitorProbeDetail(c.env, row, now, true);
-  const sourceAvailable = multiProbeOptions(row) ? probeDetail.probe_nodes.some(node => node.available) && !staleProbeReading(row, live[row.id], now) : isActiveProbeType(row.type) || row.type === 'http_chain'
+  const sourceAvailable = multiProbeOptions(row) ? probeDetail.probe_nodes.some(node => node.available) && !staleProbeReading(row, live[row.id], now) : isActiveProbeType(row.type)
     ? !staleProbeReading(row, live[row.id], now)
     : live[row.id]?.source_available !== false;
 

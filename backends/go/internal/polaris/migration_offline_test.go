@@ -42,6 +42,18 @@ func TestOfflineMigration(t *testing.T) {
 	if err = app.store.put(context.Background(), "monitor", "fixture", Object{"id": "fixture", "active": true}); err != nil {
 		t.Fatal(err)
 	}
+	if err = app.store.put(context.Background(), "agent", "host", Object{"id": "host", "active": 1, "billing_amount": 12.5, "billing_currency": "EUR"}); err != nil {
+		t.Fatal(err)
+	}
+	if err = app.store.put(context.Background(), "agent_traffic", "host", Object{"tx_bytes": 123, "rx_bytes": 456, "last_observed_at": 123}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = app.store.db.Exec(`INSERT INTO agent_latency_targets(id,name,protocol,host,port,created_at,updated_at) VALUES ('target','Global edge','tcp','example.com',443,'2026-01-01T00:00:00.000Z','2026-01-01T00:00:00.000Z')`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = app.store.db.Exec(`INSERT INTO agent_latency_samples(id,target_id,agent_id,latency_ms,success,checked_at) VALUES ('sample','target','host',12,1,'2026-01-01T00:00:00.000Z')`); err != nil {
+		t.Fatal(err)
+	}
 	preview, err := app.MigrateOffline(context.Background(), u.String(), false)
 	if err != nil || preview["targetNeedsInitialization"] != true {
 		t.Fatal(preview, err)
@@ -60,6 +72,18 @@ func TestOfflineMigration(t *testing.T) {
 	}
 	defer pg.Close()
 	ctx := context.Background()
+	host, err := pg.store.get(ctx, "agent", "host")
+	if err != nil || number(host["billing_amount"]) != 12.5 {
+		t.Fatal("host bill lost", host, err)
+	}
+	traffic, err := pg.store.get(ctx, "agent_traffic", "host")
+	if err != nil || number(traffic["tx_bytes"]) != 123 {
+		t.Fatal("traffic lost", traffic, err)
+	}
+	var sample float64
+	if err = pg.store.db.QueryRow(`SELECT latency_ms FROM agent_latency_samples WHERE id='sample'`).Scan(&sample); err != nil || sample != 12 {
+		t.Fatal("latency lost", sample, err)
+	}
 	now := time.Now().Unix()
 	if err = pg.store.put(ctx, "probe_job", "job", Object{"agent_id": "agent", "monitor_id": "fixture", "state": "pending", "scheduled_at": now}); err != nil {
 		t.Fatal(err)

@@ -267,7 +267,7 @@ func testHTTPChainPersistence(t *testing.T, s *testServer) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if strings.Contains(encode(rows), "private-value-001") || strings.Contains(encode(rows), `"steps"`) {
+		if strings.Contains(encode(rows), "private-value-001") || kind != "live" && strings.Contains(encode(rows), `"steps"`) {
 			t.Fatal("execution context persisted", kind)
 		}
 	}

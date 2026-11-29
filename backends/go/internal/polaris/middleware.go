@@ -110,13 +110,13 @@ func middlewareOptionsError(kind string, o Object) string {
 	if o == nil || len(encode(o)) > 64000 {
 		return "middleware_options_invalid"
 	}
-	_, sources := o["check_sources"]
-	_, consensus := o["check_consensus"]
-	source, present := o["check_source"]
-	if sources || consensus || present && (object(source) == nil || str(object(source), "type") != "server" || len(object(source)) != 1) {
-		return "middleware_source_unsupported"
+	if code := probeSourceOptionsError(kind, o, "server"); code != "" {
+		if code == "check_source_invalid" {
+			return "middleware_source_unsupported"
+		}
+		return code
 	}
-	allowed := append([]string{"tls", "serverName", "maxLatencyMs", "check_source", "notificationEnabled", "notificationChannelIds"}, monitorAlertOptionFields...)
+	allowed := append([]string{"tls", "serverName", "maxLatencyMs", "check_source", "check_sources", "check_consensus", "notificationEnabled", "notificationChannelIds"}, monitorAlertOptionFields...)
 	allowed = append(allowed, middlewareFields[kind]...)
 	if !knownFields(o, allowed) {
 		return "middleware_options_invalid"
@@ -168,9 +168,6 @@ func middlewareOptionsError(kind string, o Object) string {
 }
 
 func middlewareFieldsError(m Object) string {
-	if m["agent_id"] != nil && m["agent_id"] != "" {
-		return "middleware_source_unsupported"
-	}
 	for _, key := range []string{"check_ssl", "check_domain", "check_dns"} {
 		if v, ok := m[key]; ok && v != false && v != 0 && v != int64(0) && v != float64(0) {
 			return "middleware_addons_unsupported"

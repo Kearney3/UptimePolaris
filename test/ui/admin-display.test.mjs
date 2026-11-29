@@ -349,10 +349,17 @@ eq('updateMultiProbeOptions updates consensus cleanly', JSON.parse(updatedStrate
 const normalizedUdp = normalizeMultiProbeForType(switchedToMulti, 'udp');
 eq('normalizeMultiProbeForType drops local server node for udp', JSON.parse(normalizedUdp).check_sources, [{ type: 'agent', agent_id: AGENT_A }]);
 const normalizedDns = normalizeMultiProbeForType(switchedToMulti, 'dns');
-eq('normalizeMultiProbeForType strips multi-probe options for non-active types', parseMultiProbeOptions(normalizedDns).mode, 'single');
+eq('normalizeMultiProbeForType keeps multi-probe options for standalone dns', parseMultiProbeOptions(normalizedDns).mode, 'multi');
+const normalizedPush = normalizeMultiProbeForType(switchedToMulti, 'push');
+eq('normalizeMultiProbeForType strips multi-probe options for passive types', parseMultiProbeOptions(normalizedPush).mode, 'single');
 eq('stripMultiProbeOptions removes multi-probe fields', JSON.parse(stripMultiProbeOptions(switchedToMulti)), { headers: { 'X-Probe': '1' } });
 
 eq('validateMultiProbeSelection accepts valid http multi-node config', validateMultiProbeSelection('http', switchedToMulti, 'server'), null);
+eq('validateMultiProbeSelection accepts valid http_chain and redis multi-node config', [
+  validateMultiProbeSelection('http_chain', switchedToMulti, 'server'),
+  validateMultiProbeSelection('redis', switchedToMulti, 'server'),
+  validateMultiProbeSelection('dns', switchedToMulti, 'server'),
+], [null, null, null]);
 eq('validateMultiProbeSelection rejects <2 nodes', validateMultiProbeSelection('http', JSON.stringify({ check_sources: [{ type: 'server' }], check_consensus: 'majority' }), 'server'), 'check_sources_count_invalid');
 eq('validateMultiProbeSelection rejects local server node on udp', validateMultiProbeSelection('udp', switchedToMulti, 'server'), 'agent_source_required');
 eq('validateMultiProbeSelection accepts agent-only udp multi-node config', validateMultiProbeSelection('udp', JSON.stringify({ check_sources: [{ type: 'agent', agent_id: AGENT_A }, { type: 'agent', agent_id: AGENT_C }], check_consensus: 'any_down' }), 'server'), null);
@@ -439,13 +446,14 @@ const serializedValid = serializeHttpChainOptions(
 eq('serializeHttpChainOptions validates a complete chain cleanly', serializedValid.error, null);
 eq('serializeHttpChainOptions sets firstUrl from step 0', serializedValid.firstUrl, 'https://api.example.com/login');
 eq(
-  'serializeHttpChainOptions preserves notifications and alert policy while stripping multi/agent sources and GET body',
+  'serializeHttpChainOptions preserves notifications, alert policy, and multi-node sources while stripping GET body',
   serializedValid.options,
   {
     alert_fail_threshold: 2,
     notificationEnabled: true,
     notificationChannelIds: ['ch-1'],
-    check_source: { type: 'server' },
+    check_sources: [{ type: 'server' }, { type: 'agent', agent_id: AGENT_A }],
+    check_consensus: 'majority',
     steps: [
       {
         method: 'POST',
@@ -694,7 +702,8 @@ const redisBase = JSON.stringify({
   notificationEnabled: true,
   notificationChannelIds: ['ch1'],
   alert_fail_threshold: 2,
-  check_sources: [{ type: 'server' }],
+  check_sources: [{ type: 'server' }, { type: 'agent', agent_id: AGENT_A }],
+  check_consensus: 'majority',
   headers: { 'X-Drop': '1' },
 });
 const redisKeep = serializeMiddlewareOptions(
@@ -708,7 +717,8 @@ eq('redis edit omits password to preserve stored secret and strips incompatible 
     alert_fail_threshold: 2,
     notificationEnabled: true,
     notificationChannelIds: ['ch1'],
-    check_source: { type: 'server' },
+    check_sources: [{ type: 'server' }, { type: 'agent', agent_id: AGENT_A }],
+    check_consensus: 'majority',
     tls: true,
     serverName: 'cache.example.com',
     maxLatencyMs: 250,

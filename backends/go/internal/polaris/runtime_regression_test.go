@@ -244,6 +244,9 @@ func TestThirdProbeLeaseSurvivesAnotherPoll(t *testing.T) {
 	if err = s.app.store.put(ctx, "agent", str(agent, "id"), stored); err != nil {
 		t.Fatal(err)
 	}
+	if err := s.app.store.put(ctx, "machine", str(agent, "id"), Object{"capabilities": []string{"probe_tcp"}, "reported_at": now}); err != nil {
+		t.Fatal(err)
+	}
 	m := Object{"id": "m", "name": "m", "active": true, "type": "tcp", "target": "127.0.0.1:80", "interval_sec": 60, "timeout_ms": 1000, "options_json": "{}"}
 	if err = s.app.store.put(ctx, "monitor", "m", m); err != nil {
 		t.Fatal(err)

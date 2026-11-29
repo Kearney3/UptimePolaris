@@ -64,7 +64,7 @@ const d1 = {
        containers_json  = COALESCE(excluded.containers_json, machine_live.containers_json),
        reported_at      = excluded.reported_at,
        updated_at       = excluded.updated_at
-     WHERE machine_live.reported_at IS NULL OR excluded.reported_at >= machine_live.reported_at`,
+     WHERE machine_live.reported_at IS NULL OR excluded.reported_at > machine_live.reported_at`,
 
   upsertFinalized: `INSERT INTO machine_history
        (agent_id, bucket_ts, cpu_avg, cpu_max, mem_pct_avg, mem_pct_max,
@@ -198,7 +198,7 @@ const postgresLive: AgentLiveSQL = {
        containers_json  = COALESCE(EXCLUDED.containers_json, machine_live.containers_json),
        reported_at      = EXCLUDED.reported_at,
        updated_at       = EXCLUDED.updated_at
-     WHERE machine_live.reported_at IS NULL OR EXCLUDED.reported_at >= machine_live.reported_at`,
+     WHERE machine_live.reported_at IS NULL OR EXCLUDED.reported_at > machine_live.reported_at`,
   upsertFinalized: `INSERT INTO machine_history
        (agent_id, bucket_ts, cpu_avg, cpu_max, mem_pct_avg, mem_pct_max,
         load_1_avg, load_5_avg, sample_count, duration_sec, quality,

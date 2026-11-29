@@ -1,3 +1,5 @@
+import type { ProbeResultDetails } from '../../../../../shared/probe-results';
+import { parseOptions } from '../../types';
 import { monitorProbeSources } from './probes';
 import type { Monitor } from '../../types';
 import { isActiveProbeType, type ActiveProbeType } from '../../../../../shared/probe-capabilities';
@@ -18,7 +20,7 @@ export interface AgentProbeTarget {
 }
 
 /** One recent job, as the dialog shows it. / 弹窗展示的一条近期任务。 */
-export interface AgentProbeJobRow {
+export interface AgentProbeJobRow extends ProbeResultDetails {
   run_id: string;
   monitor_id: string;
   monitor_name: string | null;
@@ -42,8 +44,8 @@ export async function loadAgentProbeTargets(env: Env, agentId: string): Promise<
   const db = getDB(env);
   const rows = await db.query<Record<string, unknown>>(
     db.type === 'postgres'
-      ? "SELECT id, num_id, name, type, target, interval_sec, active, options_json FROM monitors WHERE type IN ('http','tcp','udp','icmp') AND options_json LIKE $1 ORDER BY name"
-      : "SELECT id, num_id, name, type, target, interval_sec, active, options_json FROM monitors WHERE type IN ('http','tcp','udp','icmp') AND options_json LIKE ? ORDER BY name",
+      ? "SELECT id, num_id, name, type, target, interval_sec, active, options_json FROM monitors WHERE options_json LIKE $1 ORDER BY name"
+      : "SELECT id, num_id, name, type, target, interval_sec, active, options_json FROM monitors WHERE options_json LIKE ? ORDER BY name",
     [`%${agentId}%`],
   );
   const out: AgentProbeTarget[] = [];
@@ -70,18 +72,19 @@ export async function loadAgentProbeJobs(env: Env, agentId: string, limit: numbe
   const rows = await db.query<Record<string, unknown>>(
     db.type === 'postgres'
       ? `SELECT j.run_id, j.monitor_id, m.name AS monitor_name, j.probe_type, j.state, j.attempts,
-                j.scheduled_at, j.completed_at, j.latency_ms, j.status, j.message
+                j.scheduled_at, j.completed_at, j.latency_ms, j.status, j.message, j.addons_json
            FROM agent_probe_jobs j LEFT JOIN monitors m ON m.id = j.monitor_id
           WHERE j.agent_id = $1
           ORDER BY j.scheduled_at DESC LIMIT $2`
       : `SELECT j.run_id, j.monitor_id, m.name AS monitor_name, j.probe_type, j.state, j.attempts,
-                j.scheduled_at, j.completed_at, j.latency_ms, j.status, j.message
+                j.scheduled_at, j.completed_at, j.latency_ms, j.status, j.message, j.addons_json
            FROM agent_probe_jobs j LEFT JOIN monitors m ON m.id = j.monitor_id
           WHERE j.agent_id = ?
           ORDER BY j.scheduled_at DESC LIMIT ?`,
     [agentId, limit],
   );
   return rows.map((row) => ({
+    ...parseOptions<{ primary?: ProbeResultDetails }>(String(row.addons_json ?? '{}')).primary,
     run_id: String(row.run_id),
     monitor_id: String(row.monitor_id),
     monitor_name: row.monitor_name == null ? null : String(row.monitor_name),

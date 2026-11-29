@@ -70,20 +70,23 @@ export function Identity({ server, size = 'md', href, className, as: Name = 'p',
   );
 }
 
-export function TagChips({ server, onTag, limit }: { server: PublicServer; onTag?: (id: string) => void; limit?: number }) {
+export function TagChips({ server, onTag, limit, singleLine = false }: { server: PublicServer; onTag?: (id: string) => void; limit?: number; singleLine?: boolean }) {
   const t = useTranslations('presentation');
   const tags = limit ? server.tags.slice(0, limit) : server.tags;
   if (!tags.length) return null;
   return (
-    <span className="flex min-w-0 flex-wrap items-center gap-1">
+    <span className={clsx('flex min-w-0 items-center gap-1', singleLine ? 'flex-nowrap overflow-hidden' : 'flex-wrap')}>
       {tags.map(tag => {
         const body = <><span aria-hidden="true" className="h-1.5 w-1.5 shrink-0 rounded-full" style={{ backgroundColor: tag.color }} /><span className="truncate">{tag.name}</span></>;
-        const style = 'inline-flex h-5 max-w-[10rem] items-center gap-1 rounded-md border border-[var(--polaris-line)] bg-[var(--polaris-card)] px-1.5 text-[11px] text-[var(--polaris-ink-2)]';
+        const style = clsx(
+          'inline-flex h-5 items-center gap-1 rounded-md border border-[var(--polaris-line)] bg-[var(--polaris-card)] px-1.5 text-[11px] text-[var(--polaris-ink-2)]',
+          singleLine ? 'min-w-0 max-w-[6.5rem]' : 'max-w-[10rem]',
+        );
         return onTag
           ? <button key={tag.id} type="button" className={clsx(style, 'transition-colors hover:border-[var(--polaris-line-strong)] hover:text-[var(--polaris-ink)]')} title={t('filterByTag', { tag: tag.name })} onClick={() => onTag(tag.id)}>{body}</button>
           : <span key={tag.id} className={style}>{body}</span>;
       })}
-      {limit && server.tags.length > limit ? <span className="polaris-num text-[11px] text-[var(--polaris-ink-4)]">+{server.tags.length - limit}</span> : null}
+      {limit && server.tags.length > limit ? <span className="polaris-num shrink-0 text-[11px] text-[var(--polaris-ink-4)]">+{server.tags.length - limit}</span> : null}
     </span>
   );
 }

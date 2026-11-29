@@ -139,7 +139,7 @@
         ],
         "check_sources": []
       },
-      "error": "http_chain_source_unsupported"
+      "error": "check_sources_count_invalid"
     },
     {
       "name": "check_consensus\"majority\"",
@@ -156,7 +156,7 @@
         ],
         "check_consensus": "majority"
       },
-      "error": "http_chain_source_unsupported"
+      "error": "check_sources_required"
     },
     {
       "name": "check_source{\"type\":\"agent\",\"agent_id\":\"unknown\"}",
@@ -1590,10 +1590,6 @@
     {
       "check_dns": 1,
       "error": "http_chain_addons_unsupported"
-    },
-    {
-      "agent_id": "agent-id",
-      "error": "http_chain_source_unsupported"
     },
     {
       "check_ssl": null,

@@ -1,4 +1,4 @@
-import { isMiddlewareType, middlewareMonitorView } from '../../../../../shared/middleware';
+import { isMiddlewareType, middlewareMonitorView, middlewareFieldsError, middlewareOptionsError, normalizeMiddlewareTarget, type MiddlewareOptions } from '../../../../../shared/middleware';
 import { WORKER_MONITOR_TYPES } from '../../../../../shared/backend-capabilities';
 import { udpPacketOptions } from '../../../../../shared/udp-probe';
 import { HTTP_CHAIN_LIMITS, httpChainOptionsError, httpChainFieldsError, type HttpChainOptions } from '../../../../../shared/http-chain';
@@ -212,6 +212,16 @@ monitorRoutes.put('/api/monitors/:id', async (c) => {
   );
   if (!stored) return c.json({ error: 'not_found' }, 404);
 
+  if (isMiddlewareType(body.type ?? stored.type) && stored.type === (body.type ?? stored.type) && body.options_json !== undefined) {
+    const normalized = normalizeOptions(body.type ?? stored.type, body.options_json);
+    if (normalized.error) return c.json({ error: normalized.error }, 400);
+    const incoming = parseOptions<Record<string, unknown>>(normalized.json);
+    if (incoming && typeof incoming === 'object' && !Array.isArray(incoming) && !Object.hasOwn(incoming, 'password')) {
+      const saved = parseOptions<MiddlewareOptions>(stored.options_json).password;
+      if (saved !== undefined) body.options_json = JSON.stringify({ ...incoming, password: saved });
+    }
+  }
+  const probeConfigurationChanged = ['options_json', 'target', 'type'].some(key => Object.hasOwn(body, key));
   const err = validateUpdate(stored, body);
   if (err) return c.json({ error: err }, 400);
   if (body.push_credentials !== undefined && body.push_credentials.id !== id) return c.json({ error: 'invalid_request' }, 400);
@@ -242,7 +252,7 @@ monitorRoutes.put('/api/monitors/:id', async (c) => {
   const preserveChecks = Boolean(stored.check_ssl) === checks.ssl && Boolean(stored.check_domain) === checks.domain && Boolean(stored.check_dns) === checks.dns;
   const oldMulti = parseOptions<MultiProbeOptions>(stored.options_json).check_sources;
   const sameMulti = oldMulti !== undefined && JSON.stringify(oldMulti) === JSON.stringify(parseOptions<MultiProbeOptions>(options).check_sources) && type === stored.type;
-  const sourceError = await validateProbeSource(c.env, type, options, checks, (preserveUnavailableSource || sameMulti) && preserveChecks);
+  const sourceError = await validateProbeSource(c.env, type, options, checks, (preserveUnavailableSource || sameMulti) && preserveChecks && !probeConfigurationChanged);
   if (sourceError) return c.json({ error: sourceError }, 400);
 
   const pushToken =
@@ -339,7 +349,7 @@ monitorRoutes.post('/api/monitors/:id/check', async (c) => {
   const db = getDB(c.env);
   const monitor = await db.queryOne<Monitor>(monitorSQL[db.type].byId, [id]);
   if (!monitor) return c.json({ error: 'not_found' }, 404);
-  if (isMiddlewareType(monitor.type)) return c.json({ error: 'monitor_type_unsupported' }, 400);
+  if (isMiddlewareType(monitor.type) && !hasAgentSource(monitor.options_json)) return c.json({ error: 'monitor_type_unsupported' }, 400);
 
   if (!monitor.active) {
     return c.json({
@@ -406,7 +416,7 @@ monitorRoutes.post('/api/monitors/check', async (c) => {
     return error ? c.json({ error }, 400) : c.json({ error: 'agent_source_not_probeable' }, 409);
   }
   if (body.type === 'push') return c.json({ error: 'push_not_probeable' }, 409);
-  if (requiresAgentProbe(body.type!)) {
+  if (requiresAgentProbe(body.type!, 'worker')) {
     const sourceError = await validateProbeSource(c.env, body.type!, testOptions);
     if (sourceError) return c.json({ error: sourceError }, 400);
   }
@@ -597,17 +607,20 @@ function normalizeTarget(type: MonitorType, target: string): string {
 
 function validateTarget(type: MonitorType, target: string): string | null {
   try {
-    if (type === 'http') {
+    if (type === 'websocket') {
+      const url = new URL(target);
+      if (!['ws:', 'wss:'].includes(url.protocol) || !isHostname(url.hostname.replace(/^\[|\]$/g, '')) || url.hash) return 'target_invalid';
+    } else if (type === 'http') {
       const normalized = normalizeTarget('http', target);
       if (hasNonCanonicalHttpIPv4(normalized)) return 'hostname_invalid';
       const url = new URL(normalized);
 
       if (!isHostname(url.hostname.replace(/^\[|\]$/g, ''))) return 'hostname_invalid';
-    } else if (type === 'tcp' || type === 'udp') {
+    } else if (type === 'tcp' || type === 'udp' || type === 'tls') {
       if (type === 'udp' && /^[a-z][\w+.-]*:\/\//i.test(target) && !/^udp:\/\//i.test(target)) return 'target_invalid';
       const { host } = parseHostPort(normalizeTarget(type, target));
       if (!isHostname(host)) return 'hostname_invalid';
-    } else if (type === 'icmp') {
+    } else if (type === 'icmp' || type === 'dns') {
       if (!isHostname(normalizeTarget(type, target))) return 'hostname_invalid';
     } else if (type === 'push' || type === 'agent') {
       // No target to check. A push monitor is pinged from outside and an
@@ -637,15 +650,15 @@ async function validateProbeSource(env: Env, type: MonitorType, json: string, ad
       if (node.type !== 'agent') continue;
       if (!await agentProbeEnabled(env, node.agent_id)) return 'agent_probe_disabled';
       if (!isActiveProbeType(type) || !await supportsProbeAgent(env, node.agent_id, type, addons)) return 'agent_probe_capability_required';
-      if (requiresAgentProbe(type) && !await agentProbeSourceAvailable(env, node, type, Math.floor(Date.now() / 1000))) return 'agent_offline';
+      if (requiresAgentProbe(type, 'worker') && !await agentProbeSourceAvailable(env, node, type, Math.floor(Date.now() / 1000))) return 'agent_offline';
     }
     return null;
   }
   let source: unknown;
   try { source = (JSON.parse(json) as Record<string, unknown>).check_source; } catch { return 'options_json_invalid'; }
-  if (source === undefined) return requiresAgentProbe(type) ? 'agent_source_required' : null;
+  if (source === undefined) return requiresAgentProbe(type, 'worker') ? 'agent_source_required' : null;
   if (typeof source === 'object' && source !== null && !Array.isArray(source) &&
-      (source as Record<string, unknown>).type === 'worker' && Object.keys(source).length === 1) return requiresAgentProbe(type) ? 'agent_source_required' : null;
+      (source as Record<string, unknown>).type === 'worker' && Object.keys(source).length === 1) return requiresAgentProbe(type, 'worker') ? 'agent_source_required' : null;
   if (!isActiveProbeType(type) || typeof source !== 'object' || source === null || Array.isArray(source)) return 'check_source_invalid';
   const value = source as Record<string, unknown>;
   if (value.type !== 'agent' || typeof value.agent_id !== 'string' ||
@@ -655,7 +668,7 @@ async function validateProbeSource(env: Env, type: MonitorType, json: string, ad
   if (allowUnavailableAgent) return null;
   if (!(await agentProbeEnabled(env, value.agent_id))) return 'agent_probe_disabled';
   if (!await supportsProbeAgent(env, value.agent_id, type, addons)) return 'agent_probe_capability_required';
-  if (requiresAgentProbe(type) && !await agentProbeSourceAvailable(env, { type: 'agent', agent_id: value.agent_id }, type, Math.floor(Date.now()/1000))) return 'agent_offline';
+  if (requiresAgentProbe(type, 'worker') && !await agentProbeSourceAvailable(env, { type: 'agent', agent_id: value.agent_id }, type, Math.floor(Date.now()/1000))) return 'agent_offline';
   return null;
 }
 
@@ -679,6 +692,10 @@ function normalizeOptions(type: MonitorType, input: unknown, checkDns = false): 
   }
 
   const opts = parsed as Record<string, unknown>;
+  if (isMiddlewareType(type)) {
+    const error = middlewareOptionsError(type, opts);
+    if (error) return { error };
+  }
   if (type === 'http_chain') {
     if (new TextEncoder().encode(JSON.stringify(opts)).length > HTTP_CHAIN_LIMITS.optionsBytes) return { error: 'options_json_invalid' };
     const error = httpChainOptionsError(opts, 'worker');
@@ -737,9 +754,27 @@ function normalizeOptions(type: MonitorType, input: unknown, checkDns = false): 
   return { json: JSON.stringify(parsed) };
 }
 
+function hasAgentSource(input: unknown): boolean {
+  const opts = typeof input === 'string' ? parseOptions<Record<string, unknown>>(input) : input as Record<string, unknown> | undefined;
+  return !!opts && ((opts.check_source as ProbeSource | undefined)?.type === 'agent' ||
+    Array.isArray(opts.check_sources) && opts.check_sources.length > 0 && opts.check_sources.every(node => node?.type === 'agent'));
+}
+
+function validateMiddleware(b: MonitorBody, input: unknown): string | null {
+  if (!isMiddlewareType(b.type)) return null;
+  const normalized = normalizeOptions(b.type, input);
+  if (normalized.error) return normalized.error;
+  const error = middlewareFieldsError(b as Record<string, unknown>);
+  if (error) return error;
+  const target = normalizeMiddlewareTarget(b.type, b.target, parseOptions<MiddlewareOptions>(normalized.json));
+  if (!target) return 'middleware_target_invalid';
+  b.target = target;
+  return null;
+}
+
 function validate(b: MonitorBody): string | null {
 
-  if (isMiddlewareType(b.type)) return 'monitor_type_unsupported';
+  if (isMiddlewareType(b.type) && !hasAgentSource(b.options_json)) return 'monitor_type_unsupported';
   const name = nonEmptyString(b.name);
   if (name === null) return 'name_required';
   if (!b.type || !TYPES.includes(b.type)) return 'type_invalid';
@@ -755,6 +790,8 @@ function validate(b: MonitorBody): string | null {
     if (!error) b.target = first;
     return error;
   }
+
+  if (isMiddlewareType(b.type)) return validateMiddleware(b, b.options_json);
 
   const transport = transportFieldError(b);
   if (transport) return transport;
@@ -775,7 +812,7 @@ function validateUpdate(
   b: MonitorBody,
 ): string | null {
 
-  if (isMiddlewareType(stored.type) || isMiddlewareType(b.type)) return 'monitor_type_unsupported';
+  if (isMiddlewareType(b.type ?? stored.type) && !hasAgentSource(b.options_json ?? stored.options_json)) return 'monitor_type_unsupported';
   if (b.name !== undefined && nonEmptyString(b.name) === null) return 'name_required';
   if (b.interval_sec !== undefined && (!Number.isInteger(b.interval_sec) || b.interval_sec < 60 || b.interval_sec > 86400)) return 'interval_sec_invalid';
   if (b.timeout_ms !== undefined && (!Number.isInteger(b.timeout_ms) || b.timeout_ms < 1000 || b.timeout_ms > 60000)) return 'timeout_ms_invalid';
@@ -790,6 +827,13 @@ function validateUpdate(
     const first = parseOptions<HttpChainOptions>(opts.json).steps[0].url;
     const error = httpChainFieldsError({ ...stored, ...b, target: b.target }, first);
     if (!error) b.target = first;
+    return error;
+  }
+
+  if (isMiddlewareType(b.type ?? stored.type)) {
+    const merged = { ...stored, ...b } as MonitorBody;
+    const error = validateMiddleware(merged, merged.options_json);
+    if (!error) b.target = merged.target;
     return error;
   }
 

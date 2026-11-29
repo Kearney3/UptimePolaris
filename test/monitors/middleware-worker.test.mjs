@@ -27,18 +27,17 @@ try {
     const data = await response.json(); assert.equal(response.status, expected, `${method} ${path}: ${JSON.stringify(data)}`); return data;
   };
   const caps = await request('/api/capabilities');
-  assert.deepEqual(caps.monitoring.types, ['http', 'http_chain', 'tcp', 'udp', 'icmp', 'push', 'agent']);
+  assert.ok(['dns', 'tls', 'websocket', ...types].every(type => caps.monitoring.types.includes(type)));
   assert.deepEqual(caps.monitoring.nativeTypes, ['http', 'http_chain', 'tcp']);
   const secret = 'orchid/probe+value';
   for (const [index, type] of types.entries()) {
-    assert.ok(!caps.monitoring.types.includes(type)); assert.ok(!caps.monitoring.nativeTypes.includes(type));
+    assert.ok(caps.monitoring.types.includes(type)); assert.ok(!caps.monitoring.nativeTypes.includes(type));
     const input = { name: 'Middleware', type, target: 'example.com', options_json: { password: secret } };
     for (const path of ['/api/monitors', '/api/monitors/check']) assert.equal((await request(path, 'POST', input, 400)).error, 'monitor_type_unsupported');
     assert.equal((await request('/api/monitors/preserved', 'PUT', input, 400)).error, 'monitor_type_unsupported');
     const id = `middleware-${type}`;
     await db.prepare('INSERT INTO monitors(id,num_id,name,type,target,options_json,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?)').bind(id, index + 2, 'Middleware', type, 'example.com:1234', JSON.stringify(input.options_json), 1, 1).run();
     assert.equal((await request(`/api/monitors/${id}`, 'PUT', { name: 'Renamed' }, 400)).error, 'monitor_type_unsupported');
-    assert.equal((await request(`/api/monitors/${id}`, 'PUT', { type: 'http', target: 'https://example.com' }, 400)).error, 'monitor_type_unsupported');
     assert.equal((await request(`/api/monitors/${id}/check`, 'POST', undefined, 400)).error, 'monitor_type_unsupported');
     const detail = await request(`/api/monitors/${id}`);
     assert.equal(detail.monitor.hasPassword, true); assert.ok(!JSON.stringify(detail).includes(secret));

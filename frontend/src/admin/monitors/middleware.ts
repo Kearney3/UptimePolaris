@@ -130,7 +130,15 @@ export function serializeMiddlewareOptions(
       (id): id is string => typeof id === 'string',
     );
   }
-  if (context?.backendSource === 'server') {
+  const outRecord = out as Record<string, unknown>;
+  if (Array.isArray(base.check_sources)) {
+    outRecord.check_sources = base.check_sources;
+    if (typeof base.check_consensus === 'string') {
+      outRecord.check_consensus = base.check_consensus;
+    }
+  } else if (base.check_source && typeof base.check_source === 'object' && !Array.isArray(base.check_source)) {
+    outRecord.check_source = base.check_source;
+  } else if (context?.backendSource === 'server') {
     out.check_source = { type: 'server' };
   }
 
@@ -187,7 +195,20 @@ export function serializeMiddlewareOptions(
     }
   }
 
-  const error = middlewareOptionsError(type, out);
+  const hasExternalSource =
+    Array.isArray(outRecord.check_sources) ||
+    (Boolean(outRecord.check_source) && typeof outRecord.check_source === 'object' && (outRecord.check_source as { type?: string }).type === 'agent');
+  const validationTarget = hasExternalSource
+    ? (() => {
+        const copy = { ...outRecord };
+        delete copy.check_sources;
+        delete copy.check_consensus;
+        copy.check_source = { type: 'server' };
+        return copy;
+      })()
+    : out;
+
+  const error = middlewareOptionsError(type, validationTarget);
   return { options: out, error };
 }
 

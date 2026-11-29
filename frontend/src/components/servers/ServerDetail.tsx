@@ -12,11 +12,15 @@ import { lazy, Suspense, useMemo, useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
 import { useTranslations } from 'use-intl';
 import type { PublicServer, PublicServerHistory } from '../../../../shared/public-servers';
+import type { PublicServerWithTelemetry } from '@/types/agent-telemetry';
 import { COUNTRY_CENTRES, countryCode, regionLabel } from './geo';
 import type { ChartRow, ChartSeries } from './HistoryChart';
 import { historyWindow, publishesSeries, RANGES, useSeriesColors } from './history-model';
 import { WorldMap } from './MapView';
 import { historyCsv, known, loadTone, percentText, publishes, resourcePercent, type ResourceKind } from './model';
+import { OutboundLatencyCard } from './OutboundLatencyCard';
+import { IpStackBadges } from './SegmentedBar';
+import { ServerBillingQuotaCard } from './ServerBillingQuotaCard';
 import { Identity, LiveTrend, NetRates, PinButton, Recency, StatusBadge, TagChips, uptimeText } from './ServerParts';
 import type { LiveSample } from './useVisitorState';
 
@@ -35,6 +39,7 @@ export function ServerDetail({ server, history, historyStatus, historySampled, o
 }) {
   const t = useTranslations('presentation');
   const { locale } = useLocale();
+  const ext = server as PublicServerWithTelemetry;
   const country = countryCode(server.region);
   const centre = country ? COUNTRY_CENTRES[country] : undefined;
   const kinds = (['cpu', 'memory', 'disk'] as const).filter(kind => publishes(server, kind));
@@ -66,6 +71,7 @@ export function ServerDetail({ server, history, historyStatus, historySampled, o
           </div>
           <div className="mt-3 flex flex-wrap items-center gap-2 pl-[52px] text-[12px] text-[var(--polaris-ink-3)] empty:hidden max-sm:pl-0">
             {server.group ? <span className="inline-flex h-5 items-center rounded-md bg-[var(--polaris-active)] px-1.5 text-[11px] text-[var(--polaris-ink-2)]">{server.group.name}</span> : null}
+            <IpStackBadges hasIpv4={ext.has_ipv4} hasIpv6={ext.has_ipv6} />
             <TagChips server={server} onTag={onTag} />
           </div>
         </div>
@@ -90,6 +96,10 @@ export function ServerDetail({ server, history, historyStatus, historySampled, o
       ) : null}
 
       {showHistory && (server.cpu !== undefined || server.memoryUsed !== undefined || network) ? <History server={server} history={history} now={serverNow} accent={accent} status={historyStatus} sampled={historySampled} onRetry={onRetryHistory} /> : null}
+
+      <ServerBillingQuotaCard data={ext} />
+
+      <OutboundLatencyCard agentId={server.id} />
 
       <section className="server-detail-system polaris-card p-5">
         <h2 className="mb-3 flex items-center gap-2 text-[14px] font-semibold tracking-[-0.01em] text-[var(--polaris-ink)]"><Info size={15} className="text-[var(--polaris-ink-4)]" aria-hidden="true" />{t('systemInfo')}</h2>

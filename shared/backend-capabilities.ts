@@ -24,5 +24,5 @@ export function isProbeMonitorType(type: string): boolean {
   return type !== 'push' && type !== 'agent' && (MONITOR_TYPES as readonly string[]).includes(type);
 }
 
-export const WORKER_MONITOR_TYPES: MonitorType[] = ['http', 'http_chain', 'tcp', 'udp', 'icmp', 'push', 'agent'];
+export const WORKER_MONITOR_TYPES: MonitorType[] = [...MONITOR_TYPES];
 export const WORKER_NATIVE_TYPES: MonitorType[] = ['http', 'http_chain', 'tcp'];

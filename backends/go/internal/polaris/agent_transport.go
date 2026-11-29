@@ -253,10 +253,27 @@ func (a *App) dispatchFrame(ctx context.Context, agent, frame Object) (Object, e
 				}
 			}
 			live["capabilities"] = capabilities
+			for key, value := range hostDualStack(live) {
+				current[key] = value
+			}
+			if e = t.put("agent", str(agent, "id"), current); e != nil {
+				return e
+			}
 		} else {
 			if live["reported_at"] != nil && observed <= integer(live, "reported_at") {
 				ack["ignored"] = true
 				return nil
+			}
+			traffic, e := t.get("agent_traffic", str(agent, "id"))
+			if e != nil {
+				return e
+			}
+			network := object(p["network"])
+			traffic = advanceTraffic(traffic, observed, number(network["totalUp"]), number(network["totalDown"]), integer(hostConfig(current), "traffic_reset_day"))
+			if hostNumeric(network["totalUp"], 0, math.MaxFloat64, true) && hostNumeric(network["totalDown"], 0, math.MaxFloat64, true) {
+				if e = t.put("agent_traffic", str(agent, "id"), traffic); e != nil {
+					return e
+				}
 			}
 			for key, fields := range map[string]map[string]string{"cpu": {"usage": "cpu_usage"}, "ram": {"used": "mem_used", "total": "mem_total"}, "swap": {"used": "swap_used", "total": "swap_total"}, "load": {"load1": "load_1", "load5": "load_5", "load15": "load_15"}, "disk": {"used": "disk_used", "total": "disk_total"}, "network": {"up": "net_up_rate", "down": "net_down_rate", "totalUp": "net_up_total", "totalDown": "net_down_total"}, "connections": {"tcp": "connections_tcp", "udp": "connections_udp"}} {
 				values := object(p[key])

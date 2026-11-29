@@ -34,8 +34,11 @@ func (a *App) agentByToken(ctx context.Context, secret string) (Object, error) {
 	}
 	return nil, failure("invalid token", 401)
 }
-func (a *App) fleetRow(ctx context.Context, agent Object) Object {
-	live, _ := a.store.get(ctx, "machine", str(agent, "id"))
+func (a *App) fleetRow(ctx context.Context, agent Object) (Object, error) {
+	live, err := a.store.get(ctx, "machine", str(agent, "id"))
+	if err != nil {
+		return nil, err
+	}
 	row := Object{"id": agent["id"], "name": agent["name"], "is_public": agent["is_public"], "active": boolean(agent["active"]), "created_at": agent["created_at"], "group_id": agent["group_id"], "tags": a.tags(ctx, "agent_tag", stringsOf(agent["tag_ids"])), "probe_enabled": boolean(agent["probe_enabled"]), "capabilities": []string{}, "online": agentOnline(live, time.Now().Unix()), "last_reported_at": live["reported_at"], "stale_for_sec": nil, "version_state": "not_reported", "probe_target_count": 0}
 	for _, field := range []string{"os", "arch", "kernel", "cpu_model", "cpu_cores", "public_ip", "public_ipv6", "isp", "region", "virtualization", "transport", "version", "report_interval_secs", "cpu_usage", "mem_used", "mem_total", "disk_used", "disk_total", "load_1", "process_count", "connections_tcp", "connections_udp"} {
 		row[field] = live[field]
@@ -56,12 +59,20 @@ func (a *App) fleetRow(ctx context.Context, agent Object) Object {
 			row["probe_target_count"] = integer(row, "probe_target_count") + 1
 		}
 	}
-	return row
+	host, err := a.hostView(ctx, agent, live, false)
+	if err != nil {
+		return nil, err
+	}
+	for key, value := range host {
+		row[key] = value
+	}
+	return row, nil
 }
 
 // 管理入口与公开 Agent 协议在此注册，公开上报依赖独立 Agent 凭据。
 // Register admin and public Agent routes; public reporting uses the individual Agent credential.
 func (a *App) agentRoutes() {
+	a.latencyRoutes()
 	a.route("POST /api/admin/agents/check-update", false, func(w http.ResponseWriter, r *http.Request) error {
 		w.Header().Set("Cache-Control", "private, no-store")
 		release, err := readAgentRelease(true)
@@ -84,7 +95,10 @@ func (a *App) agentRoutes() {
 			summary["latestVersion"] = v
 		}
 		for _, agent := range agents {
-			row := a.fleetRow(r.Context(), agent)
+			row, err := a.fleetRow(r.Context(), agent)
+			if err != nil {
+				return err
+			}
 			rows = append(rows, row)
 			key := "neverReported"
 			if !boolean(row["active"]) {
@@ -131,6 +145,10 @@ func (a *App) agentRoutes() {
 			public = 0
 		}
 		row := Object{"id": id, "token": secret, "name": name, "active": 1, "probe_enabled": fallback(b, "probe_enabled", true), "is_public": public, "group_id": nil, "tag_ids": []string{}, "created_at": time.Now().Unix(), "updated_at": time.Now().Unix()}
+		for key, value := range hostDefaults {
+			row[key] = value
+		}
+		row["has_ipv4"], row["has_ipv6"] = false, false
 		if e = a.store.put(r.Context(), "agent", id, row); e != nil {
 			return e
 		}
@@ -237,12 +255,15 @@ func (a *App) agentRoutes() {
 					return failure("agent_in_use", 409)
 				}
 			}
-			for _, kind := range []string{"agent", "machine", "runtime_config"} {
+			if _, e = t.tx.Exec(t.store.query("DELETE FROM agent_latency_samples WHERE agent_id=?"), id); e != nil {
+				return e
+			}
+			for _, kind := range []string{"agent", "machine", "runtime_config", "agent_traffic"} {
 				if e = t.remove(kind, id); e != nil {
 					return e
 				}
 			}
-			for _, kind := range []string{"machine_history", "probe_job", "command"} {
+			for _, kind := range []string{"machine_history", "probe_job", "command", "agent_host_alert"} {
 				rows, e := t.list(kind)
 				if e != nil {
 					return e
@@ -341,7 +362,11 @@ func (a *App) agentDetail(w http.ResponseWriter, r *http.Request) error {
 	agentJobs := []Object{}
 	for _, job := range jobs {
 		if str(job, "agent_id") == str(agent, "id") {
-			agentJobs = append(agentJobs, project(job, []string{"run_id", "monitor_id", "monitor_name", "probe_type", "state", "attempts", "scheduled_at", "completed_at", "latency_ms", "status", "message"}))
+			view := project(job, []string{"run_id", "monitor_id", "monitor_name", "probe_type", "state", "attempts", "scheduled_at", "completed_at", "latency_ms", "status", "message"})
+			for key, value := range object(job["primary"]) {
+				view[key] = value
+			}
+			agentJobs = append(agentJobs, view)
 		}
 	}
 	sort.Slice(agentJobs, func(i, j int) bool {
@@ -355,7 +380,11 @@ func (a *App) agentDetail(w http.ResponseWriter, r *http.Request) error {
 	if e != nil {
 		return e
 	}
-	detail := Object{"agent": a.fleetRow(r.Context(), agent), "install": Object{"token": agent["token"]}, "mounts": mounts, "interfaces": interfaces, "alerts": alerts, "history": history, "probe_targets": targets, "probe_jobs": agentJobs}
+	fleet, err := a.fleetRow(r.Context(), agent)
+	if err != nil {
+		return err
+	}
+	detail := Object{"agent": fleet, "install": Object{"token": agent["token"]}, "mounts": mounts, "interfaces": interfaces, "alerts": alerts, "history": history, "probe_targets": targets, "probe_jobs": agentJobs}
 	detail["active_host_monitor_count"] = activeHostMonitors
 	for _, key := range []string{"gpus_json", "sensors_json", "containers_json"} {
 		if machine[key] != nil {

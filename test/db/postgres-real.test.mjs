@@ -1,4 +1,5 @@
 import { testPostgresOperations } from '../operations/postgres.test';
+import { testPostgresProbeCapabilities } from '../agents/agent-probe-capabilities-postgres.test';
 // 使用独占 PostgreSQL 数据库验证事务、认证、租约与业务读写。
 // Use an owned PostgreSQL database to check transactions, authentication, leases, and business data.
 
@@ -69,6 +70,7 @@ try {
   }
   const schemaProbe = await probeSchema({ DATABASE_TYPE: 'postgres', DATABASE_URL: url }, db);
   assert.equal(schemaProbe.ok, true, `full schema probe: ${schemaProbe.missing.join(', ')}`);
+  await testPostgresProbeCapabilities(db, url);
 
   const historyEnv = { DATABASE_TYPE: 'postgres', DATABASE_URL: url };
   const archiveDay = new Date(Date.now() - 86400000).toISOString().slice(0, 10);

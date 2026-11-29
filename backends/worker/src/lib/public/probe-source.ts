@@ -28,9 +28,9 @@ export function getProbeSourceState(
   }
   const selection = parseOptions<{ check_source?: ProbeSource }>(monitor.options_json).check_source;
   if (selection?.type !== 'agent') return {
-    source: requiresAgentProbe(monitor.type) ? 'agent' : 'worker',
+    source: requiresAgentProbe(monitor.type, 'worker') ? 'agent' : 'worker',
     source_name: null,
-    source_available: requiresAgentProbe(monitor.type) ? false : isActiveProbeType(monitor.type) || monitor.type === 'http_chain'
+    source_available: requiresAgentProbe(monitor.type, 'worker') ? false : isActiveProbeType(monitor.type)
       ? publicProbeAvailable(entry, monitor, now)
       : entry?.source_available !== false,
     source_pending: false,

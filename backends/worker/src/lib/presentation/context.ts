@@ -9,7 +9,7 @@ import { resolvePage, type PageContext } from './store';
 const contexts = new WeakMap<Request, Promise<PageContext>>();
 export function requestPage(env: Env, request: Request): Promise<PageContext> {
   let context = contexts.get(request);
-  if (!context) { context = resolvePage(env,new URL(request.url)); contexts.set(request,context); }
+  if (!context) { const url = new URL(request.url); if (/^\/api\/public\/agents(?:\/|$)/.test(url.pathname) && !url.searchParams.has("preview")) url.searchParams.set("view", "agent"); context = resolvePage(env,url); contexts.set(request,context); }
   return context;
 }
 export async function pageMonitors(env: Env, request: Request): Promise<Monitor[]> {
@@ -20,7 +20,7 @@ export async function pageMonitors(env: Env, request: Request): Promise<Monitor[
 export const presentationScope: MiddlewareHandler<{ Bindings: Env }> = async (c,next) => {
   const url = new URL(c.req.url), path = url.pathname;
   const monitor = /^\/api\/(?:public\/(?:status(?:\/detail)?|monitors(?:\/[^/]+)?|agent\/detail\/[^/]+|monitor-icon)|recent\/[^/]+)$/.test(path);
-  const agent = /^\/api\/public\/servers(?:\/[^/]+)?$/.test(path);
+  const agent = /^\/api\/public\/(?:servers(?:\/[^/]+)?|agents(?:\/[^/]+(?:\/latency)?)?)$/.test(path);
   const ai = path === '/api/public/ai/models' || path.startsWith('/api/public/ai/models/');
   const subscriptions = path.startsWith('/api/public/subscriptions/');
   const config = path === '/api/public/config' || path === '/api/public/theme';

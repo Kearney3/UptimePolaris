@@ -2,6 +2,7 @@ package polaris
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"math"
 	"net"
@@ -52,7 +53,7 @@ func (a *App) scheduleAgentProbe(ctx context.Context, m Object) error {
 		return e
 	}
 	online := agentOnline(live, now)
-	if agent == nil || !boolean(agent["active"]) || !boolean(agent["probe_enabled"]) || online == nil || !*online {
+	if agent == nil || !boolean(agent["active"]) || !boolean(agent["probe_enabled"]) || online == nil || !*online || !supportsMonitorProbe(m, live) {
 		return nil
 	}
 	scheduled := now / integer(m, "interval_sec") * integer(m, "interval_sec")
@@ -96,7 +97,11 @@ func (a *App) completeProbeJobs(ctx context.Context, m Object, jobs []Object, ag
 				}
 			}
 			m["_source_observed_at"] = job["observed_at"]
-			_, e := a.persistCheck(ctx, m, CheckResult{Status: int(integer(job, "status")), LatencyMs: number(job["latency_ms"]), StatusCode: int(integer(job, "status_code")), Message: str(job, "message")}, addons, false)
+			primary := CheckResult{Status: int(integer(job, "status")), LatencyMs: number(job["latency_ms"]), StatusCode: int(integer(job, "status_code")), Message: str(job, "message")}
+			if err := json.Unmarshal([]byte(encode(job["primary"])), &primary); err != nil {
+				return err
+			}
+			_, e := a.persistCheck(ctx, m, primary, addons, false)
 			if e != nil {
 				return e
 			}
@@ -166,6 +171,9 @@ func (a *App) agentPoll(w http.ResponseWriter, r *http.Request) error {
 		return e
 	}
 	now := time.Now().Unix()
+	if e = a.scheduleLatencyJobs(r.Context(), now, str(agent, "id")); e != nil {
+		return e
+	}
 	jobs, commands := []Object{}, []Object{}
 	settings, e := a.settings(r.Context())
 	if e != nil {
@@ -223,7 +231,26 @@ func (a *App) leaseAgentQueue(ctx context.Context, t *transaction, agentID, kind
 	if e != nil {
 		return nil, e
 	}
+	if kind == "probe_job" {
+		latency, err := a.latencyQueue(ctx, t, agentID, now)
+		if err != nil {
+			return nil, err
+		}
+		rows = append(rows, latency...)
+	}
 	sort.Slice(rows, func(i, j int) bool { return integer(rows[i], "scheduled_at") < integer(rows[j], "scheduled_at") })
+	if kind == "probe_job" {
+		monitors, latency := []Object{}, []Object{}
+		for _, row := range rows {
+			if str(row, "latency_target_id") == "" {
+				monitors = append(monitors, row)
+			} else {
+				latency = append(latency, row)
+			}
+		}
+		prefix := min(3, len(monitors))
+		rows = append(append(monitors[:prefix:prefix], latency...), monitors[prefix:]...)
+	}
 	count := 0
 	for _, row := range rows {
 		if str(row, "agent_id") != agentID || contains([]string{"completed", "expired"}, str(row, "state")) {
@@ -232,7 +259,11 @@ func (a *App) leaseAgentQueue(ctx context.Context, t *transaction, agentID, kind
 		id := str(row, "run_id")
 		ttl := integer(row, "interval_sec") + 120
 		scheduled := integer(row, "scheduled_at")
-		maxPoll := 8
+		maxPoll := 4
+		latencyJob := kind == "probe_job" && str(row, "latency_target_id") != ""
+		if latencyJob {
+			ttl = integer(row, "interval_sec") + 90
+		}
 		if kind == "command" {
 			id = str(row, "id")
 			scheduled = integer(row, "queued_at")
@@ -259,7 +290,20 @@ func (a *App) leaseAgentQueue(ctx context.Context, t *transaction, agentID, kind
 		if count >= maxPoll {
 			continue
 		}
-		if kind == "probe_job" {
+		if kind == "probe_job" && str(row, "latency_target_id") != "" {
+			valid, err := t.latencyJobCurrent(row)
+			if err != nil {
+				return nil, err
+			}
+			if !valid {
+				row["state"] = "expired"
+				if err = t.put(kind, id, row); err != nil {
+					return nil, err
+				}
+				continue
+			}
+		}
+		if kind == "probe_job" && str(row, "latency_target_id") == "" {
 			if _, ok := requests[id]; !ok {
 				continue
 			}
@@ -275,10 +319,22 @@ func (a *App) leaseAgentQueue(ctx context.Context, t *transaction, agentID, kind
 				continue
 			}
 		}
+		if kind == "probe_job" && !latencyJob {
+			live, err := t.get("machine", agentID)
+			if err != nil {
+				return nil, err
+			}
+			if !supportsMonitorProbe(row, live) {
+				continue
+			}
+		}
 		lease := token(32)
 		until := now + 120
 		if kind == "probe_job" {
 			until = now + integer(row, "timeout_ms")/1000 + 120
+		}
+		if latencyJob {
+			until = now + (integer(row, "timeout_ms")+999)/1000 + 30
 		}
 		row["state"] = "leased"
 		row["lease_token"] = lease
@@ -297,6 +353,9 @@ func (a *App) leaseAgentQueue(ctx context.Context, t *transaction, agentID, kind
 			}
 			row["requested_addons"] = addons
 			leased = append(leased, Object{"run_id": id, "monitor_id": row["monitor_id"], "target": row["target"], "type": row["probe_type"], "method": row["method"], "options": o, "expected_status": row["expected_status"], "keyword": row["keyword"], "timeout_ms": row["timeout_ms"], "lease_expires_at": until * 1000, "lease_token": lease, "addons": addons})
+			if str(row, "probe_type") == "tls" {
+				leased[len(leased)-1]["warn_days"] = row["warn_days"]
+			}
 		}
 		if e = t.put(kind, id, row); e != nil {
 			return nil, e
@@ -344,6 +403,27 @@ func (a *App) agentProbeResult(w http.ResponseWriter, r *http.Request) error {
 		if !boolean(agent["active"]) || !boolean(agent["probe_enabled"]) || str(job, "state") != "leased" || !constantEqual(str(job, "lease_token"), str(b, "lease_token")) || integer(job, "lease_until") < now {
 			return failure("stale", 409)
 		}
+		if str(job, "latency_target_id") != "" {
+			valid, err := t.latencyJobCurrent(job)
+			if err != nil {
+				return err
+			}
+			if !valid {
+				return failure("stale", 409)
+			}
+			observed := integer(b, "observed_at")
+			if observed < integer(job, "scheduled_at")-30 || observed > now+15 || observed < now-(integer(job, "timeout_ms")+999)/1000-120 || len(object(b["addons"])) > 0 {
+				return failure("invalid", 400)
+			}
+			for _, key := range []string{"observed_at", "status", "status_code", "latency_ms", "message"} {
+				job[key] = b[key]
+			}
+			job["state"], job["completed_at"], job["consumed"] = "completed", now, true
+			if err = t.saveLatencySample(job); err != nil {
+				return err
+			}
+			return t.put("probe_job", str(job, "run_id"), job)
+		}
 		m, e := t.get("monitor", str(job, "monitor_id"))
 		if e != nil {
 			return e
@@ -355,6 +435,11 @@ func (a *App) agentProbeResult(w http.ResponseWriter, r *http.Request) error {
 		if observed < integer(job, "scheduled_at")-30 || observed > now+15 || observed < now-integer(job, "timeout_ms")/1000-120 {
 			return failure("invalid", 400)
 		}
+		primary, valid := probeResultDetails(str(m, "type"), b, len(array(options(m)["steps"])))
+		if !valid {
+			return failure("invalid", 400)
+		}
+		job["primary"] = primary
 		requested := object(job["requested_addons"])
 		incoming := object(b["addons"])
 		addons := Object{}
@@ -641,12 +726,23 @@ func (a *App) publicServers(w http.ResponseWriter, r *http.Request) error {
 		for key, value := range publicServerMetrics(live, page) {
 			row[key] = value
 		}
+		host, err := a.hostView(r.Context(), agent, live, true)
+		if err != nil {
+			return err
+		}
+		for key, value := range host {
+			row[key] = value
+		}
 		servers = append(servers, row)
 	}
 	if id := r.PathValue("id"); id != "" {
 		for _, server := range servers {
 			if str(server, "id") == id {
 				now := time.Now().Unix()
+				if isPublicAgentsPath(r.URL.Path) {
+					respond(w, 200, Object{"agent": server, "now": now})
+					return nil
+				}
 				history := []Object{}
 				if boolean(page["showHistory"]) {
 					points, err := a.machineHistory(r.Context(), id, now-integer(page, "historyHours")*3600, now, 60)
@@ -661,7 +757,11 @@ func (a *App) publicServers(w http.ResponseWriter, r *http.Request) error {
 		}
 		return failure("not_found", 404)
 	}
-	respond(w, 200, Object{"servers": servers, "now": time.Now().Unix()})
+	key := "servers"
+	if isPublicAgentsPath(r.URL.Path) {
+		key = "agents"
+	}
+	respond(w, 200, Object{key: servers, "now": time.Now().Unix()})
 	return nil
 }
 
@@ -724,6 +824,15 @@ func (a *App) publicAgentDetail(w http.ResponseWriter, r *http.Request) error {
 		agent, err := a.store.get(r.Context(), "agent", str(m, "agent_id"))
 		if err != nil {
 			return err
+		}
+		if live != nil && agent != nil {
+			host, err := a.hostView(r.Context(), agent, live, true)
+			if err != nil {
+				return err
+			}
+			for key, value := range host {
+				safe[key] = value
+			}
 		}
 		online := agentOnline(live, time.Now().Unix())
 		if live != nil && agent != nil && !boolean(agent["active"]) {

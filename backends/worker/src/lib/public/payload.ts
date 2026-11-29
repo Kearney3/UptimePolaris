@@ -195,7 +195,7 @@ export async function buildPublicMonitorPayload(
         sourceAvailable,
         sourcePending,
         sourceLastObservedAt,
-      } : isActiveProbeType(m.type) || m.type === 'http_chain' ? { source: 'worker', sourceAvailable } : {}),
+      } : isActiveProbeType(m.type) ? { source: 'worker', sourceAvailable } : {}),
       tags: tags.get(m.id) ?? [],
     };
   });

@@ -486,3 +486,5 @@ try {
 } finally {
   await mf.dispose();
 }
+
+await import('./agent-probe-capabilities.test.mjs');

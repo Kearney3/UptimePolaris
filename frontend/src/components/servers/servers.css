@@ -1,8 +1,8 @@
 /* Public machine page: only what utilities cannot express. Tokens and surfaces come from console.css. / 公开机器页：仅包含工具类无法表达的样式，变量与表面样式来自 console.css。 */
 
-/* Cards follow the configured column count, never narrower than a readable card. / 卡片遵循配置列数，但不小于可读宽度。 */
+/* Cards follow the configured column count while capping single-card width so wide screens stay crisp and balanced. / 卡片遵循配置列数并限制单卡过宽，宽屏下自动增加列数以保持修长比例。 */
 .server-grid {
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, max(272px, calc((100% - (var(--server-columns, 3) - 1) * 16px) / var(--server-columns, 3)))), 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, clamp(276px, calc((100% - (var(--server-columns, 3) - 1) * 16px) / var(--server-columns, 3)), 320px)), 1fr));
 }
 .server-table-scroll { position: relative; overscroll-behavior-x: contain; }
 .server-table-scroll:focus-visible { outline: 2px solid var(--polaris-accent); outline-offset: 3px; }

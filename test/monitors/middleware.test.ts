@@ -11,7 +11,7 @@ for (const row of fixtures.targets) assert.equal(normalizeMiddlewareTarget(row.t
 for (const row of fixtures.fields) assert.equal(middlewareFieldsError(row.fields), row.error);
 for (const type of MIDDLEWARE_TYPES) {
   assert.ok(MONITOR_TYPES.includes(type));
-  assert.ok(!WORKER_MONITOR_TYPES.includes(type));
+  assert.ok(WORKER_MONITOR_TYPES.includes(type));
   assert.ok(!WORKER_NATIVE_TYPES.includes(type));
   const row = { type, options_json: JSON.stringify({ username: 'probe', password: 'orchid/probe+value' }) };
   const view = middlewareMonitorView(row);

@@ -33,7 +33,7 @@ import {
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useTranslations } from 'use-intl';
 import useSWR from 'swr';
-import { isActiveProbeType, requiredProbeCapabilities } from '../../../../shared/probe-capabilities';
+import { requiredProbeCapabilities } from '../../../../shared/probe-capabilities';
 import { isMiddlewareType } from '../../../../shared/middleware';
 import { udpPacketOptions } from '../../../../shared/udp-probe';
 import { dnsExpectedError } from '../../../../shared/dns-expected';
@@ -62,6 +62,7 @@ import { MultiNodeProbeSection } from './MultiNodeProbeSection';
 import {
   normalizeMultiProbeForType,
   parseMultiProbeOptions,
+  supportsAgentProbe,
   switchToMultiProbe,
   switchToSingleProbe,
   updateMultiProbeOptions,
@@ -535,9 +536,9 @@ export function MonitorForm({ monitor, onSaved, onCancel, onVocabChanged, defaul
     [isMiddleware, form.type, middlewareDraft, form.options_json, isSameMiddlewareEdit, monitor?.hasPassword, backendSource],
   );
   const multiProbe = useMemo(() => parseMultiProbeOptions(form.options_json), [form.options_json]);
-  const supportsMultiProbe = isActiveProbeType(form.type);
+  const supportsMultiProbe = supportsAgentProbe(form.type);
   const isMultiProbe = supportsMultiProbe && multiProbe.mode === 'multi';
-  const selectedSource = !isMultiProbe && !isHttpChain && !isMiddleware && formOptions.check_source?.type === 'agent' ? formOptions.check_source.agent_id : '';
+  const selectedSource = !isMultiProbe && formOptions.check_source?.type === 'agent' ? formOptions.check_source.agent_id : '';
   const addonsDisabled = !hasAddons || !addonHost || Boolean(targetError) || isIp;
   const agentOnly = isProbeMonitorType(form.type) && !capabilities?.monitoring.nativeTypes.includes(form.type);
   const invalidUdp = form.type === 'udp' && !udpPacketOptions(formOptions);
@@ -630,14 +631,14 @@ export function MonitorForm({ monitor, onSaved, onCancel, onVocabChanged, defaul
     : Boolean(monitor) || (agentOnly ? Boolean(selectedSource) && sourceAvailable : !selectedSource || sourceAvailable);
   const typeOptions = (capabilities?.monitoring.types ?? []).flatMap(type => {
     const available = type === 'push' || type === 'agent' || capabilities?.monitoring.nativeTypes.includes(type) ||
-      isActiveProbeType(type) && !probeAgentsError && probeAgents.some(agent => probeSourceReadiness(agent, requiredProbeCapabilities(type)) === 'ready');
+      supportsAgentProbe(type) && !probeAgentsError && probeAgents.some(agent => probeSourceReadiness(agent, requiredProbeCapabilities(type)) === 'ready');
     return available || monitor?.type === type ? [{ type, label: t(TYPE_META[type].labelKey), disabled: !available }] : [];
   });
 
   const probeSourceOptions: ProbeSourceOption[] = [
     ...(!agentOnly && backendSource ? [{ key: backendSource, label: t(backendSource === 'server' ? 'form.serverSource' : 'form.workerSource'), disabled: false }] : []),
     ...(selectedSource && !sourceAgent ? [{ key: selectedSource, label: probeAgentsLoaded && !probeAgentsError ? t('form.removedAgent', { id: selectedSource }) : selectedSource, disabled: true }] : []),
-    ...(isActiveProbeType(form.type) ? probeAgents : []).map((agent) => {
+    ...(supportsAgentProbe(form.type) ? probeAgents : []).map((agent) => {
       const readiness = probeSourceReadiness(agent, requiredSourceCapabilities);
       const ready = readiness === 'ready';
       const state = t(readiness === 'ready' ? 'form.agentReady' : readiness === 'waiting' ? 'form.agentWaiting' : readiness === 'disabled' ? 'form.agentProbeDisabled' : readiness === 'upgrade' ? 'form.agentUpgrade' : 'form.agentOffline');
@@ -814,8 +815,8 @@ export function MonitorForm({ monitor, onSaved, onCancel, onVocabChanged, defaul
             }
             setForm(current => {
               const options = parseOptions<FormOptions>(current.options_json);
-              const wasMulti = isActiveProbeType(current.type) && parseMultiProbeOptions(current.options_json).mode === 'multi';
-              if (wasMulti && isActiveProbeType(type)) {
+              const wasMulti = supportsAgentProbe(current.type) && parseMultiProbeOptions(current.options_json).mode === 'multi';
+              if (wasMulti && supportsAgentProbe(type)) {
                 const normalized = normalizeMultiProbeForType(current.options_json, type);
                 const nextOptions = parseOptions<FormOptions>(normalized);
                 if (type === 'udp') {
@@ -833,7 +834,7 @@ export function MonitorForm({ monitor, onSaved, onCancel, onVocabChanged, defaul
                     }),
                   };
                 }
-                if (type === 'icmp') {
+                if (type === 'icmp' || type === 'http_chain' || isMiddlewareType(type)) {
                   return { ...current, type, check_ssl: 0, check_domain: 0, check_dns: 0, options_json: normalized };
                 }
                 return { ...current, type, options_json: normalized };
@@ -862,6 +863,7 @@ export function MonitorForm({ monitor, onSaved, onCancel, onVocabChanged, defaul
                     notificationChannelIds: options.notificationChannelIds,
                     notificationEnabled: options.notificationEnabled,
                     ...pickMonitorAlertOptions(options),
+                    ...(options.check_source ? { check_source: options.check_source } : {}),
                   }),
                 };
               }
@@ -880,10 +882,11 @@ export function MonitorForm({ monitor, onSaved, onCancel, onVocabChanged, defaul
                     notificationChannelIds: options.notificationChannelIds,
                     notificationEnabled: options.notificationEnabled,
                     ...pickMonitorAlertOptions(options),
+                    ...(options.check_source ? { check_source: options.check_source } : {}),
                   }),
                 };
               }
-              if (!isProbeMonitorType(type) || !isActiveProbeType(type)) delete options.check_source;
+              if (!isProbeMonitorType(type)) delete options.check_source;
               return { ...current, type, options_json: JSON.stringify(type === 'agent' ? { notificationChannelIds: options.notificationChannelIds, notificationEnabled: options.notificationEnabled, ...pickMonitorAlertOptions(options), ...(options.alerts ? { alerts: options.alerts } : {}) } : options) };
             });
           }}
@@ -1124,7 +1127,7 @@ export function MonitorForm({ monitor, onSaved, onCancel, onVocabChanged, defaul
           />
         ) : null}
 
-        {isProbeMonitorType(form.type) && form.type !== 'http_chain' && !isMiddleware ? (
+        {isProbeMonitorType(form.type) ? (
           <div className="flex flex-col gap-3 sm:col-span-2">
             {supportsMultiProbe ? (
               <div className="flex flex-wrap items-center justify-between gap-2">

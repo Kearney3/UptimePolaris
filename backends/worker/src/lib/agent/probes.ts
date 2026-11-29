@@ -1,3 +1,5 @@
+import { parseProbeResultDetails, type ProbeResultDetails } from '../../../../../shared/probe-results';
+import { pollLatencyJobs, submitLatencyResult } from './latency';
 import { findAgentByToken } from './registry';
 import { isActiveProbeType, requiresAgentProbe, requiredProbeCapabilities, type ActiveProbeType, type ProbeAddonSelection } from '../../../../../shared/probe-capabilities';
 import { parseProbeAddons, probeAddonRequest, reuseAgentSsl, type ProbeAddonRequest, type ProbeAddonResults } from './probe-addons';
@@ -27,11 +29,12 @@ export interface ProbeJob {
   expected_status: string;
   keyword: string | null;
   timeout_ms: number;
+  warn_days?: number;
   lease_expires_at: number;
   lease_token: string;
 }
 
-export interface ProbeObservation {
+export interface ProbeObservation extends ProbeResultDetails {
   addons: ProbeAddonResults;
   status: Status;
   latencyMs: number;
@@ -46,7 +49,9 @@ export async function handleAgentProbePoll(c: Context<{ Bindings: Env }>): Promi
   const agent = await findAgentByToken(c.env, c.req.param('token') ?? '');
   if (!agent) return c.json({ error: 'invalid token' }, 401);
   const now = Math.floor(Date.now() / 1000);
-  const jobs = await pollAgentProbeJobs(c.env, agent, now);
+  const jobs = await pollAgentProbeJobs(c.env, agent, now, 3);
+  jobs.push(...await pollLatencyJobs(c.env, agent, now, 4 - jobs.length));
+  if (jobs.length < 4) jobs.push(...await pollAgentProbeJobs(c.env, agent, now, 4 - jobs.length));
   const commands = await pollCommands(c.env, agent, now);
   return c.json({ jobs, commands });
 }
@@ -151,7 +156,7 @@ export function monitorProbeSource(monitor: Monitor): ProbeSource {
   const options = parseOptions<{ check_source?: ProbeSource }>(monitor.options_json);
   return options.check_source?.type === 'agent' && typeof options.check_source.agent_id === 'string'
     ? options.check_source
-    : requiresAgentProbe(monitor.type) ? { type: 'agent', agent_id: '' } : { type: 'worker' };
+    : requiresAgentProbe(monitor.type, 'worker') ? { type: 'agent', agent_id: '' } : { type: 'worker' };
 }
 
 export function monitorProbeSources(monitor: Pick<Monitor, 'type' | 'options_json'>): ProbeSource[] {
@@ -229,7 +234,7 @@ export async function scheduleAgentProbeJobs(env: Env, monitors: Monitor[], now:
   if (writes.length) await db.commit(writes);
 }
 
-export async function pollAgentProbeJobs(env: Env, agent: Agent, now: number): Promise<ProbeJob[]> {
+export async function pollAgentProbeJobs(env: Env, agent: Agent, now: number, limit = MAX_JOBS_PER_POLL): Promise<ProbeJob[]> {
   if (!agent.active || parseOptions<AgentMachineOptions>(agent.options_json).probe_enabled === false) return [];
   const db = getDB(env);
   const live = await loadLiveFresh(env);
@@ -238,13 +243,13 @@ export async function pollAgentProbeJobs(env: Env, agent: Agent, now: number): P
     : "UPDATE agent_probe_jobs SET state='expired' WHERE agent_id=? AND state='pending' AND scheduled_at + interval_sec + ? < ?", db.type === 'postgres' ? [agent.id, POLL_GRACE_SEC, now] : [agent.id, POLL_GRACE_SEC, now]);
   const rows = await db.query<Record<string, unknown>>(
     db.type === 'postgres'
-      ? `SELECT run_id, monitor_id, probe_type, source_version, timeout_ms FROM agent_probe_jobs WHERE agent_id = $1 AND scheduled_at <= $2 AND scheduled_at + interval_sec + $3 >= $2 AND attempts < $4 AND
+      ? `SELECT run_id, monitor_id, probe_type, source_version, timeout_ms FROM agent_probe_jobs WHERE agent_id = $1 AND latency_target_id IS NULL AND scheduled_at <= $2 AND scheduled_at + interval_sec + $3 >= $2 AND attempts < $4 AND
            (state = 'pending' OR (state = 'leased' AND lease_until <= $2)) ORDER BY scheduled_at LIMIT $5`
-      : `SELECT run_id, monitor_id, probe_type, source_version, timeout_ms FROM agent_probe_jobs WHERE agent_id = ? AND scheduled_at <= ? AND scheduled_at + interval_sec + ? >= ? AND attempts < ? AND
+      : `SELECT run_id, monitor_id, probe_type, source_version, timeout_ms FROM agent_probe_jobs WHERE agent_id = ? AND latency_target_id IS NULL AND scheduled_at <= ? AND scheduled_at + interval_sec + ? >= ? AND attempts < ? AND
            (state = 'pending' OR (state = 'leased' AND lease_until <= ?)) ORDER BY scheduled_at LIMIT ?`,
     db.type === 'postgres'
-      ? [agent.id, now, POLL_GRACE_SEC, MAX_ATTEMPTS, MAX_JOBS_PER_POLL]
-      : [agent.id, now, POLL_GRACE_SEC, now, MAX_ATTEMPTS, now, MAX_JOBS_PER_POLL],
+      ? [agent.id, now, POLL_GRACE_SEC, MAX_ATTEMPTS, limit]
+      : [agent.id, now, POLL_GRACE_SEC, now, MAX_ATTEMPTS, now, limit],
   );
   const jobs: ProbeJob[] = [];
   for (const row of rows) {
@@ -266,6 +271,7 @@ export async function pollAgentProbeJobs(env: Env, agent: Agent, now: number): P
         : "UPDATE agent_probe_jobs SET state='expired' WHERE run_id=? AND state IN ('pending','leased')", [runId]);
       continue;
     }
+    if (!await supportsProbeAgent(env, agent.id, snapshot.type, { ssl: !!snapshot.check_ssl, domain: !!snapshot.check_domain, dns: !!snapshot.check_dns })) continue;
     const leaseToken = randomToken();
     const leaseUntil = now + Math.ceil(Number(row.timeout_ms) / 1000) + LEASE_UPLOAD_SEC;
     const addons = probeAddonRequest(snapshot, agent.id, live[snapshot.id]?.ssl, now);
@@ -302,6 +308,7 @@ export async function pollAgentProbeJobs(env: Env, agent: Agent, now: number): P
       expected_status: String(job.expected_status),
       keyword: job.keyword == null ? null : String(job.keyword),
       timeout_ms: Number(job.timeout_ms),
+      ...(job.probe_type === 'tls' ? { warn_days: Number(job.warn_days) } : {}),
       lease_expires_at: leaseUntil * 1000,
       lease_token: leaseToken,
     });
@@ -330,6 +337,7 @@ export async function submitAgentProbeResult(
   // Treat a completed lease retry as success; reject expired or reassigned leases.
   if (job.state === 'completed' && job.lease_token === input.lease_token) return 'duplicate';
   if (job.state !== 'leased' || job.lease_token !== input.lease_token || Number(job.lease_until) < now) return 'stale';
+  if (job.latency_target_id != null) return submitLatencyResult(env, agent, job, input, now);
   const monitor = await db.queryOne<Monitor>(
     db.type === 'postgres' ? 'SELECT * FROM monitors WHERE id = $1 AND active = 1' : 'SELECT * FROM monitors WHERE id = ? AND active = 1',
     [job.monitor_id],
@@ -341,6 +349,8 @@ export async function submitAgentProbeResult(
   if (observedAt < Number(job.scheduled_at) - 30 || observedAt > now + 15 || observedAt < now - Math.ceil(Number(job.timeout_ms) / 1000) - 120) return 'invalid';
   const addons = parseProbeAddons(input.addons, JSON.parse(String(job.requested_addons_json)), agent.id, Number(job.scheduled_at), now);
   if (!addons) return 'invalid';
+  const primary = parseProbeResultDetails(monitor.type, input, parseOptions<{ steps?: unknown[] }>(monitor.options_json).steps?.length ?? 0);
+  if (!primary) return 'invalid';
   const result = await db.execute(
     db.type === 'postgres'
       ? `UPDATE agent_probe_jobs SET state='completed', observed_at=$1, status=$2, status_code=$3, latency_ms=$4, message=$5, completed_at=$6, addons_json=$10
@@ -350,8 +360,8 @@ export async function submitAgentProbeResult(
          WHERE run_id=? AND agent_id=? AND state='leased' AND lease_token=? AND lease_until >= ?
            AND EXISTS (SELECT 1 FROM monitors m WHERE m.id=agent_probe_jobs.monitor_id AND m.active=1 AND m.type=agent_probe_jobs.probe_type AND m.target=agent_probe_jobs.target AND m.method=agent_probe_jobs.method AND m.options_json=agent_probe_jobs.options_json AND m.expected_status=agent_probe_jobs.expected_status AND m.timeout_ms=agent_probe_jobs.timeout_ms AND m.interval_sec=agent_probe_jobs.interval_sec AND m.check_ssl=agent_probe_jobs.check_ssl AND m.check_domain=agent_probe_jobs.check_domain AND m.check_dns=agent_probe_jobs.check_dns AND m.warn_days=agent_probe_jobs.warn_days AND COALESCE(m.keyword,'')=COALESCE(agent_probe_jobs.keyword,''))`,
     db.type === 'postgres'
-      ? [observedAt, input.status, input.status_code, input.latency_ms, input.message, now, input.run_id, agent.id, input.lease_token, JSON.stringify(addons)]
-      : [observedAt, input.status, input.status_code, input.latency_ms, input.message, now, JSON.stringify(addons), input.run_id, agent.id, input.lease_token, now],
+      ? [observedAt, input.status, input.status_code, input.latency_ms, input.message, now, input.run_id, agent.id, input.lease_token, JSON.stringify({ ...addons, primary })]
+      : [observedAt, input.status, input.status_code, input.latency_ms, input.message, now, JSON.stringify({ ...addons, primary }), input.run_id, agent.id, input.lease_token, now],
   );
   return result.rowsAffected ? 'accepted' : 'stale';
 }
@@ -368,10 +378,11 @@ export async function latestAgentProbeObservation(env: Env, monitor: Monitor, af
     [monitor.id, source.agent_id, version, after, now - monitor.interval_sec],
   );
   if (!row) return null;
-  const addons = JSON.parse(String(row.addons_json ?? '{}')) as ProbeAddonResults;
+  const { primary = {}, ...addons } = JSON.parse(String(row.addons_json ?? '{}')) as ProbeAddonResults & { primary?: ProbeResultDetails };
   const savedSsl = reuseAgentSsl(monitor, source.agent_id, previousSsl, now);
   if (!addons.ssl && savedSsl) addons.ssl = savedSsl;
   return {
+    ...primary,
     addons,
     runId: String(row.run_id), observedAt: Number(row.observed_at), status: Number(row.status) as Status,
     statusCode: Number(row.status_code), latencyMs: Number(row.latency_ms), message: String(row.message ?? ''),
@@ -387,13 +398,13 @@ export async function pruneAgentProbeJobs(env: Env, now: number): Promise<void> 
          (state IN ('pending','leased') AND scheduled_at + interval_sec + $2 < $1) OR
          (state='completed' AND consumed_at IS NOT NULL AND completed_at < $1 - 86400) OR
          (state='completed' AND consumed_at IS NULL AND completed_at < $1 - $3) OR
-         NOT EXISTS (SELECT 1 FROM monitors m WHERE m.id=agent_probe_jobs.monitor_id AND m.active=1)`
+         (latency_target_id IS NULL AND NOT EXISTS (SELECT 1 FROM monitors m WHERE m.id=agent_probe_jobs.monitor_id AND m.active=1))`
     : `DELETE FROM agent_probe_jobs WHERE
          (state='expired' AND scheduled_at < ? - 3600) OR
          (state IN ('pending','leased') AND scheduled_at + interval_sec + ? < ?) OR
          (state='completed' AND consumed_at IS NOT NULL AND completed_at < ? - 86400) OR
          (state='completed' AND consumed_at IS NULL AND completed_at < ? - ?) OR
-         NOT EXISTS (SELECT 1 FROM monitors m WHERE m.id=agent_probe_jobs.monitor_id AND m.active=1)`,
+         (latency_target_id IS NULL AND NOT EXISTS (SELECT 1 FROM monitors m WHERE m.id=agent_probe_jobs.monitor_id AND m.active=1))`,
     db.type === 'postgres'
       ? [now, POLL_GRACE_SEC, RESULT_TTL_SEC]
       : [now, POLL_GRACE_SEC, now, now, now, RESULT_TTL_SEC]);

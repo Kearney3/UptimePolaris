@@ -70,7 +70,7 @@ export async function dispatch(
   const db = getDB(env);
   await mapConcurrent(sends, CONCURRENCY, async ({ channel, event }) => {
     const transitionId = `${event.prevStatus ?? 'new'}-${event.status}`;
-    const eventId = `${event.monitorId ?? event.monitorName}:${event.eventKey ?? transitionId}@${event.at}`;
+    const eventId = `${event.agentId ?? event.monitorId ?? event.monitorName}:${event.eventKey ?? transitionId}@${event.at}`;
     const outboxId = crypto.randomUUID();
     try {
       const inserted = await db.execute(eventsSQL[db.type].insertPending, [outboxId, eventId, channel.id, JSON.stringify({ event, channelId: channel.id }), event.at]);
@@ -147,7 +147,7 @@ export async function prepareNotificationOutbox(
       if (!matches(channel, event)) continue;
       matched.add(event);
       const transitionId = `${event.prevStatus ?? 'new'}-${event.status}`;
-      const eventId = `${event.monitorId ?? event.monitorName}:${event.eventKey ?? transitionId}@${event.at}`;
+      const eventId = `${event.agentId ?? event.monitorId ?? event.monitorName}:${event.eventKey ?? transitionId}@${event.at}`;
       writes.push({
         sql: eventsSQL[db.type].insertPending,
         params: [crypto.randomUUID(), eventId, channel.id, JSON.stringify({ event, channelId: channel.id }), createdAt],
@@ -235,6 +235,10 @@ export async function retryPending(env: Env, now: number, budget?: ExternalReque
         payload.event.notificationEnabled = current.notification_enabled !== 0;
         payload.event.aiChannelId = current.channel_id;
       }
+    } else if (payload.event.agentId) {
+      const agent = await db.queryOne<{ active: number; group_id: string | null }>(`SELECT active,group_id FROM agents WHERE id=${db.type === 'postgres' ? '$1' : '?'}`, [payload.event.agentId]);
+      validAi = Boolean(agent?.active);
+      payload.event.groupId = agent?.group_id ?? null;
     } else if (payload.event.monitorId) {
       const current = await db.queryOne<{ active: number; options_json: string; group_id: string | null }>(
         `SELECT active,options_json,group_id FROM monitors WHERE id=${db.type === 'postgres' ? '$1' : '?'}`, [payload.event.monitorId]);

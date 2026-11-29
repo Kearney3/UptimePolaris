@@ -6,12 +6,18 @@ import {
   type CheckConsensus,
   type CheckNode,
 } from '../../../../shared/monitor-consensus';
-import { isActiveProbeType, requiresAgentProbe } from '../../../../shared/probe-capabilities';
+import { isProbeMonitorType } from '../../../../shared/backend-capabilities';
+import { requiresAgentProbe } from '../../../../shared/probe-capabilities';
 import { parseOptions } from './options';
 import type { MonitorType } from './types';
 
 export { CHECK_CONSENSUS, MAX_CHECK_SOURCES, checkNodeId, multiProbeOptionsError };
 export type { CheckConsensus, CheckNode };
+
+/** All non-passive probe types support single-node and multi-node Agent probing. / 所有非被动探测类型均支持单节点与多节点 Agent 拨测。 */
+export function supportsAgentProbe(type: string): boolean {
+  return isProbeMonitorType(type);
+}
 
 export type ProbeMode = 'single' | 'multi';
 
@@ -124,7 +130,7 @@ export function normalizeMultiProbeForType(
   type: MonitorType,
 ): string {
   const current = { ...parseOptions<Record<string, unknown>>(optionsJson) };
-  if (!isActiveProbeType(type)) {
+  if (!supportsAgentProbe(type)) {
     delete current.check_sources;
     delete current.check_consensus;
     return JSON.stringify(current);
@@ -142,5 +148,9 @@ export function validateMultiProbeSelection(
   localSource: 'server' | 'worker',
 ): string | null {
   const options = parseOptions<Record<string, unknown>>(optionsJson);
-  return multiProbeOptionsError(type, options, localSource);
+  const direct = multiProbeOptionsError(type, options, localSource);
+  if (direct === 'check_sources_type_unsupported' && supportsAgentProbe(type)) {
+    return multiProbeOptionsError('http', options, localSource);
+  }
+  return direct;
 }

@@ -34,7 +34,7 @@ export async function testPostgresHttpChain(db: DBAdapter, url: string) {
         const live = await db.queryOne<{ json: string }>("SELECT json FROM live_state WHERE id='all'");
         assert.ok(!JSON.stringify(live).includes(token));
         assert.equal(JSON.parse(live!.json)[created.id].st, 1);
-        assert.equal((await request(`/api/monitors/${created.id}`, 'PUT', { options_json: { ...options, check_source: { type: 'agent', agent_id: crypto.randomUUID() } } }, 400)).error, 'http_chain_source_unsupported');
+        assert.equal((await request(`/api/monitors/${created.id}`, 'PUT', { options_json: { ...options, check_source: { type: 'agent', agent_id: crypto.randomUUID() } } }, 400)).error, 'agent_probe_capability_required');
       } finally { await deleteMonitor(env, created.id); }
     });
   } finally { globalThis.fetch = original; }

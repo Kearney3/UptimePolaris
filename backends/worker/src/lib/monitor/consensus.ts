@@ -1,3 +1,4 @@
+import type { ProbeResultDetails } from '../../../../../shared/probe-results';
 import { checkNodeId, probeConsensus, probeSampleMaxAge, type CheckNode, type MonitorProbeDetail, type MultiProbeOptions, type ProbeNodeDetail, type ProbeSample, type ProbeUnavailableReason } from '../../../../../shared/monitor-consensus';
 import { requiredProbeCapabilities } from '../../../../../shared/probe-capabilities';
 import { parseOptions, type Env, type LiveEntry, type Monitor, type ProbeSource } from '../../types';
@@ -32,7 +33,7 @@ async function nodeState(env: Env, monitor: Monitor, node: CheckNode, now: numbe
   return { name: String(row?.name ?? 'Agent'), country: publicCountryCode(row?.region), reason };
 }
 
-async function nodeSamples(env: Env, monitor: Monitor, node: CheckNode, now: number): Promise<ProbeSample[]> {
+async function nodeSamples(env: Env, monitor: Monitor, node: CheckNode, now: number): Promise<(ProbeSample & ProbeResultDetails)[]> {
   const db = getDB(env);
   const version = await sourceVersion(monitor, node as ProbeSource);
   const args = [monitor.id, checkNodeId(node), version, now - 86400];
@@ -41,9 +42,12 @@ async function nodeSamples(env: Env, monitor: Monitor, node: CheckNode, now: num
     ? `SELECT scheduled_at,observed_at,status,latency_ms,addons_json FROM agent_probe_jobs WHERE monitor_id=${refs[0]} AND agent_id=${refs[1]} AND source_version=${refs[2]} AND observed_at>=${refs[3]} AND state='completed' ORDER BY scheduled_at DESC LIMIT 120`
     : `SELECT scheduled_at,observed_at,status,latency_ms FROM monitor_probe_samples WHERE monitor_id=${refs[0]} AND node_id=${refs[1]} AND source_version=${refs[2]} AND observed_at>=${refs[3]} ORDER BY scheduled_at DESC LIMIT 120`;
   const rows = await db.query<ProbeSample & { addons_json?: string }>(sql, args);
-  return rows.map(row => ({ scheduled_at: Number(row.scheduled_at), observed_at: Number(row.observed_at),
-    status: Number(row.status) !== 0 && Object.values(parseOptions<Record<string, { st: number }>>(row.addons_json ?? '{}')).some(a => a.st !== 1) ? 2 : Number(row.status) as 0 | 1 | 2,
-    latency_ms: Number(row.latency_ms) })).reverse();
+  return rows.map(row => {
+    const { primary, ...addons } = parseOptions<import('../agent/probe-addons').ProbeAddonResults & { primary?: ProbeResultDetails }>(row.addons_json);
+    return { ...primary, scheduled_at: Number(row.scheduled_at), observed_at: Number(row.observed_at),
+      status: Number(row.status) !== 0 && Object.values(addons).some(addon => addon && addon.st !== 1) ? 2 : Number(row.status) as 0 | 1 | 2,
+      latency_ms: Number(row.latency_ms) };
+  }).reverse();
 }
 
 export async function monitorProbeDetail(env: Env, monitor: Monitor, now: number, publicView: boolean): Promise<MonitorProbeDetail> {
@@ -54,7 +58,7 @@ export async function monitorProbeDetail(env: Env, monitor: Monitor, now: number
     const samples = await nodeSamples(env, monitor, node, now);
     const latest = samples.at(-1);
     const reason: ProbeUnavailableReason | null = !monitor.active ? 'monitor_paused' : state.reason ?? (!latest ? 'no_sample' : now - latest.observed_at > probeSampleMaxAge(monitor.interval_sec, monitor.timeout_ms) ? 'sample_expired' : null);
-    nodes.push({ node_id: checkNodeId(node), name: publicView && node.type === 'agent' ? `Agent ${node.agent_id.slice(0, 8)}` : state.name,
+    nodes.push({ ...(!publicView && latest ? { steps: latest.steps, daysLeft: latest.daysLeft, records: latest.records } : {}), node_id: checkNodeId(node), name: publicView && node.type === 'agent' ? `Agent ${node.agent_id.slice(0, 8)}` : state.name,
       region: state.country, country: state.country, status: reason ? 4 : latest!.status, available: reason === null, reason,
       latency_ms: reason ? null : latest!.latency_ms, observed_at: latest?.observed_at ?? null,
       history: samples.map(sample => ({ timestamp: sample.observed_at, status: sample.status, latency_ms: sample.latency_ms })) });

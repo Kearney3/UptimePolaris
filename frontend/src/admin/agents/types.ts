@@ -1,4 +1,5 @@
 import type { HistoryStatus } from '../../../../shared/contracts';
+import type { AgentTelemetryExtension } from '@/types/agent-telemetry';
 /** One mount point, as the agent reported it. / Agent 上报的单个挂载点。 */
 export interface AgentMount {
   name: string;
@@ -36,7 +37,7 @@ export interface AgentHistoryPoint {
 }
 
 /** Fleet row; online is null before the first metrics report. / Agent 列表行；首次上报指标前 online 为 null。 */
-export interface FleetAgent {
+export interface FleetAgent extends AgentTelemetryExtension {
   group_id: string | null;
   tags: Array<{ id: string; name: string; color: string }>;
   id: string;

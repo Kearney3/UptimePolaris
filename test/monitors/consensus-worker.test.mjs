@@ -81,7 +81,7 @@ try {
   };
   let entry=await tick(now);assert.equal(entry.st,4);assert.equal(entry.fails,0);
   assert.equal((await db.prepare('SELECT COUNT(*) n FROM agent_probe_jobs').first()).n,2);
-  const migration=migrationPlan().find(f=>f.name==='0056_monitor_consensus.sql');
+  const migration=migrationPlan().find(f=>f.name==='0062_agent_probe_capabilities.sql');
   await db.batch(migration.statements.map(sql=>db.prepare(sql)));
   assert.equal((await db.prepare('SELECT COUNT(*) n FROM agent_probe_jobs').first()).n,2);
   for (const agent of agents) {

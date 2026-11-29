@@ -1,3 +1,4 @@
+import { pruneLatency } from '../agent/latency';
 import { pruneAgentDaily, queryAgentDaily, storeAgentDaily } from '../agent/history';
 import { mergeDayObservation } from '../monitor/daily-stats';
 import type { SyncResult } from '../../../../../shared/contracts';
@@ -147,6 +148,7 @@ async function runSyncScoped(env: Env): Promise<SyncResult> {
       pruneHistory(env, availabilityDays),
       ...(agents.length ? [pruneAgentDaily(env, availabilityDays)] : []),
       pruneMachineHistory(env, detailDays),
+      pruneLatency(env, Math.floor(Date.now()/1000), detailDays),
       pruneEvents(env, eventDays),
       pruneAgentAvailability(env, availabilityDays),
       pruneAgentProbeJobs(env, Math.floor(Date.now() / 1000)),

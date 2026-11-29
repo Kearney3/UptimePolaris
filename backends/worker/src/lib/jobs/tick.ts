@@ -1,3 +1,5 @@
+import { checkHostAlerts } from '../agent/host-monitor';
+import { scheduleLatencyJobs } from '../agent/latency';
 import { isActiveProbeType, type ActiveProbeType } from '../../../../../shared/probe-capabilities';
 import {
   DOWN,
@@ -228,6 +230,7 @@ export async function runClaimedTick(env: Env, now: number, tickOwner: string, e
   await ensureOwned();
   const monitors = (await loadMonitors(env)).filter(m=>(options.ids?options.ids.has(m.id):options.passiveOnly?!isQueueMonitor(m):true)&&(!options.batch||isQueueMonitor(m)));
   if(!options.batch)await pruneAgentProbeJobs(env, now);
+  if (!options.batch) { await scheduleLatencyJobs(env, now); await checkHostAlerts(env, now); }
   if (monitors.length === 0) return;
   const probeAgents = options.batch?new Map():await loadProbeAgentStates(env);
   if(!options.batch)await scheduleAgentProbeJobs(env, monitors, now, probeAgents);
@@ -375,12 +378,7 @@ export async function runClaimedTick(env: Env, now: number, tickOwner: string, e
     /** Catch add-on failure on its own promise: `Promise.all` would reject the monitor and discard a successful primary. / 附加失败单独捕获，避免 Promise.all 丢弃已成功的主观测。 */
     const [primary, addons] = await Promise.all([
       monitorProbeSource(m).type === 'agent'
-        ? Promise.resolve({
-            status: agentProbeResults.get(m.id)!.status,
-            latencyMs: agentProbeResults.get(m.id)!.latencyMs,
-            statusCode: agentProbeResults.get(m.id)!.statusCode,
-            message: agentProbeResults.get(m.id)!.message,
-          })
+        ? Promise.resolve(agentProbeResults.get(m.id)!)
         : m.type === 'push'
         ? checkPush(pushHeartbeats.get(m.id), m.interval_sec, now)
         : runCheck(m, externalBudget),
@@ -883,6 +881,9 @@ export function buildReading(
     v: opts?.recordLatency === false ? null : Math.round(primary.latencyMs * 100) / 100,
     code: primary.statusCode,
     msg: primary.message.slice(0, 512),
+    ...(primary.steps !== undefined ? { steps: primary.steps } : {}),
+    ...(primary.daysLeft !== undefined ? { daysLeft: primary.daysLeft } : {}),
+    ...(primary.records !== undefined ? { records: primary.records } : {}),
     ...(addons.ssl ? { ssl: addons.ssl } : {}),
     ...(addons.domain ? { domain: addons.domain } : {}),
     ...(addons.dns ? { dns: addons.dns } : {}),

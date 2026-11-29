@@ -41,7 +41,7 @@
       "options": {
         "check_sources": []
       },
-      "error": "middleware_source_unsupported"
+      "error": "check_sources_count_invalid"
     },
     {
       "name": "redis consensus",
@@ -49,7 +49,7 @@
       "options": {
         "check_consensus": "majority"
       },
-      "error": "middleware_source_unsupported"
+      "error": "check_sources_required"
     },
     {
       "name": "redis tls invalid",
@@ -126,7 +126,7 @@
       "options": {
         "check_sources": []
       },
-      "error": "middleware_source_unsupported"
+      "error": "check_sources_count_invalid"
     },
     {
       "name": "postgres consensus",
@@ -134,7 +134,7 @@
       "options": {
         "check_consensus": "majority"
       },
-      "error": "middleware_source_unsupported"
+      "error": "check_sources_required"
     },
     {
       "name": "postgres tls invalid",
@@ -211,7 +211,7 @@
       "options": {
         "check_sources": []
       },
-      "error": "middleware_source_unsupported"
+      "error": "check_sources_count_invalid"
     },
     {
       "name": "mysql consensus",
@@ -219,7 +219,7 @@
       "options": {
         "check_consensus": "majority"
       },
-      "error": "middleware_source_unsupported"
+      "error": "check_sources_required"
     },
     {
       "name": "mysql tls invalid",
@@ -296,7 +296,7 @@
       "options": {
         "check_sources": []
       },
-      "error": "middleware_source_unsupported"
+      "error": "check_sources_count_invalid"
     },
     {
       "name": "grpc consensus",
@@ -304,7 +304,7 @@
       "options": {
         "check_consensus": "majority"
       },
-      "error": "middleware_source_unsupported"
+      "error": "check_sources_required"
     },
     {
       "name": "grpc tls invalid",
@@ -381,7 +381,7 @@
       "options": {
         "check_sources": []
       },
-      "error": "middleware_source_unsupported"
+      "error": "check_sources_count_invalid"
     },
     {
       "name": "smtp consensus",
@@ -389,7 +389,7 @@
       "options": {
         "check_consensus": "majority"
       },
-      "error": "middleware_source_unsupported"
+      "error": "check_sources_required"
     },
     {
       "name": "smtp tls invalid",
@@ -466,7 +466,7 @@
       "options": {
         "check_sources": []
       },
-      "error": "middleware_source_unsupported"
+      "error": "check_sources_count_invalid"
     },
     {
       "name": "imap consensus",
@@ -474,7 +474,7 @@
       "options": {
         "check_consensus": "majority"
       },
-      "error": "middleware_source_unsupported"
+      "error": "check_sources_required"
     },
     {
       "name": "imap tls invalid",
@@ -551,7 +551,7 @@
       "options": {
         "check_sources": []
       },
-      "error": "middleware_source_unsupported"
+      "error": "check_sources_count_invalid"
     },
     {
       "name": "mqtt consensus",
@@ -559,7 +559,7 @@
       "options": {
         "check_consensus": "majority"
       },
-      "error": "middleware_source_unsupported"
+      "error": "check_sources_required"
     },
     {
       "name": "mqtt tls invalid",
@@ -1493,12 +1493,6 @@
     }
   ],
   "fields": [
-    {
-      "fields": {
-        "agent_id": "id"
-      },
-      "error": "middleware_source_unsupported"
-    },
     {
       "fields": {
         "check_ssl": true

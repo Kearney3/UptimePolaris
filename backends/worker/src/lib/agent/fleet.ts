@@ -1,3 +1,5 @@
+import { hostViews } from './host-monitor';
+import { latencySummaries } from './latency';
 import { monitorProbeSources } from './probes';
 import type { Monitor } from '../../types';
 /**
@@ -162,7 +164,7 @@ export async function loadFleet(env: Env, now: number): Promise<FleetAgent[]> {
   const release = latestAgentRelease().catch(() => null);
   const db = getDB(env);
   const sql = `
-    SELECT m.id, m.name, m.active, m.created_at, m.options_json, m.group_id, m.is_public,
+    SELECT m.*,
            ml.os, ml.arch, ml.kernel, ml.cpu_model, ml.cpu_cores,
            ml.public_ip, ml.public_ipv6, ml.isp, ml.region, ml.virtualization,
            ml.transport, ml.version, ml.report_interval_secs, ml.probe_capabilities,
@@ -190,6 +192,8 @@ export async function loadFleet(env: Env, now: number): Promise<FleetAgent[]> {
   const latest = (await release)?.version ?? null;
   const tags = await loadAgentTagLinks(env);
 
+  const hosts = await hostViews(env, rows, now, false);
+  const summaries = await latencySummaries(env, rows.map(row => String(row.id)), false, undefined, now);
   return rows.map((row) => {
     const reportedAt = toNumber(row.reported_at);
     const online = agentIsOnline(reportedAt, now, agentStaleAfterSec(toNumber(row.report_interval_secs)));
@@ -216,6 +220,8 @@ export async function loadFleet(env: Env, now: number): Promise<FleetAgent[]> {
     }
 
     return {
+      ...hosts.get(String(row.id)),
+      latency_summaries: summaries.get(String(row.id)) ?? [],
       id: String(row.id),
       name: String(row.name),
       is_public: Number(row.is_public),

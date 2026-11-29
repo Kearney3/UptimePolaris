@@ -131,7 +131,8 @@ try {
   assert.equal(result.primary.steps.length, 2);
   for (const table of ['live_state', 'events', 'pending_notifications', 'heartbeat_ring']) {
     const rows = await db.prepare(`SELECT * FROM ${table}`).all();
-    assert.doesNotMatch(JSON.stringify(rows), /private-value-001|"steps"|"extract"/);
+    assert.doesNotMatch(JSON.stringify(rows), /private-value-001|"extract"/);
+    if (table !== 'live_state') assert.doesNotMatch(JSON.stringify(rows), /"steps"/);
   }
   for (const expected of [0, 1]) {
     await request('/__plan', 'POST', { responses: [scenario.responses[0], {}] });

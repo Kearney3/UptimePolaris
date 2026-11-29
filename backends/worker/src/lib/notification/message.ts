@@ -3,6 +3,7 @@ import type { NotificationRoutingEvent } from '../../../../../shared/notificatio
 
 /** What happened, for the message body. / 消息正文所需的事件信息。 */
 export interface NotifyEvent extends NotificationRoutingEvent {
+  agentId?: string;
   subscriptionLastSuccessAt?: number | null;
   subscriptionAffectedItems?: number;
   subscriptionItemId?: string;

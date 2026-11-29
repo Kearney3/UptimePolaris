@@ -233,12 +233,13 @@ func chainExtractJSON(value any, path string) (string, bool) {
 }
 
 func httpChainOptionsError(o Object, local string) string {
-	_, multi := o["check_sources"]
-	_, consensus := o["check_consensus"]
-	if source, present := o["check_source"]; multi || consensus || present && (object(source) == nil || str(object(source), "type") != local || len(object(source)) != 1) {
-		return "http_chain_source_unsupported"
+	if code := probeSourceOptionsError("http_chain", o, local); code != "" {
+		if code == "check_source_invalid" {
+			return "http_chain_source_unsupported"
+		}
+		return code
 	}
-	if !knownFields(o, append([]string{"steps", "stepTimeoutMs", "maxLatencyMs", "check_source", "notificationEnabled", "notificationChannelIds"}, monitorAlertOptionFields...)) {
+	if !knownFields(o, append([]string{"steps", "stepTimeoutMs", "maxLatencyMs", "check_source", "check_sources", "check_consensus", "notificationEnabled", "notificationChannelIds"}, monitorAlertOptionFields...)) {
 		return "http_chain_options_invalid"
 	}
 	if n, present := o["stepTimeoutMs"]; present && (!validNumber(n) || number(n) != math.Trunc(number(n)) || number(n) < 100 || number(n) > 60000) {
@@ -350,9 +351,6 @@ func validateHTTPChain(m, input, o Object) error {
 	first := str(object(array(o["steps"])[0]), "url")
 	if target, present := input["target"]; present && target != first {
 		return failure("http_chain_target_invalid", 400)
-	}
-	if m["agent_id"] != nil && m["agent_id"] != "" {
-		return failure("http_chain_source_unsupported", 400)
 	}
 	for _, key := range []string{"check_ssl", "check_domain", "check_dns"} {
 		if value, exists := input[key]; exists && value == nil {

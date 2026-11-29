@@ -1,3 +1,4 @@
+import { probeSourceOptionsError, type CheckNode, type MultiProbeOptions } from './monitor-consensus';
 import { MONITOR_ALERT_FIELDS, monitorAlertOptionsError, type MonitorAlertOptions } from './monitor-alerts';
 import { isMonitorHostname } from './monitor-hostname';
 import { notificationChannelIds } from './notification-routing';
@@ -19,7 +20,7 @@ export const MIDDLEWARE_ERROR_CODES = [
   'middleware_client_id_invalid', 'middleware_credentials_invalid', 'middleware_addons_unsupported',
   'middleware_transport_invalid', 'monitor_type_unsupported',
 ] as const;
-export interface MiddlewareOptions extends MonitorAlertOptions {
+export interface MiddlewareOptions extends MonitorAlertOptions, MultiProbeOptions {
   tls?: boolean;
   starttls?: boolean;
   serverName?: string;
@@ -30,7 +31,7 @@ export interface MiddlewareOptions extends MonitorAlertOptions {
   service?: string;
   clientId?: string;
   maxLatencyMs?: number;
-  check_source?: { type: 'server' };
+  check_source?: CheckNode;
   notificationEnabled?: boolean;
   notificationChannelIds?: string[];
 }
@@ -71,9 +72,9 @@ const textValid = (value: unknown, limit: number, empty = true): value is string
 
 export function middlewareOptionsError(type: MiddlewareType, options: unknown): string | null {
   if (!record(options) || new TextEncoder().encode(JSON.stringify(options).replace(/[<>&\u2028\u2029]/g, character => `\\u${character.charCodeAt(0).toString(16).padStart(4, '0')}`)).length > 64000) return 'middleware_options_invalid';
-  if (Object.hasOwn(options, 'check_sources') || Object.hasOwn(options, 'check_consensus') || Object.hasOwn(options, 'check_source') &&
-    (!record(options.check_source) || options.check_source.type !== 'server' || Object.keys(options.check_source).length !== 1)) return 'middleware_source_unsupported';
-  const allowed: readonly string[] = ['tls', 'serverName', 'maxLatencyMs', 'check_source', 'notificationEnabled', 'notificationChannelIds', ...MONITOR_ALERT_FIELDS, ...MIDDLEWARE_FIELDS[type]];
+  const sourceError = probeSourceOptionsError(type, options, 'server');
+  if (sourceError) return sourceError === 'check_source_invalid' ? 'middleware_source_unsupported' : sourceError;
+  const allowed: readonly string[] = ['tls', 'serverName', 'maxLatencyMs', 'check_source', 'check_sources', 'check_consensus', 'notificationEnabled', 'notificationChannelIds', ...MONITOR_ALERT_FIELDS, ...MIDDLEWARE_FIELDS[type]];
   if (Object.keys(options).some(key => !allowed.includes(key))) return 'middleware_options_invalid';
   if (Object.hasOwn(options, 'tls') && typeof options.tls !== 'boolean') return 'middleware_tls_invalid';
   if (Object.hasOwn(options, 'starttls') && typeof options.starttls !== 'boolean') return 'middleware_starttls_invalid';
@@ -92,7 +93,6 @@ export function middlewareOptionsError(type: MiddlewareType, options: unknown): 
 }
 
 export function middlewareFieldsError(fields: Record<string, unknown>): string | null {
-  if (fields.agent_id !== undefined && fields.agent_id !== null && fields.agent_id !== '') return 'middleware_source_unsupported';
   if (['check_ssl', 'check_domain', 'check_dns'].some(key => fields[key] !== undefined && fields[key] !== false && fields[key] !== 0)) return 'middleware_addons_unsupported';
   if (fields.method !== undefined && fields.method !== 'GET' || fields.expected_status !== undefined && fields.expected_status !== '200-299' || fields.keyword !== undefined && fields.keyword !== null) return 'middleware_transport_invalid';
   return null;

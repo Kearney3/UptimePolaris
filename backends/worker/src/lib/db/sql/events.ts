@@ -5,8 +5,8 @@
 const d1Head = `NOT EXISTS (
   SELECT 1 FROM pending_notifications older
   WHERE older.channel_id = pending_notifications.channel_id
-    AND COALESCE(json_extract(older.payload_json, '$.event.monitorId'), json_extract(older.payload_json, '$.event.monitorName')) =
-        COALESCE(json_extract(pending_notifications.payload_json, '$.event.monitorId'), json_extract(pending_notifications.payload_json, '$.event.monitorName'))
+    AND COALESCE(json_extract(older.payload_json, '$.event.agentId'), json_extract(older.payload_json, '$.event.monitorId'), json_extract(older.payload_json, '$.event.monitorName')) =
+        COALESCE(json_extract(pending_notifications.payload_json, '$.event.agentId'), json_extract(pending_notifications.payload_json, '$.event.monitorId'), json_extract(pending_notifications.payload_json, '$.event.monitorName'))
     AND older.attempts < 8 AND older.created_at > ?
     AND (json_extract(older.payload_json, '$.event.at'), older.created_at, older.id) <
         (json_extract(pending_notifications.payload_json, '$.event.at'), pending_notifications.created_at, pending_notifications.id)
@@ -14,8 +14,8 @@ const d1Head = `NOT EXISTS (
 const pgHead = `NOT EXISTS (
   SELECT 1 FROM pending_notifications older
   WHERE older.channel_id = pending_notifications.channel_id
-    AND COALESCE(older.payload_json::jsonb->'event'->>'monitorId', older.payload_json::jsonb->'event'->>'monitorName') =
-        COALESCE(pending_notifications.payload_json::jsonb->'event'->>'monitorId', pending_notifications.payload_json::jsonb->'event'->>'monitorName')
+    AND COALESCE(older.payload_json::jsonb->'event'->>'agentId', older.payload_json::jsonb->'event'->>'monitorId', older.payload_json::jsonb->'event'->>'monitorName') =
+        COALESCE(pending_notifications.payload_json::jsonb->'event'->>'agentId', pending_notifications.payload_json::jsonb->'event'->>'monitorId', pending_notifications.payload_json::jsonb->'event'->>'monitorName')
     AND older.attempts < 8 AND older.created_at > $AGE
     AND ((older.payload_json::jsonb->'event'->>'at')::bigint, older.created_at, older.id) <
         ((pending_notifications.payload_json::jsonb->'event'->>'at')::bigint, pending_notifications.created_at, pending_notifications.id)

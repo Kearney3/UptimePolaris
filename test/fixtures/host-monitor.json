@@ -1,0 +1,41 @@
+{
+  "invalid_patches": [
+    {"billing_amount": -1}, {"billing_amount": "1"}, {"billing_amount": true},
+    {"billing_currency": "usd"}, {"billing_currency": "US"}, {"billing_cycle": "weekly"},
+    {"billing_expires_at": "2025-02-29"}, {"billing_expires_at": "2024-02-30"}, {"billing_expires_at": "2024-01-01T24:00:00Z"},
+    {"billing_expires_at": "tomorrow"}, {"billing_expires_at": "2024-01-01T00:00:00"},
+    {"billing_auto_renew": 1}, {"billing_public": null}, {"billing_alert_days": 366}, {"billing_alert_days": 0.5},
+    {"traffic_quota_bytes": -1}, {"traffic_quota_bytes": 1.5}, {"traffic_quota_bytes": 9007199254740992},
+    {"traffic_quota_mode": "total"}, {"traffic_reset_day": 0}, {"traffic_reset_day": 29}, {"traffic_reset_day": null},
+    {"traffic_alert_percent": 0}, {"traffic_alert_percent": 101}, {"other": true}, {}
+  ],
+  "valid_patches": [
+    {"billing_amount": 0, "billing_currency": "USD", "billing_cycle": "free", "billing_expires_at": null, "billing_auto_renew": false, "billing_alert_days": 0, "billing_public": false},
+    {"billing_amount": 12.99, "billing_currency": "JPY", "billing_expires_at": "2024-02-29T12:30:45.123+08:00", "billing_alert_days": 365, "billing_public": true},
+    {"billing_amount": null, "billing_currency": null, "billing_cycle": null, "billing_alert_days": null},
+    {"traffic_quota_bytes": null, "traffic_quota_mode": "both", "traffic_reset_day": 28, "traffic_alert_percent": null},
+    {"traffic_quota_bytes": 0, "traffic_quota_mode": "tx", "traffic_reset_day": 1, "traffic_alert_percent": 80.5},
+    {"traffic_quota_bytes": 1000, "traffic_quota_mode": "rx", "traffic_alert_percent": 100}
+  ],
+  "dual_stack": [
+    {"input": {}, "expected": {"has_ipv4": false, "has_ipv6": false}},
+    {"input": {"publicIp": "192.0.2.5", "publicIpv6": "2001:db8::1"}, "expected": {"has_ipv4": true, "has_ipv6": true}},
+    {"input": {"public_ip": "2001:db8::2"}, "expected": {"has_ipv4": false, "has_ipv6": true}},
+    {"input": {"interfaces": [{"addresses": ["10.0.0.1/24", "fe80::1%eth0/64"]}]}, "expected": {"has_ipv4": true, "has_ipv6": true}},
+    {"input": {"ipv4": "999.0.0.1", "ipv6": "not:an:ip"}, "expected": {"has_ipv4": false, "has_ipv6": false}},
+    {"input": {"ipv6": "::ffff:192.0.2.1"}, "expected": {"has_ipv4": true, "has_ipv6": false}}
+  ],
+  "cycles": [
+    {"now": "2024-03-01T00:00:00Z", "day": 1, "start": "2024-03-01T00:00:00.000Z", "end": "2024-04-01T00:00:00.000Z"},
+    {"now": "2024-02-27T23:59:59Z", "day": 28, "start": "2024-01-28T00:00:00.000Z", "end": "2024-02-28T00:00:00.000Z"},
+    {"now": "2024-02-28T00:00:00Z", "day": 28, "start": "2024-02-28T00:00:00.000Z", "end": "2024-03-28T00:00:00.000Z"},
+    {"now": "2025-01-01T00:00:00Z", "day": 15, "start": "2024-12-15T00:00:00.000Z", "end": "2025-01-15T00:00:00.000Z"}
+  ],
+  "invalid_targets": [
+    {"name": ""}, {"protocol": "http"}, {"host": "https://example.com"}, {"host": "example.com:443"},
+    {"host": "a/b"}, {"host": "[::1]"}, {"port": null}, {"port": 0}, {"port": 65536},
+    {"protocol": "icmp", "port": 443}, {"interval_seconds": 14}, {"interval_seconds": 3601},
+    {"timeout_ms": 499}, {"timeout_ms": 15001}, {"agent_ids": "all"}, {"agent_ids": [4]},
+    {"is_public": 1}, {"enabled": null}, {"sort_order": 0.5}, {"unexpected": true}
+  ]
+}
