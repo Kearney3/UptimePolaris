@@ -217,7 +217,40 @@
     "dnsWarn": "Предупреждение DNS",
     "dnsDown": "Ошибка разрешения",
     "dnsNoRecords": "DNS-сервер не вернул записей.",
-    "dnsRecordsPending": "Ответы этой проверки не сохранены. Результаты появятся после следующей проверки."
+    "dnsRecordsPending": "Ответы этой проверки не сохранены. Результаты появятся после следующей проверки.",
+    "multiProbeBadge": "Мультиузловая проверка",
+    "multiProbeTitle": "Мультиузловые проверки и задержки по регионам",
+    "multiProbeValidNodes": "Активно: {count}",
+    "multiProbeUnreachableNodes": "Недоступно: {count}",
+    "multiProbeNodeUnreachable": "Недоступен",
+    "multiProbeChartTitle": "Задержка по узлам",
+    "multiProbeChartHint": "Нажмите на карточку узла, чтобы скрыть или показать линию",
+    "multiProbeNoHistory": "История задержек по узлам пока отсутствует",
+    "multiProbeServer": "Основной сервер",
+    "multiProbeWorker": "Узел Worker",
+    "consensusMajority": "Консенсус большинства",
+    "consensusAllDown": "Сбой на всех узлах",
+    "consensusAnyDown": "Сбой на любом узле",
+    "probeReason": {
+      "agent_missing": "Узел удалён",
+      "agent_disabled": "Узел отключён",
+      "probe_disabled": "Проверка отключена",
+      "capability_missing": "Протокол не поддерживается",
+      "agent_offline": "Узел офлайн",
+      "no_sample": "Ожидание первой выборки",
+      "sample_expired": "Выборка устарела",
+      "monitor_paused": "Монитор на паузе"
+    },
+    "httpChainType": "HTTP-цепочка",
+    "middlewareType": {
+      "redis": "Redis",
+      "postgres": "PostgreSQL",
+      "mysql": "MySQL",
+      "grpc": "gRPC",
+      "smtp": "SMTP",
+      "imap": "IMAP",
+      "mqtt": "MQTT"
+    }
   },
   "common": {
     "list": {
@@ -268,7 +301,9 @@
   "statusPage": {
     "unavailablePages": "Некоторые страницы состояния недоступны: <strong>{pages}</strong>",
     "poweredBy": "Работает на <project>{projectName}</project>",
-    "poweredByWithCredits": "Работает на <project>{projectName}</project>"
+    "poweredByWithCredits": "Работает на <project>{projectName}</project>",
+    "rssFeed": "RSS",
+    "atomFeed": "Atom"
   },
   "presentation": {
     "refreshFailed": "Не удалось обновить. Показаны последние доступные данные.",
@@ -474,7 +509,11 @@
       "invalid_response": "Неверный ответ",
       "unexpected_status": "Неожиданный статус HTTP",
       "models_endpoint_unsupported": "Список моделей не поддерживается",
-      "response_mismatch": "Ответ не соответствует"
+      "response_mismatch": "Ответ не соответствует",
+      "stream_interrupted": "Поток прерван",
+      "invalid_embedding": "Некорректный эмбеддинг",
+      "invalid_tool_call": "Некорректный вызов инструмента",
+      "schema_mismatch": "Несоответствие схеме"
     },
     "freshness": {
       "never_checked": "Ожидает первой проверки",
@@ -520,7 +559,28 @@
     "utcNote": "Дни по UTC",
     "noChecks": "Нет проверок",
     "today": "Сегодня",
-    "latencyTrend": "Средняя задержка"
+    "latencyTrend": "Средняя задержка",
+    "checkTypes": {
+      "chat": "Чат",
+      "embeddings": "Эмбеддинги",
+      "tool_calling": "Вызов инструментов",
+      "json_schema": "JSON Schema"
+    },
+    "sseBadge": "SSE",
+    "metricTtft": "TTFT {value} ms",
+    "metricTps": "{value} tok/s",
+    "metricTokensPair": "{input} / {output} tok",
+    "metricTokensInput": "{input} tok",
+    "avgTtft": "Средний TTFT",
+    "avgTps": "Средняя скорость",
+    "ttftTrend": "Динамика TTFT",
+    "backToList": "Назад к AI-моделям",
+    "modelNotFound": "AI-модель не найдена или не опубликована",
+    "viewDetails": "Подробнее",
+    "latestCheck": "Последняя проверка",
+    "latestLatency": "Последняя задержка",
+    "latestTtft": "Последний TTFT",
+    "latestTps": "Последняя скорость"
   },
   "subscriptions": {
     "websites": "Подписанные сайты",
@@ -563,5 +623,24 @@
     "availabilityShort": "Источник, {hours} ч",
     "railLabel": "Последние полученные наблюдения: {count}",
     "railEmpty": "Наблюдений пока нет"
+  },
+  "incidents": {
+    "activeTitle": "Активные инциденты",
+    "resolvedTitle": "Недавно решённые инциденты",
+    "affectedMonitors": "Затронуто",
+    "showTimeline": "Показать хронологию ({n})",
+    "hideTimeline": "Скрыть хронологию",
+    "status": {
+      "investigating": "Расследование",
+      "identified": "Причина найдена",
+      "monitoring": "Наблюдение",
+      "resolved": "Решено"
+    },
+    "impact": {
+      "none": "Без влияния",
+      "minor": "Незначительное",
+      "major": "Серьёзное",
+      "critical": "Критическое"
+    }
   }
 }

@@ -217,7 +217,40 @@
     "dnsWarn": "DNS warning",
     "dnsDown": "Lookup failed",
     "dnsNoRecords": "The resolver returned no records.",
-    "dnsRecordsPending": "No answers were saved for this check. Results will appear after the next check."
+    "dnsRecordsPending": "No answers were saved for this check. Results will appear after the next check.",
+    "multiProbeBadge": "Multi-node probe",
+    "multiProbeTitle": "Multi-node probes & regional latency",
+    "multiProbeValidNodes": "{count} active",
+    "multiProbeUnreachableNodes": "{count} unreachable",
+    "multiProbeNodeUnreachable": "Unreachable",
+    "multiProbeChartTitle": "Latency by node",
+    "multiProbeChartHint": "Click a node card to toggle its series",
+    "multiProbeNoHistory": "No per-node latency history yet",
+    "multiProbeServer": "Primary server",
+    "multiProbeWorker": "Worker node",
+    "consensusMajority": "Majority consensus",
+    "consensusAllDown": "All-down consensus",
+    "consensusAnyDown": "Any-down consensus",
+    "probeReason": {
+      "agent_missing": "Node removed",
+      "agent_disabled": "Node disabled",
+      "probe_disabled": "Probing disabled",
+      "capability_missing": "Unsupported protocol",
+      "agent_offline": "Node offline",
+      "no_sample": "Awaiting first sample",
+      "sample_expired": "Sample expired",
+      "monitor_paused": "Monitor paused"
+    },
+    "httpChainType": "HTTP Chain",
+    "middlewareType": {
+      "redis": "Redis",
+      "postgres": "PostgreSQL",
+      "mysql": "MySQL",
+      "grpc": "gRPC",
+      "smtp": "SMTP",
+      "imap": "IMAP",
+      "mqtt": "MQTT"
+    }
   },
   "common": {
     "list": {
@@ -268,7 +301,9 @@
   "statusPage": {
     "unavailablePages": "Some status pages are unavailable: <strong>{pages}</strong>",
     "poweredBy": "Powered by <project>{projectName}</project>",
-    "poweredByWithCredits": "Powered by <project>{projectName}</project>"
+    "poweredByWithCredits": "Powered by <project>{projectName}</project>",
+    "rssFeed": "RSS",
+    "atomFeed": "Atom"
   },
   "presentation": {
     "refreshFailed": "Could not refresh. Showing the last available data.",
@@ -474,7 +509,11 @@
       "invalid_response": "Invalid response",
       "unexpected_status": "Unexpected HTTP status",
       "models_endpoint_unsupported": "Model listing unsupported",
-      "response_mismatch": "Response mismatch"
+      "response_mismatch": "Response mismatch",
+      "stream_interrupted": "Stream interrupted",
+      "invalid_embedding": "Invalid embedding",
+      "invalid_tool_call": "Invalid tool call",
+      "schema_mismatch": "Schema mismatch"
     },
     "freshness": {
       "never_checked": "Awaiting first check",
@@ -520,7 +559,28 @@
     "utcNote": "Days in UTC",
     "noChecks": "No checks",
     "today": "Today",
-    "latencyTrend": "Average latency"
+    "latencyTrend": "Average latency",
+    "checkTypes": {
+      "chat": "Chat",
+      "embeddings": "Embeddings",
+      "tool_calling": "Tool calling",
+      "json_schema": "JSON Schema"
+    },
+    "sseBadge": "SSE",
+    "metricTtft": "TTFT {value} ms",
+    "metricTps": "{value} tok/s",
+    "metricTokensPair": "{input} / {output} tok",
+    "metricTokensInput": "{input} tok",
+    "avgTtft": "Mean TTFT",
+    "avgTps": "Mean speed",
+    "ttftTrend": "TTFT trend",
+    "backToList": "Back to AI models",
+    "modelNotFound": "AI model not found or not public",
+    "viewDetails": "View details",
+    "latestCheck": "Latest check",
+    "latestLatency": "Latest latency",
+    "latestTtft": "Latest TTFT",
+    "latestTps": "Latest speed"
   },
   "subscriptions": {
     "websites": "Subscribed websites",
@@ -563,5 +623,24 @@
     "availabilityShort": "Source {hours} h",
     "railLabel": "Last {count} received observations",
     "railEmpty": "No observations received yet"
+  },
+  "incidents": {
+    "activeTitle": "Active incidents",
+    "resolvedTitle": "Recent resolved incidents",
+    "affectedMonitors": "Affected",
+    "showTimeline": "View full timeline ({n})",
+    "hideTimeline": "Hide timeline",
+    "status": {
+      "investigating": "Investigating",
+      "identified": "Identified",
+      "monitoring": "Monitoring",
+      "resolved": "Resolved"
+    },
+    "impact": {
+      "none": "No impact",
+      "minor": "Minor",
+      "major": "Major",
+      "critical": "Critical"
+    }
   }
 }

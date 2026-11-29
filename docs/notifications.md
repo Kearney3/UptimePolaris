@@ -36,6 +36,7 @@ HTTP 投递目标必须为合法 HTTPS URL；勿把渠道凭据写进公开监�
 
 ## 维护静默与重试
 
+- **单监控告警策略**：每条监控可单独覆盖连续失败报警次数（`1–10`）、连续成功恢复次数（`1–10`）、持续故障重复提醒间隔（关闭或 `1–604800` 秒）与父监控依赖。当父监控处于故障状态时，子监控告警会被自动抑制；父监控恢复后若子监控仍处于故障状态，则会补发告警。
 - **维护静默**：开启手动或计划维护窗口期间自动通知暂停；窗口结束时仍异常的监控按当前状态触发，已恢复的历史事件不集中补发。Worker 另支持 `AUTOMATIC_NOTIFICATIONS_DISABLED=true` 暂停自动通知（Go 不读此变量；测试发送不受影响）。
 - **重试机制**：事件按监控与渠道顺序入队投递，失败按退避策略最多重试 **8 次**或保留 **7 天**。网络重试可能产生重复消息，接收端需容忍重复。
 
@@ -77,5 +78,6 @@ Monitors and AI channels support **Use global rules**, **Choose channels**, and 
 
 ### Maintenance and retries
 
+- **Per-monitor alert rules**: individual monitors can override consecutive failure (`1–10`) and recovery (`1–10`) thresholds, enable ongoing outage repeat reminders (`1–604800` s), and set a parent monitor dependency to suppress downstream alerts while the parent is down (re-alerting if still down after parent recovery).
 - Active maintenance suppresses automatic alerts without replaying recovered events afterward. Worker also supports `AUTOMATIC_NOTIFICATIONS_DISABLED=true` (Go ignores it; manual tests still send).
 - Failed deliveries retry with backoff up to **8 attempts** or **7 days** (at-least-once delivery). Inspect `notify_unmatched` and `notify_failed` in Worker logs when troubleshooting.

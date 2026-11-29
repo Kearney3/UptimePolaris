@@ -71,7 +71,7 @@ Go 默认读取当前工作目录的 `.env`（示例见 [`backends/go/.env.examp
 | `site.showPublicAgentHardware` | `false` | 是否在监控详情页（`/monitor/:id`）的公开 Agent 展示中返回网卡名与磁盘挂载路径（不影响 `/servers` 机器页）；会暴露主机网络接口与挂载信息，仅建议私有或受访问控制保护的实例启用 |
 | `monitor.defaultIntervalSec` | `60` | 新建监控默认间隔（Worker：`60–86400` 秒；Go：`5–86400` 秒） |
 | `monitor.defaultTimeoutMs` | `10000` | 新建监控默认超时（Worker：`1000–60000` ms；Go：`100–120000` ms） |
-| `monitor.defaultRetries` | `3` | `0–10`；运行时失败确认次数，对所有监控生效 |
+| `monitor.defaultRetries` | `3` | `0–10`；主动探测默认失败确认次数，可在单监控告警策略中单独覆盖 |
 | `retention.availabilityDays` | `400` | `7–3650` 天；可用率与资源日汇总保留天数 |
 | `retention.detailDays` | `90` | `1–3650` 天；详细指标保留天数（Worker AE 受平台约 90 天上限约束） |
 | `retention.eventDays` | `90` | `1–3650` 天；状态变化事件保留天数 |
@@ -84,6 +84,8 @@ Go 默认读取当前工作目录的 `.env`（示例见 [`backends/go/.env.examp
 | `security.sessionTtlDays` | `14` | `1–365` 天；登录会话有效期 |
 | `security.loginMaxAttempts` / `loginWindowSec` | `8` / `300` | 登录限流次数（`3–100`）与窗口秒数（`60–86400`） |
 | `security.allowAgentCommands` | `false` | 是否允许远程 Agent 指令与配置同步 |
+| `metrics.enabled` | `false` | 是否开启 Prometheus `GET /metrics` 指标导出 |
+| `metrics.token` | 空 | 只读 Metrics Bearer Token（`16–256` 位可见 ASCII 字符；保存后不回显） |
 
 `alerts.maintenanceWindows` 示例（均为 **UTC**；`weekly` 的 `day` `0–6` 中 `0` 为星期日，结束早于开始表示跨午夜）：
 
@@ -163,7 +165,7 @@ Manage settings in `/admin` or via `GET / PUT /api/admin/settings` (`DELETE /api
 | `site.showPublicAgentHardware` | `false` | Expose Agent network interface names and disk mount paths on public monitor detail pages (`/monitor/:id`, without affecting `/servers`); enable only on private or access-controlled instances |
 | `monitor.defaultIntervalSec` | `60` | New-monitor default interval (Worker: `60–86400` s; Go: `5–86400` s) |
 | `monitor.defaultTimeoutMs` | `10000` | New-monitor default timeout (Worker: `1000–60000` ms; Go: `100–120000` ms) |
-| `monitor.defaultRetries` | `3` | `0–10`; runtime failure confirmation threshold across monitors |
+| `monitor.defaultRetries` | `3` | `0–10`; default failure confirmation threshold for active probes (overridable per monitor) |
 | `retention.availabilityDays` | `400` | `7–3650` days |
 | `retention.detailDays` | `90` | `1–3650` days (Worker AE caps around 90 days) |
 | `retention.eventDays` | `90` | `1–3650` days |
@@ -176,5 +178,7 @@ Manage settings in `/admin` or via `GET / PUT /api/admin/settings` (`DELETE /api
 | `security.sessionTtlDays` | `14` | `1–365` days |
 | `security.loginMaxAttempts` / `loginWindowSec` | `8` / `300` | Login throttle attempts (`3–100`) and window (`60–86400` s) |
 | `security.allowAgentCommands` | `false` | Enables remote Agent commands and config sync |
+| `metrics.enabled` | `false` | Enables Prometheus `GET /metrics` export |
+| `metrics.token` | Empty | Read-only Bearer token for `/metrics` (`16–256` printable ASCII characters; not echoed after save) |
 
 `alerts.maintenanceWindows` uses **UTC** (`day` `0–6` with `0` = Sunday; an end earlier than start spans midnight); see the JSON example in [控制台设置](#控制台设置). Default intervals/timeouts prefill new monitors only, retention drives async cleanup, and active maintenance pauses automatic alerts while keeping probes and `/admin` online.

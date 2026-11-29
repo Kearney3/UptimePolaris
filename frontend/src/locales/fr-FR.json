@@ -217,7 +217,40 @@
     "dnsWarn": "Avertissement DNS",
     "dnsDown": "Échec de résolution",
     "dnsNoRecords": "Le résolveur n’a renvoyé aucun enregistrement.",
-    "dnsRecordsPending": "Aucune réponse n’a été conservée pour cette vérification. Les résultats apparaîtront après la prochaine vérification."
+    "dnsRecordsPending": "Aucune réponse n’a été conservée pour cette vérification. Les résultats apparaîtront après la prochaine vérification.",
+    "multiProbeBadge": "Sonde multi-nœuds",
+    "multiProbeTitle": "Sondes multi-nœuds et latence régionale",
+    "multiProbeValidNodes": "{count} actifs",
+    "multiProbeUnreachableNodes": "{count} injoignables",
+    "multiProbeNodeUnreachable": "Injoignable",
+    "multiProbeChartTitle": "Latence par nœud",
+    "multiProbeChartHint": "Cliquez sur un nœud pour afficher ou masquer sa courbe",
+    "multiProbeNoHistory": "Aucun historique de latence par nœud pour le moment",
+    "multiProbeServer": "Serveur principal",
+    "multiProbeWorker": "Nœud Worker",
+    "consensusMajority": "Consensus majoritaire",
+    "consensusAllDown": "Consensus tous en panne",
+    "consensusAnyDown": "Consensus au moins un en panne",
+    "probeReason": {
+      "agent_missing": "Nœud supprimé",
+      "agent_disabled": "Nœud désactivé",
+      "probe_disabled": "Sonde désactivée",
+      "capability_missing": "Protocole non pris en charge",
+      "agent_offline": "Nœud hors ligne",
+      "no_sample": "En attente d’échantillon",
+      "sample_expired": "Échantillon expiré",
+      "monitor_paused": "Moniteur en pause"
+    },
+    "httpChainType": "Chaîne HTTP",
+    "middlewareType": {
+      "redis": "Redis",
+      "postgres": "PostgreSQL",
+      "mysql": "MySQL",
+      "grpc": "gRPC",
+      "smtp": "SMTP",
+      "imap": "IMAP",
+      "mqtt": "MQTT"
+    }
   },
   "common": {
     "list": {
@@ -268,7 +301,9 @@
   "statusPage": {
     "unavailablePages": "Certaines pages de statut sont indisponibles : <strong>{pages}</strong>",
     "poweredBy": "Propulsé par <project>{projectName}</project>",
-    "poweredByWithCredits": "Propulsé par <project>{projectName}</project>"
+    "poweredByWithCredits": "Propulsé par <project>{projectName}</project>",
+    "rssFeed": "RSS",
+    "atomFeed": "Atom"
   },
   "presentation": {
     "refreshFailed": "Actualisation impossible. Les dernières données disponibles sont affichées.",
@@ -474,7 +509,11 @@
       "invalid_response": "Réponse invalide",
       "unexpected_status": "Statut HTTP inattendu",
       "models_endpoint_unsupported": "Liste des modèles non prise en charge",
-      "response_mismatch": "Réponse non conforme"
+      "response_mismatch": "Réponse non conforme",
+      "stream_interrupted": "Flux interrompu",
+      "invalid_embedding": "Embedding invalide",
+      "invalid_tool_call": "Appel d’outil invalide",
+      "schema_mismatch": "Schéma non conforme"
     },
     "freshness": {
       "never_checked": "En attente de la première vérification",
@@ -520,7 +559,28 @@
     "utcNote": "Jours en UTC",
     "noChecks": "Aucune vérification",
     "today": "Aujourd’hui",
-    "latencyTrend": "Latence moyenne"
+    "latencyTrend": "Latence moyenne",
+    "checkTypes": {
+      "chat": "Chat",
+      "embeddings": "Embeddings",
+      "tool_calling": "Appel d’outil",
+      "json_schema": "JSON Schema"
+    },
+    "sseBadge": "SSE",
+    "metricTtft": "TTFT {value} ms",
+    "metricTps": "{value} tok/s",
+    "metricTokensPair": "{input} / {output} tok",
+    "metricTokensInput": "{input} tok",
+    "avgTtft": "TTFT moyen",
+    "avgTps": "Débit moyen",
+    "ttftTrend": "Tendance TTFT",
+    "backToList": "Retour aux modèles IA",
+    "modelNotFound": "Modèle IA introuvable ou non public",
+    "viewDetails": "Voir les détails",
+    "latestCheck": "Dernière vérification",
+    "latestLatency": "Dernière latence",
+    "latestTtft": "Dernier TTFT",
+    "latestTps": "Dernière vitesse"
   },
   "subscriptions": {
     "websites": "Sites suivis",
@@ -563,5 +623,24 @@
     "availabilityShort": "Source {hours} h",
     "railLabel": "{count} dernières observations reçues",
     "railEmpty": "Aucune observation reçue"
+  },
+  "incidents": {
+    "activeTitle": "Incidents en cours",
+    "resolvedTitle": "Incidents résolus récemment",
+    "affectedMonitors": "Affectés",
+    "showTimeline": "Afficher la chronologie ({n})",
+    "hideTimeline": "Masquer la chronologie",
+    "status": {
+      "investigating": "Investigation",
+      "identified": "Identifié",
+      "monitoring": "Surveillance",
+      "resolved": "Résolu"
+    },
+    "impact": {
+      "none": "Aucun impact",
+      "minor": "Mineur",
+      "major": "Majeur",
+      "critical": "Critique"
+    }
   }
 }

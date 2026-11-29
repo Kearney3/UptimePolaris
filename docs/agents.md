@@ -23,7 +23,7 @@
 2. 在正式访问域名下复制对应平台的安装命令并在目标机器执行（系统级安装需管理员权限）。
 3. 运行 `pa status` 确认状态，回到控制台查看首次上报。
 
-**提示**：在控制台登记机器后，还需在监控页面新建 **Agent 主机** 监控才会统计在线率与触发资源告警，或在 HTTP/TCP/UDP/ICMP 监控中将其选为“检查来源”。删除监控不会删除机器与历史采样。
+**提示**：在控制台登记机器后，还需在监控页面新建 **Agent 主机** 监控才会统计在线率与触发资源告警，或在 HTTP/TCP/UDP/ICMP 监控中将其选为“检查来源”（支持单节点，或在多节点联合拨测中绑定 2–8 个节点参与共识判定）。删除监控不会删除机器与历史采样。
 
 Linux / macOS 系统安装示例：
 
@@ -145,6 +145,7 @@ Docker 部署请在宿主机执行 `docker compose down`。也可使用原安装
 - **缓存与重传**：Agent 优先走 WebSocket 上报，受限时回退 HTTP；短时断网数据会暂存内存并在重连后补传，长时间断网或异常退出可能丢失未确认样本。
 - **地区探测**：启动时绕过 HTTP 环境代理通过真实出口网卡探测公网 IP 与地区（Windows 排除常见隧道虚拟网卡），上报连接本身仍尊重环境代理。
 - **失联阈值**：`上报间隔 × 3`（限制在 `30–3600` 秒内；默认 60 秒上报时约 180 秒失联）。
+- **多节点联合拨测**：多个在线且开启探测的 Agent 可与后端主节点共同绑定到同一条主动监控（2–8 个节点），按多数派、全挂或任一挂策略判定状态。Agent 失联、停用或样本过期时会自动排除出本轮共识计票；所有节点均不可用时状态保持待定，不会误报为目标故障。详情见[使用手册](usage.md#多节点联合拨测与共识判定)。
 
 ## English
 
@@ -158,7 +159,7 @@ Before the first metrics report, the machine and its Agent host monitors remain 
 2. Copy the platform install command from your production origin and run it on the target host (elevated for `system` mode).
 3. Run `pa status` and confirm the first report in `/admin`.
 
-Adding a machine registers credentials only—create an **Agent** monitor for uptime and resource alerts, or select the machine as **Check source** on other monitors.
+Adding a machine registers credentials only—create an **Agent** monitor for uptime and resource alerts, or select the machine as **Check source** on HTTP/TCP/UDP/ICMP monitors (either as a single probe source or alongside other nodes in a 2–8 node multi-probe consensus check).
 
 Linux / macOS:
 
@@ -221,3 +222,4 @@ Requires **Settings → Security → Allow remote Agent commands** enabled and a
 - Prefers WebSocket with HTTP fallback and short-term in-memory buffering on disconnects.
 - Region discovery bypasses HTTP env proxies (ignoring virtual tunnels on Windows) while reporting traffic honors configured proxies.
 - Offline timeout is `3 × report_interval` clamped to `30–3600` s (~180 s default).
+- **Multi-node consensus probing**: 2–8 nodes (combining online Agents and the primary backend node) can be assigned to one active monitor with majority, all-down, or any-down consensus. Offline, disabled, or expired Agents are excluded from voting; if no node is available, the monitor stays pending rather than firing a false outage alert. See [Usage](usage.md#multi-node-probing-and-consensus).

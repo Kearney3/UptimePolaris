@@ -6,7 +6,7 @@ export async function pageErrorResponse(request: Request, env: Env, response: Re
     (request.headers.get('accept') ?? '').includes('text/html');
   if (!env.ASSETS || !navigation || !['GET', 'HEAD'].includes(request.method) ||
     ![404, 500, 502, 503, 504].includes(response.status) ||
-    /^\/(?:api|theme|agent)(?:\/|$)/.test(path) || /\.[^/]+$/.test(path)) return response;
+    path === '/metrics' || /^\/(?:api|theme|agent)(?:\/|$)/.test(path) || /\.[^/]+$/.test(path)) return response;
 
   const status = response.status === 404 ? 404 : response.status === 500 ? 500 : 503;
   try {

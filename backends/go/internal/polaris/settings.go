@@ -19,6 +19,7 @@ import (
 
 func defaultSettings() Object {
 	return Object{
+		"metrics.enabled": false, "metrics.token": "",
 		"site.title": "Uptime Polaris", "site.description": "服务可用性监控", "site.icon": "/api/public/icon", "site.syncMonitorIcons": false, "site.showPublicAgentHardware": false,
 		"monitor.defaultIntervalSec": 60, "monitor.defaultTimeoutMs": 10000, "monitor.defaultRetries": 3,
 		"retention.availabilityDays": 400, "retention.detailDays": 90, "retention.eventDays": 90,
@@ -37,7 +38,14 @@ func (a *App) settings(ctx context.Context) (Object, error) {
 	}
 	return out, nil
 }
+
+var metricsTokenPattern = regexp.MustCompile(`^[\x21-\x7e]{16,256}$`)
+
 func validSetting(key string, v any) bool {
+	if key == "metrics.token" {
+		value, ok := v.(string)
+		return ok && (value == "" || metricsTokenPattern.MatchString(value))
+	}
 	defaults := defaultSettings()
 	def, ok := defaults[key]
 	if !ok {
@@ -319,7 +327,7 @@ func (a *App) settingsRoutes() {
 		if e != nil {
 			return e
 		}
-		respond(w, 200, Object{"values": settings, "invalid": []any{}, "specs": specs})
+		respond(w, 200, Object{"values": settingsView(settings), "invalid": []any{}, "specs": specs})
 		return nil
 	})
 	a.route("PUT /api/admin/settings", false, func(w http.ResponseWriter, r *http.Request) error {
@@ -327,11 +335,23 @@ func (a *App) settingsRoutes() {
 		if e != nil {
 			return e
 		}
+		if len(b) == 0 || len(b) > len(defaultSettings()) {
+			return failure("invalid_request", 400)
+		}
+		failures := []Object{}
 		for k, v := range b {
 			if !validSetting(k, v) {
-				respond(w, 400, Object{"error": "invalid_setting", "key": k})
-				return nil
+				code := "invalid_value"
+				if _, ok := defaultSettings()[k]; !ok {
+					code = "unknown_key"
+				}
+				failures = append(failures, Object{"key": k, "error": code})
 			}
+		}
+		sort.Slice(failures, func(i, j int) bool { return str(failures[i], "key") < str(failures[j], "key") })
+		if len(failures) > 0 {
+			respond(w, 400, Object{"error": "invalid_settings", "failures": failures})
+			return nil
 		}
 		e = a.store.mutate(r.Context(), func(t *transaction) error {
 			s, e := t.get("config", "settings")
@@ -353,14 +373,14 @@ func (a *App) settingsRoutes() {
 		if e != nil {
 			return e
 		}
-		respond(w, 200, Object{"ok": true, "values": settings})
+		respond(w, 200, Object{"ok": true, "values": settingsView(settings)})
 		return nil
 	})
 	a.route("DELETE /api/admin/settings/{key}", false, func(w http.ResponseWriter, r *http.Request) error {
 		key := r.PathValue("key")
 		v, ok := defaultSettings()[key]
 		if !ok {
-			return failure("unknown_setting", 400)
+			return failure("unknown_key", 404)
 		}
 		e := a.store.mutate(r.Context(), func(t *transaction) error {
 			s, e := t.get("config", "settings")
@@ -636,7 +656,7 @@ func (a *App) rollupHistory(ctx context.Context, force bool) error {
 				break
 			}
 		}
-		for kind, field := range map[string]string{"probe_job": "scheduled_at", "command": "queued_at"} {
+		for kind, field := range map[string]string{"probe_job": "scheduled_at", "probe_sample": "scheduled_at", "command": "queued_at"} {
 			stamp := `CAST(COALESCE(` + t.store.jsonField(field) + `,'0') AS BIGINT)`
 			query := `DELETE FROM polaris_documents WHERE kind=? AND id IN (SELECT id FROM polaris_documents WHERE kind=? AND ` + stamp + `<? ORDER BY ` + stamp + `,id LIMIT 5000)`
 			if _, e := t.tx.Exec(t.store.query(query), kind, kind, now-86400); e != nil {
@@ -749,3 +769,10 @@ func publicMessage(kind string, status int64, message string) string {
 	return ""
 }
 func iso(ts int64) string { return time.Unix(ts, 0).UTC().Format("2006-01-02T15:04:05.000Z") }
+
+func settingsView(values Object) Object {
+	out := clone(values)
+	out["metrics.token"] = ""
+	out["metrics.tokenConfigured"] = str(values, "metrics.token") != ""
+	return out
+}

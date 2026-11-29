@@ -21,7 +21,7 @@ Date.now = () => now * 1000;
 try {
   const writes = [];
   const points = [];
-  const env = { UPTIME: { writeDataPoint: point => points.push(point) }, db: { type: 'fixture', queryOne: async () => ({ active: 1 }), execute: async (sql, args) => { writes.push({ sql, args }); } } };
+  const env = { UPTIME: { writeDataPoint: point => points.push(point) }, db: { type: 'fixture', queryOne: async () => ({ active: 1, reported_at: now - 1 }), execute: async (sql, args) => { writes.push({ sql, args }); } } };
   const monitor = { id: 'fixture' };
   const summary = (bucket_ts) => ({ bucket_ts, sample_count: 1, cpu_samples: 1, cpu_avg: 5, cpu_max: 5, mem_samples: 1, mem_pct_avg: 10, mem_pct_max: 10, load_1_avg: 0, load_5_avg: 0, net_up_bytes: 0, net_down_bytes: 0, network_duration_sec: 1, duration_sec: 1 });
   const report = (observed_at, summaries) => ({ method: 'report', params: { interfaces: null, mounts: null, message: '', observed_at, summaries,

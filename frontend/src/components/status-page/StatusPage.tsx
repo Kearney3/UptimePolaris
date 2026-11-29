@@ -5,9 +5,10 @@ import { GroupSection, GroupSkeleton, type PageGroup } from '@/components/status
 import { filterMonitorByStatus } from '@/components/status-page/monitor-filters';
 import { useMonitorFilters } from '@/components/status-page/MonitorFilterContext';
 import { StatusHero } from '@/components/status-page/StatusHero';
+import { PublicActiveIncidents, PublicResolvedIncidents } from '@/components/status-page/PublicIncidents';
 import { Toolbar, type ViewMode } from '@/components/status-page/Toolbar';
 import { useRefreshTimer } from '@/components/status-page/useRefreshTimer';
-import { revalidateData, SWR_KEYS, useConfig, useMonitorData, usePublicAiModels } from '@/components/status-page/useStatusPageData';
+import { revalidateData, SWR_KEYS, useConfig, useMonitorData, usePublicAiModels, usePublicIncidents } from '@/components/status-page/useStatusPageData';
 import { AiModels, filterAiModels } from './AiModels';
 import { aiStatusKey } from '@/components/ai/status';
 import { ApiError } from '@/api/errors';
@@ -39,6 +40,7 @@ export function StatusPage({ aiOnly = false }: { aiOnly?: boolean }) {
   const presentation = usePresentationView();
   const aiEnabled = presentation?.aiEnabled === true && (aiOnly || presentation.aiOnMonitorPage);
   const { monitorGroups, monitoringData, isLoading, isError, receivedAt } = useMonitorData(undefined, !aiOnly);
+  const publicIncidents = usePublicIncidents(!aiOnly);
   const ai = usePublicAiModels(aiEnabled);
   const websiteSubscriptions = usePublicSubscriptions('website', !aiOnly);
   const modelSubscriptions = usePublicSubscriptions('model', aiEnabled);
@@ -69,13 +71,13 @@ export function StatusPage({ aiOnly = false }: { aiOnly?: boolean }) {
   const refresh = useCallback(async () => {
     try {
       await Promise.all([aiOnly ? refreshConfig() : revalidateData(pageId, undefined, refreshConfig), ...(aiEnabled ? [revalidateData(pageId, SWR_KEYS.AI(pageId))] : [])]);
-      await Promise.all([!aiOnly ? websiteSubscriptions.mutate() : undefined, aiEnabled ? modelSubscriptions.mutate() : undefined]);
+      await Promise.all([!aiOnly ? websiteSubscriptions.mutate() : undefined, !aiOnly ? publicIncidents.mutate() : undefined, aiEnabled ? modelSubscriptions.mutate() : undefined]);
       setRefreshError(false);
     } catch (error) {
       setRefreshError(true);
       throw error;
     }
-  }, [pageId, refreshConfig, aiOnly, aiEnabled, websiteSubscriptions.mutate, modelSubscriptions.mutate]);
+  }, [pageId, refreshConfig, aiOnly, aiEnabled, websiteSubscriptions.mutate, publicIncidents.mutate, modelSubscriptions.mutate]);
   const timer = useRefreshTimer(refresh, 60_000, receivedAt);
 
   const counts = useMemo(() => {
@@ -148,6 +150,10 @@ export function StatusPage({ aiOnly = false }: { aiOnly?: boolean }) {
       {globalConfig?.config.description && <p className="pt-4 text-small text-[var(--polaris-ink-3)]">{globalConfig.config.description}</p>}
       <StatusHero aiOnly={aiOnly} counts={counts} status={status} loading={isLoading || ai.isLoading} timer={timer} uptime24h={presentation?.showAvailability === false || aiModels.length > 0 || websiteSubscriptions.items.length > 0 || modelSubscriptions.items.length > 0 ? null : uptime24h} />
 
+      {!aiOnly && publicIncidents.data?.incidents?.length ? (
+        <PublicActiveIncidents incidents={publicIncidents.data.incidents} />
+      ) : null}
+
       {(isError || configError || refreshError) && receivedAt !== null ? (
         <p role="status" className="mb-5 flex items-center gap-2 text-[13px] text-[var(--polaris-ink-2)]">
           <CloudOff size={16} aria-hidden="true" />
@@ -205,6 +211,9 @@ export function StatusPage({ aiOnly = false }: { aiOnly?: boolean }) {
       {aiEnabled && !aiHidden ? <AiModels models={shownAi} view={view} filtering={isFiltering} error={Boolean(ai.error)} loading={ai.isLoading} retry={() => { void ai.mutate().catch(() => undefined); }} /> : null}
       {!aiOnly && !websiteSubscriptions.hidden ? <PublicSubscriptions category="website" items={shownWebsites} view={view} error={Boolean(websiteSubscriptions.error)} loading={websiteSubscriptions.isLoading} retry={() => void websiteSubscriptions.mutate()} /> : null}
       {aiEnabled && !modelSubscriptions.hidden ? <PublicSubscriptions category="model" items={shownModels} view={view} error={Boolean(modelSubscriptions.error)} loading={modelSubscriptions.isLoading} retry={() => void modelSubscriptions.mutate()} /> : null}
+      {!aiOnly && publicIncidents.data?.incidents?.length ? (
+        <PublicResolvedIncidents incidents={publicIncidents.data.incidents} />
+      ) : null}
     </div>
   );
 }

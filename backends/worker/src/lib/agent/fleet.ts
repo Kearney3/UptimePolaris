@@ -1,3 +1,5 @@
+import { monitorProbeSources } from './probes';
+import type { Monitor } from '../../types';
 /**
  * Agent fleet rows: one join instead of N+1 reads.
  *
@@ -181,15 +183,9 @@ export async function loadFleet(env: Env, now: number): Promise<FleetAgent[]> {
   );
   const probeTargets = new Map<string, number>();
   for (const row of sourceRows) {
-    let source: unknown;
-    try {
-      source = (JSON.parse(String(row.options_json ?? '{}')) as { check_source?: { type?: string; agent_id?: string } }).check_source;
-    } catch {
-      continue;
+    for (const node of monitorProbeSources({ ...row, type: 'http' } as unknown as Monitor)) {
+      if (node.type === 'agent') probeTargets.set(node.agent_id, (probeTargets.get(node.agent_id) ?? 0) + 1);
     }
-    const selection = source as { type?: string; agent_id?: string } | undefined;
-    if (selection?.type !== 'agent' || typeof selection.agent_id !== 'string') continue;
-    probeTargets.set(selection.agent_id, (probeTargets.get(selection.agent_id) ?? 0) + 1);
   }
   const latest = (await release)?.version ?? null;
   const tags = await loadAgentTagLinks(env);

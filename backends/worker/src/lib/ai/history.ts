@@ -5,6 +5,7 @@ import { analyticsDataset, analyticsReadable, queryAnalytics } from '../analytic
 import { getDB } from '../db/factory';
 import { AiStore } from './store';
 import { AiError } from './validation';
+import { aiPerformance, type AiPerformance } from '../../../../../shared/ai-check';
 
 export function aiHistoryDays(value: string | undefined): number {
   if (value === undefined) return 7;
@@ -24,13 +25,13 @@ export async function aiHistory(env: Env, id: string, days: number): Promise<AiM
   try {
     const rows = await queryAnalytics(env, `SELECT argMax(double4,timestamp) AS checkedAt,argMax(blob1,timestamp) AS outcome,
       argMax(double1,timestamp) AS latencyMs,argMax(double3,timestamp) AS statusCode,
-      argMax(blob4,timestamp) AS revision,argMax(blob5,timestamp) AS channelRevision,blob2 AS runId,
+      argMax(blob4,timestamp) AS revision,argMax(blob5,timestamp) AS channelRevision,argMax(blob6,timestamp) AS performance,blob2 AS runId,
       APPROX_MAX("sampleInterval") AS sample_interval FROM ${analyticsDataset(env)}
       WHERE index1=$id AND blob3='ai_model' AND timestamp >= $ingestedSince AND double4 >= $since AND double4 <= $now
       GROUP BY runId ORDER BY checkedAt DESC LIMIT 100`, { id: `ai:${id}`, ingestedSince: new Date((since-86400)*1000).toISOString(), since, now });
-    const outcomes = new Set(['ok','authentication_failed','permission_denied','model_or_endpoint_unavailable','rate_limited','quota_exhausted','rate_limit_or_quota','upstream_unavailable','request_invalid','timeout','network_error','invalid_response','response_mismatch','unexpected_status']);
+    const outcomes = new Set(['ok','authentication_failed','permission_denied','model_or_endpoint_unavailable','rate_limited','quota_exhausted','rate_limit_or_quota','upstream_unavailable','request_invalid','timeout','network_error','invalid_response','response_mismatch','unexpected_status','stream_interrupted','invalid_embedding','invalid_tool_call','schema_mismatch']);
     result.points = rows.filter(row => outcomes.has(String(row.outcome)) && Number.isFinite(Number(row.checkedAt)) && Number.isFinite(Number(row.latencyMs))).map(row => ({
-      checkedAt: Number(row.checkedAt), outcome: row.outcome as AiHistoryPoint['outcome'], latencyMs: Number(row.latencyMs), statusCode: Number(row.statusCode),
+      ...historyPerformance(row.performance), checkedAt: Number(row.checkedAt), outcome: row.outcome as AiHistoryPoint['outcome'], latencyMs: Number(row.latencyMs), statusCode: Number(row.statusCode),
       revision: String(row.revision), channelRevision: String(row.channelRevision), runId: String(row.runId),
     })).sort((a,b) => a.checkedAt-b.checkedAt);
     result.sampled = rows.some(row => Number(row.sample_interval)>1);
@@ -38,5 +39,8 @@ export async function aiHistory(env: Env, id: string, days: number): Promise<AiM
   return result;
 }
 export function publicAiModel(model: Awaited<ReturnType<AiStore['model']>>): PublicAiModel {
-  return { id: model.id, name: model.name, channel: { id: model.channelId, name: model.channelName }, intervalSec: model.intervalSec, live: model.live, recent: model.recent ?? [] };
+  return { id: model.id, name: model.name, channel: { id: model.channelId, name: model.channelName }, intervalSec: model.intervalSec, checkType: model.checkType, stream: model.stream, live: model.live, recent: model.recent ?? [] };
+}
+function historyPerformance(raw: unknown): Required<AiPerformance> {
+  try { return aiPerformance(JSON.parse(String(raw || '{}'))); } catch { return aiPerformance({}); }
 }

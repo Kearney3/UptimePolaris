@@ -27,6 +27,7 @@ try {
 
   const executable = (name) => process.platform === 'win32' ? `${name}.exe` : name;
   const find = (name) => {
+    if (process.env.POLARIS_TEST_POSTGRES_BIN) return join(process.env.POLARIS_TEST_POSTGRES_BIN, executable(name));
     const command = process.platform === 'win32' ? 'where.exe' : 'which';
     return execFileSync(command, [executable(name)], { encoding: 'utf8' }).trim().split(/\r?\n/)[0];
   };

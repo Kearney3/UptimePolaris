@@ -217,7 +217,40 @@
     "dnsWarn": "DNS 경고",
     "dnsDown": "조회 실패",
     "dnsNoRecords": "DNS 서버가 레코드를 반환하지 않았습니다.",
-    "dnsRecordsPending": "이번 확인의 응답은 저장되지 않았습니다. 다음 확인 후 결과가 표시됩니다."
+    "dnsRecordsPending": "이번 확인의 응답은 저장되지 않았습니다. 다음 확인 후 결과가 표시됩니다.",
+    "multiProbeBadge": "다중 노드 프로브",
+    "multiProbeTitle": "다중 노드 프로브 및 지역별 지연 시간",
+    "multiProbeValidNodes": "활성 {count}",
+    "multiProbeUnreachableNodes": "연결 끊김 {count}",
+    "multiProbeNodeUnreachable": "연결 끊김",
+    "multiProbeChartTitle": "노드별 지연 시간 비교",
+    "multiProbeChartHint": "노드 카드를 클릭하여 곡선 표시를 전환합니다",
+    "multiProbeNoHistory": "노드별 지연 시간 기록이 아직 없습니다",
+    "multiProbeServer": "기본 서버",
+    "multiProbeWorker": "Worker 노드",
+    "consensusMajority": "과반수 합의",
+    "consensusAllDown": "전체 장애 판정",
+    "consensusAnyDown": "하나 이상 장애 판정",
+    "probeReason": {
+      "agent_missing": "노드 삭제됨",
+      "agent_disabled": "노드 비활성화됨",
+      "probe_disabled": "프로브 비활성화됨",
+      "capability_missing": "미지원 프로토콜",
+      "agent_offline": "노드 오프라인",
+      "no_sample": "첫 샘플 대기 중",
+      "sample_expired": "샘플 만료됨",
+      "monitor_paused": "모니터 일시 중지됨"
+    },
+    "httpChainType": "HTTP 체인",
+    "middlewareType": {
+      "redis": "Redis",
+      "postgres": "PostgreSQL",
+      "mysql": "MySQL",
+      "grpc": "gRPC",
+      "smtp": "SMTP",
+      "imap": "IMAP",
+      "mqtt": "MQTT"
+    }
   },
   "common": {
     "list": {
@@ -268,7 +301,9 @@
   "statusPage": {
     "unavailablePages": "일부 상태 페이지를 사용할 수 없습니다: <strong>{pages}</strong>",
     "poweredBy": "<project>{projectName}</project> 제공",
-    "poweredByWithCredits": "<project>{projectName}</project> 제공"
+    "poweredByWithCredits": "<project>{projectName}</project> 제공",
+    "rssFeed": "RSS",
+    "atomFeed": "Atom"
   },
   "presentation": {
     "refreshFailed": "새로 고치지 못해 마지막으로 받은 데이터를 표시합니다.",
@@ -474,7 +509,11 @@
       "invalid_response": "잘못된 응답",
       "unexpected_status": "예상하지 못한 HTTP 상태",
       "models_endpoint_unsupported": "모델 목록 미지원",
-      "response_mismatch": "응답 불일치"
+      "response_mismatch": "응답 불일치",
+      "stream_interrupted": "스트림 중단됨",
+      "invalid_embedding": "잘못된 임베딩",
+      "invalid_tool_call": "잘못된 도구 호출",
+      "schema_mismatch": "스키마 불일치"
     },
     "freshness": {
       "never_checked": "첫 확인 대기 중",
@@ -520,7 +559,28 @@
     "utcNote": "UTC 날짜 기준",
     "noChecks": "확인 없음",
     "today": "오늘",
-    "latencyTrend": "평균 소요 시간 추이"
+    "latencyTrend": "평균 소요 시간 추이",
+    "checkTypes": {
+      "chat": "채팅",
+      "embeddings": "임베딩",
+      "tool_calling": "도구 호출",
+      "json_schema": "JSON Schema"
+    },
+    "sseBadge": "SSE",
+    "metricTtft": "TTFT {value} ms",
+    "metricTps": "{value} tok/s",
+    "metricTokensPair": "{input} / {output} tok",
+    "metricTokensInput": "{input} tok",
+    "avgTtft": "평균 TTFT",
+    "avgTps": "평균 속도",
+    "ttftTrend": "TTFT 추이",
+    "backToList": "AI 모델 목록으로 돌아가기",
+    "modelNotFound": "AI 모델을 찾을 수 없거나 비공개 상태입니다",
+    "viewDetails": "상세 보기",
+    "latestCheck": "최근 확인",
+    "latestLatency": "최근 지연 시간",
+    "latestTtft": "최근 TTFT",
+    "latestTps": "최근 속도"
   },
   "subscriptions": {
     "websites": "구독 웹사이트",
@@ -563,5 +623,24 @@
     "availabilityShort": "소스 {hours}시간",
     "railLabel": "최근 수신한 관측 {count}건",
     "railEmpty": "수신한 관측이 아직 없습니다"
+  },
+  "incidents": {
+    "activeTitle": "진행 중인 인시던트",
+    "resolvedTitle": "최근 해결된 인시던트",
+    "affectedMonitors": "영향 대상",
+    "showTimeline": "전체 타임라인 보기 ({n})",
+    "hideTimeline": "타임라인 접기",
+    "status": {
+      "investigating": "조사 중",
+      "identified": "원인 파악",
+      "monitoring": "모니터링 중",
+      "resolved": "해결됨"
+    },
+    "impact": {
+      "none": "영향 없음",
+      "minor": "경미함",
+      "major": "심각함",
+      "critical": "치명적 장애"
+    }
   }
 }

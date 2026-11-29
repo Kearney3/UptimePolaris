@@ -48,13 +48,13 @@ export interface Monitor {
   id: number;
   name: string;
   sendUrl: number; // 0: no, 1: yes / 0 否，1 是
-  type: import('../../../shared/probe-capabilities').ActiveProbeType | 'push' | 'agent';
+  type: import('../../../shared/backend-capabilities').MonitorType;
   url?: string;
   /** One badge per enabled expiry add-on with a completed reading. / 每个已启用且完成读取的到期附加项对应一个标记。 */
   expiryBadges?: ExpiryBadge[];
   /** Latest DNS add-on result supplied by the Worker. / Worker 提供的最新 DNS 附加项结果。 */
   dns?: DnsBadge;
-  source?: 'worker' | 'server' | 'agent';
+  source?: 'worker' | 'server' | 'agent' | 'multi';
   sourceId?: string;
   sourceName?: string | null;
   sourceAvailable?: boolean;

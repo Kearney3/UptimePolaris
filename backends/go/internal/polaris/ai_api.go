@@ -28,6 +28,8 @@ func aiView(kind string, row Object) Object {
 	}
 	if kind == "models" {
 		view["request"] = aiModelRequestOptions(row)
+		view["checkType"], view["stream"] = aiCheckType(aiModelRequestOptions(row)), aiModelRequestOptions(row)["stream"] == true
+		view["inputPricePerMillion"], view["outputPricePerMillion"] = row["inputPricePerMillion"], row["outputPricePerMillion"]
 	}
 	return view
 }
@@ -249,6 +251,14 @@ func (a *App) aiSave(w http.ResponseWriter, r *http.Request, kind string, create
 			if input["request"] == nil {
 				input["request"] = aiModelRequestOptions(previous)
 			}
+			if err := aiCheckError(object(input["request"]), str(channel, "protocol")); err != nil {
+				return err
+			}
+			for _, key := range []string{"inputPricePerMillion", "outputPricePerMillion"} {
+				if _, present := input[key]; !present {
+					input[key] = previous[key]
+				}
+			}
 		}
 		if kind == "channels" {
 			if input["notificationChannelIds"] == nil {
@@ -268,14 +278,20 @@ func (a *App) aiSave(w http.ResponseWriter, r *http.Request, kind string, create
 				input["notificationEnabled"] = previous["notificationEnabled"] != false
 			}
 		}
-		if kind == "channels" && input["protocol"] == "gemini" {
+		if kind == "channels" {
 			models, err := tx.list("ai_model")
 			if err != nil {
 				return err
 			}
 			for _, model := range models {
-				if model["channelId"] == id && !validAIModelID("gemini", str(model, "modelId")) {
+				if model["channelId"] != id {
+					continue
+				}
+				if !validAIModelID(str(input, "protocol"), str(model, "modelId")) {
 					return failure("invalid_ai_model_id", 400)
+				}
+				if err := aiCheckError(aiModelRequestOptions(model), str(input, "protocol")); err != nil {
+					return err
 				}
 			}
 		}
@@ -436,7 +452,12 @@ func (a *App) aiCheck(w http.ResponseWriter, r *http.Request, modelCheck bool) e
 	if err = a.store.mutate(r.Context(), read); err != nil {
 		return err
 	}
-	respond(w, 200, Object{"result": Object{"kind": kind, "checkedAt": time.Now().Unix(), "revision": revision, "channelRevision": channelRevision,
-		"outcome": result.Outcome, "statusCode": result.StatusCode, "latencyMs": result.LatencyMS}})
+	view := Object{"kind": kind, "checkedAt": time.Now().Unix(), "revision": revision, "channelRevision": channelRevision, "outcome": result.Outcome, "statusCode": result.StatusCode, "latencyMs": result.LatencyMS}
+	if modelCheck {
+		for key, value := range result.performance() {
+			view[key] = value
+		}
+	}
+	respond(w, 200, Object{"result": view})
 	return nil
 }

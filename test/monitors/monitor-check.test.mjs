@@ -38,6 +38,17 @@ let pairReads = 0;
 let pairGate;
 let releasePair;
 let heldProbe;
+let heldConfiguration;
+const commit = D1Adapter.prototype.commit;
+D1Adapter.prototype.commit = async function(writes) {
+  if (heldConfiguration && writes.some(write => write.sql.startsWith('UPDATE monitors SET') && write.params?.at(-1) === heldConfiguration.id)) {
+    const held = heldConfiguration;
+    heldConfiguration = null;
+    held.started();
+    await held.wait;
+  }
+  return commit.call(this, writes);
+};
 const queryOne = D1Adapter.prototype.queryOne;
 D1Adapter.prototype.queryOne = async function(sql, params) {
   const result = await queryOne.call(this, sql, params);
@@ -78,6 +89,28 @@ export default {
       return json({ now: clock });
     }
     if (p === '/__tick') return json(await runTick(env, Math.floor(Date.now() / 1000)));
+    if (p === '/__dependency-race') {
+      const params = new URL(req.url).searchParams;
+      const child = params.get('child');
+      const parent = params.get('parent');
+      let started, release;
+      const ready = new Promise(resolve => { started = resolve; });
+      heldConfiguration = { id: child, started, wait: new Promise(resolve => { release = resolve; }) };
+      const update = (id, parentId) => api.fetch(new Request('http://localhost/api/monitors/' + id, {
+        method: 'PUT', headers: { authorization: 'Bearer ' + env.ADMIN_TOKEN, 'content-type': 'application/json' },
+        body: JSON.stringify({ options_json: { alert_parent_monitor_id: parentId } }),
+      }), env, ctx);
+      const checking = update(child, parent);
+      await ready;
+      let changed;
+      try {
+        changed = params.get('mode') === 'delete'
+          ? await api.fetch(new Request('http://localhost/api/monitors/' + parent, { method: 'DELETE', headers: { authorization: 'Bearer ' + env.ADMIN_TOKEN } }), env, ctx)
+          : await update(parent, child);
+      } finally { release(); }
+      const response = await checking;
+      return json({ mutation: changed.status, check: response.status, body: await response.json() });
+    }
     if (p === '/__lifecycle') {
       const params = new URL(req.url).searchParams;
       const id = params.get('id');
@@ -626,6 +659,238 @@ for (const mode of ['delete', 'pause', 'change']) {
   check(`${mode} supersedes the in-flight check`, result.json.check === 409 && result.json.body.error === 'monitor_changed', result);
   check(`${mode} writes no live state`, await liveEntry(id) === undefined);
   check(`${mode} writes no ring history`, await count('SELECT COUNT(*) AS n FROM heartbeat_ring WHERE id=?', id) === 0);
+}
+
+console.log('\nper-monitor alert options round-trip and reject invalid values');
+for (const type of ['http', 'push']) {
+  const options = { alert_fail_threshold: 2, alert_recovery_threshold: 2, alert_repeat_interval_sec: 60 };
+  const body = { name: `alert options ${type}`, type, target: type === 'http' ? 'https://example.test' : '', options_json: options };
+  const created = await req('/api/monitors', { method: 'POST', headers: authed, body: JSON.stringify(body) });
+  assert.equal(created.status, 201, JSON.stringify(created));
+  const id = created.json.id;
+  for (const [field, min, max] of [['alert_fail_threshold', 1, 10], ['alert_recovery_threshold', 1, 10], ['alert_repeat_interval_sec', 0, 604800]]) {
+    for (const value of [null, true, '2', [], {}, min - 1, max + 1, 1.5]) {
+      for (const [method, path] of [['POST', '/api/monitors'], ['PUT', `/api/monitors/${id}`], ['POST', '/api/monitors/check']]) {
+        const invalid = await req(path, { method, headers: authed, body: JSON.stringify({ ...body, options_json: { [field]: value } }) });
+        assert.equal(invalid.status, 400, JSON.stringify(invalid));
+        assert.equal(invalid.json.error, `${field}_invalid`);
+      }
+    }
+    for (const value of [min, max]) {
+      const saved = await req(`/api/monitors/${id}`, { method: 'PUT', headers: authed, body: JSON.stringify({ options_json: JSON.stringify({ [field]: value }) }) });
+      assert.equal(saved.status, 200, JSON.stringify(saved));
+    }
+  }
+  await req(`/api/monitors/${id}`, { method: 'PUT', headers: authed, body: JSON.stringify({ name: 'keep alert options' }) });
+  const listed = await req('/api/monitors', { headers: authed });
+  assert.deepEqual(JSON.parse(listed.json.monitors.find(row => row.id === id).options_json), { alert_repeat_interval_sec: 604800 });
+  await req(`/api/monitors/${id}`, { method: 'PUT', headers: authed, body: JSON.stringify({ options_json: {} }) });
+  const reset = await db.prepare('SELECT options_json FROM monitors WHERE id=?').bind(id).first();
+  assert.equal(JSON.parse(reset.options_json).alert_repeat_interval_sec, undefined);
+}
+
+console.log('\nper-monitor thresholds and repeat intervals on manual and scheduled checks');
+{
+  const selected = await req('/api/notifications', { method: 'POST', headers: authed, body: JSON.stringify({ name: 'alert policy route', type: 'webhook', config: { url: 'https://hooks.example.test/policy' } }) });
+  assert.equal(selected.status, 201, JSON.stringify(selected));
+  const channelId = selected.json.id;
+  const options = { alert_fail_threshold: 2, alert_recovery_threshold: 2, alert_repeat_interval_sec: 60, notificationChannelIds: [channelId] };
+  await seedMonitor('alert-policy', { options_json: JSON.stringify(options) });
+  const at = async time => req('/__clock?at=' + encodeURIComponent(`2026-10-27T${time}Z`));
+  const reading = async (mode, status, notified) => {
+    await plan(mode);
+    const result = await req('/api/monitors/alert-policy/check', { method: 'POST', headers: authed });
+    assert.equal(result.status, 200, JSON.stringify(result));
+    assert.equal(result.json.status, status);
+    assert.equal(result.json.notified, notified);
+    return result.json;
+  };
+  await at('08:00:00');
+  await reading('down', 4, false);
+  await reading('down', 0, true);
+  await at('08:00:59');
+  await reading('down', 0, false);
+  await at('08:01:00');
+  assert.equal((await reading('down', 0, true)).event, false);
+  await reading('ok', 0, false);
+  await reading('down', 0, false);
+  await reading('ok', 0, false);
+  await reading('ok', 1, true);
+  const pending = await db.prepare("SELECT channel_id, payload_json FROM pending_notifications WHERE event_id LIKE 'alert-policy:%'").all();
+  assert.equal(pending.results.length, 3);
+  assert.ok(pending.results.every(row => row.channel_id === channelId));
+  assert.equal(pending.results.filter(row => JSON.parse(row.payload_json).event.eventKey === 'repeat').length, 1);
+
+  await seedMonitor('scheduled-alert-policy', { interval_sec: 60, options_json: JSON.stringify(options) });
+  await plan('down');
+  await req('/__tick');
+  assert.equal((await liveEntry('scheduled-alert-policy')).st, 4);
+  await at('08:02:00');
+  await req('/__tick');
+  assert.equal((await liveEntry('scheduled-alert-policy')).st, 0);
+  await plan('ok');
+  await at('08:03:00');
+  await req('/__tick');
+  assert.equal((await liveEntry('scheduled-alert-policy')).st, 0);
+  await at('08:04:00');
+  await req('/__tick');
+  assert.equal((await liveEntry('scheduled-alert-policy')).st, 1);
+
+  await seedMonitor('push-alert-policy', { type: 'push', target: '', push_token: 'push-policy-token', options_json: JSON.stringify(options) });
+  const push = async status => req('/api/public/push/push-alert-policy', { method: 'POST', headers: { authorization: 'Bearer push-policy-token', 'content-type': 'application/json' }, body: JSON.stringify({ status }) });
+  await push(0);
+  await at('08:05:00');
+  await req('/__tick');
+  assert.equal((await liveEntry('push-alert-policy')).st, 4);
+  await at('08:06:00');
+  await req('/__tick');
+  assert.equal((await liveEntry('push-alert-policy')).st, 0);
+  await push(1);
+  await at('08:07:00');
+  await req('/__tick');
+  assert.equal((await liveEntry('push-alert-policy')).successes, 1);
+  await at('08:08:00');
+  await req('/__tick');
+  assert.equal((await liveEntry('push-alert-policy')).st, 0);
+  assert.equal((await liveEntry('push-alert-policy')).successes, 1);
+  await push(1);
+  await at('08:09:00');
+  await req('/__tick');
+  assert.equal((await liveEntry('push-alert-policy')).st, 1);
+
+  await db.prepare("INSERT INTO agents(id,name,token,created_at,updated_at) VALUES('alert-agent','Alert Agent','alert-agent-token',1,1)").run();
+  await db.prepare('INSERT INTO machine_live(agent_id,reported_at,updated_at,report_interval_secs,cpu_usage) VALUES(?,?,?,?,?)')
+    .bind('alert-agent', Date.parse('2026-10-27T08:00:00Z') / 1000, 1, 30, 10).run();
+  const agentCreated = await req('/api/monitors', { method: 'POST', headers: authed, body: JSON.stringify({ name: 'Agent alert policy', type: 'agent', agent_id: 'alert-agent', interval_sec: 60, options_json: options }) });
+  assert.equal(agentCreated.status, 201, JSON.stringify(agentCreated));
+  const agentId = agentCreated.json.id;
+  await at('08:10:00');
+  await req('/__tick');
+  assert.equal((await liveEntry(agentId)).st, 4);
+  await at('08:11:00');
+  await req('/__tick');
+  assert.equal((await liveEntry(agentId)).st, 0);
+  await db.prepare('UPDATE machine_live SET reported_at=? WHERE agent_id=?').bind(Date.parse('2026-10-27T08:11:30Z') / 1000, 'alert-agent').run();
+  await at('08:12:00');
+  await req('/__tick');
+  assert.equal((await liveEntry(agentId)).st, 0);
+  assert.equal((await liveEntry(agentId)).successes, 1);
+  const publicState = await req('/api/public/monitors', { headers: authed });
+  const publicAgent = publicState.json.monitorGroups.flatMap(group => group.monitorList).find(row => row.name === 'Agent alert policy');
+  assert.equal(publicState.json.data.heartbeatList[String(publicAgent.id)].at(-1).status, 0);
+  await at('08:12:01');
+  await req('/__tick');
+  assert.equal((await liveEntry(agentId)).successes, 1);
+  await db.prepare('UPDATE machine_live SET reported_at=? WHERE agent_id=?').bind(Date.parse('2026-10-27T08:12:30Z') / 1000, 'alert-agent').run();
+  await at('08:13:00');
+  await req('/__tick');
+  assert.equal((await liveEntry(agentId)).st, 1);
+}
+
+console.log('\nparent dependencies: CRUD validation, suppression, release and deletion');
+{
+  const call = (method, path, body) => req(path, { method, headers: authed, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
+  const create = async (type, options = {}, extra = {}) => {
+    const result = await call('POST', '/api/monitors', { name: `dependency ${type}`, type, target: 'https://example.test/health', options_json: options, ...extra });
+    assert.equal(result.status, 201, JSON.stringify(result));
+    return result.json.id;
+  };
+  const parent = await create('push');
+  const child = await create('http', { alert_parent_monitor_id: parent, alert_fail_threshold: 1, alert_repeat_interval_sec: 60 });
+  const grandchild = await create('push', { alert_parent_monitor_id: child });
+  const fixtures = JSON.parse(readFileSync('test/monitors/fixtures/monitor-alert-parents.json', 'utf8'));
+  for (const type of ['http', 'push']) {
+    for (const value of fixtures.invalid) {
+      for (const options of [{ alert_parent_monitor_id: value }, JSON.stringify({ alert_parent_monitor_id: value })]) {
+        for (const [method, path] of [['POST', '/api/monitors'], ['PUT', `/api/monitors/${child}`]]) {
+          const result = await call(method, path, { name: 'invalid dependency', type, target: 'https://example.test', options_json: options });
+          assert.equal(result.status, 400, JSON.stringify(result));
+          assert.equal(result.json.error, 'alert_parent_monitor_id_invalid');
+        }
+      }
+    }
+  }
+  for (const [method, path, parentId, error] of [
+    ['PUT', `/api/monitors/${parent}`, parent, 'alert_parent_monitor_cycle'],
+    ['PUT', `/api/monitors/${parent}`, child, 'alert_parent_monitor_cycle'],
+    ['PUT', `/api/monitors/${parent}`, grandchild, 'alert_parent_monitor_cycle'],
+    ['PUT', `/api/monitors/${parent}`, 'missing-parent', 'alert_parent_monitor_not_found'],
+    ['POST', '/api/monitors', 'missing-parent', 'alert_parent_monitor_not_found'],
+  ]) {
+    const result = await call(method, path, { name: 'dependency graph', type: 'push', options_json: { alert_parent_monitor_id: parentId } });
+    assert.equal(result.status, 400, JSON.stringify(result));
+    assert.equal(result.json.error, error);
+  }
+  const credentials = await call('POST', '/api/monitors/push-credentials');
+  const selfCreate = await call('POST', '/api/monitors', { name: 'self dependency', type: 'push', push_credentials: credentials.json, options_json: { alert_parent_monitor_id: credentials.json.id } });
+  assert.equal(selfCreate.status, 400, JSON.stringify(selfCreate));
+  assert.equal(selfCreate.json.error, 'alert_parent_monitor_cycle');
+  for (const mode of ['cycle', 'delete']) {
+    const a = await create('push');
+    const b = await create('push');
+    const race = await req('/__dependency-race?' + new URLSearchParams({ child: a, parent: b, mode }));
+    assert.equal(race.json.mutation, 200, JSON.stringify(race));
+    assert.equal(race.json.check, 400, JSON.stringify(race));
+    assert.equal(race.json.body.error, mode === 'cycle' ? 'alert_parent_monitor_cycle' : 'alert_parent_monitor_not_found');
+    const unchanged = await db.prepare('SELECT options_json FROM monitors WHERE id=?').bind(a).first();
+    assert.equal(JSON.parse(unchanged.options_json).alert_parent_monitor_id, undefined);
+  }
+  assert.equal((await call('PUT', `/api/monitors/${child}`, { name: 'dependency preserved' })).status, 200);
+  const listed = await req('/api/monitors', { headers: authed });
+  assert.equal(JSON.parse(listed.json.monitors.find(row => row.id === child).options_json).alert_parent_monitor_id, parent);
+
+  const putLive = async (id, entry) => {
+    const current = await db.prepare("SELECT json FROM live_state WHERE id='all'").first();
+    await db.prepare("UPDATE live_state SET json=? WHERE id='all'").bind(JSON.stringify({ ...JSON.parse(current.json), [id]: entry })).run();
+  };
+  const downEntry = { st: 0, stable_st: 0, ts: Date.parse('2026-10-28T08:00:00Z') / 1000, v: 1, code: 500, msg: 'down', fails: 1 };
+  const at = async time => req('/__clock?at=' + encodeURIComponent(`2026-10-28T${time}Z`));
+  await at('08:00:00');
+  await putLive(parent, downEntry);
+  await plan('down');
+  const held = await call('POST', `/api/monitors/${child}/check`);
+  assert.equal(held.status, 200, JSON.stringify(held));
+  assert.equal(held.json.status, 0);
+  assert.equal(held.json.notified, false);
+  assert.equal((await liveEntry(child)).alert_pending, true);
+  assert.equal((await liveEntry(child)).last_alert_at, undefined);
+  assert.equal((await eventsFor(child)).length, 1);
+  assert.equal((await ringFor(child)).length, 1);
+  await putLive(parent, { ...downEntry, st: 1 });
+  await at('08:00:01');
+  const released = await call('POST', `/api/monitors/${child}/check`);
+  assert.equal(released.json.notified, true, JSON.stringify(released));
+  assert.equal((await liveEntry(child)).alert_pending, undefined);
+  const lastAlert = (await liveEntry(child)).last_alert_at;
+  assert.equal((await call('POST', `/api/monitors/${child}/check`)).json.notified, false);
+
+  await putLive(parent, downEntry);
+  await at('08:01:01');
+  assert.equal((await call('POST', `/api/monitors/${child}/check`)).json.notified, false);
+  assert.equal((await liveEntry(child)).last_alert_at, lastAlert);
+  assert.equal((await liveEntry(child)).alert_pending, true);
+  assert.equal((await call('DELETE', `/api/monitors/${parent}`)).status, 200);
+  const saved = await db.prepare('SELECT options_json FROM monitors WHERE id=?').bind(child).first();
+  assert.deepEqual(JSON.parse(saved.options_json), { alert_fail_threshold: 1, alert_repeat_interval_sec: 60 });
+  const savedGrandchild = await db.prepare('SELECT options_json FROM monitors WHERE id=?').bind(grandchild).first();
+  assert.equal(JSON.parse(savedGrandchild.options_json).alert_parent_monitor_id, child);
+  assert.equal((await call('POST', `/api/monitors/${child}/check`)).json.notified, true);
+  assert.equal((await call('PUT', `/api/monitors/${grandchild}`, { options_json: {} })).status, 200);
+  const reset = await db.prepare('SELECT options_json FROM monitors WHERE id=?').bind(grandchild).first();
+  assert.equal(JSON.parse(reset.options_json).alert_parent_monitor_id, undefined);
+
+  const tickParent = await create('http', { alert_fail_threshold: 1 });
+  const tickChild = await create('http', { alert_fail_threshold: 1, alert_parent_monitor_id: tickParent, notificationChannelIds: [] });
+  await at('08:02:00');
+  await req('/__tick');
+  assert.equal((await liveEntry(tickParent)).st, 0);
+  assert.equal((await liveEntry(tickChild)).st, 0);
+  assert.equal((await liveEntry(tickChild)).alert_pending, true);
+  await call('PUT', `/api/monitors/${tickParent}`, { active: false });
+  await at('08:03:00');
+  await req('/__tick');
+  assert.equal((await liveEntry(tickChild)).alert_pending, undefined);
+  assert.equal((await liveEntry(tickChild)).last_alert_at, Date.parse('2026-10-28T08:03:00Z') / 1000);
 }
 
 await mf.dispose();

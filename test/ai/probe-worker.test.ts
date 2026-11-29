@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import './checks-worker.test';
 import { readFileSync } from 'node:fs';
 import { probeAiModel, probeAiChannel } from '../../backends/worker/src/lib/ai/probe';
 import type { AiProtocol } from '../../shared/ai-probe';

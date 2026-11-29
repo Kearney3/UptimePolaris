@@ -543,7 +543,12 @@ export function AgentDetailContent({ numId, monitorName, target }: AgentDetailCo
               桌面尺寸再由 `lg:` 规则覆盖。
             */}
             <CardBody className="grid grid-cols-1 gap-6 px-5 py-5 lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)] lg:gap-8">
-              <div className="grid grid-cols-1 gap-x-8 gap-y-5 sm:grid-cols-2">
+              <div
+                className={clsx(
+                  'grid grid-cols-1 gap-x-8 gap-y-5',
+                  (live?.public_ip?.trim() || live?.isp?.trim() || live?.region?.trim() || live?.transport?.trim()) && 'sm:grid-cols-2',
+                )}
+              >
                 <section className="flex flex-col gap-2">
                   <h2 className="text-tiny font-medium tracking-wide text-default-400 uppercase">
                     {t('detail.machine')}
@@ -560,30 +565,40 @@ export function AgentDetailContent({ numId, monitorName, target }: AgentDetailCo
                     <VirtChip virt={live?.virtualization} t={t} />
                   </InfoRow>
                 </section>
-                <section className="flex flex-col gap-2">
-                  <h2 className="text-tiny font-medium tracking-wide text-default-400 uppercase">
-                    {t('detail.networkLocation')}
-                  </h2>
-                  <InfoRow label={t('detail.publicIp')} value={live?.public_ip ?? '—'} />
-                  <InfoRow label={t('detail.isp')} value={live?.isp ?? '—'} />
-                  <InfoRow label={t('detail.region')} value={live?.region ?? '—'} />
-                  {/* Display the reported transport without inferring why WebSocket is unavailable. / 显示上报的传输方式，不推测 WebSocket 不可用的原因。 */}
-                  <InfoRow label={t('detail.transport')}>
-                    <Chip
-                      size="sm"
-                      variant="flat"
-                      className={clsx(
-                        'font-mono',
-                        live?.transport === 'http' ? 'text-warning' : 'text-default-600',
-                      )}
-                    >
-                      {live?.transport ? live.transport.toUpperCase() : t('detail.unknown')}
-                    </Chip>
-                  </InfoRow>
-                  {live?.transport === 'http' ? (
-                    <p className="text-tiny text-warning">{t('detail.transportFallback')}</p>
-                  ) : null}
-                </section>
+                {live?.public_ip?.trim() || live?.isp?.trim() || live?.region?.trim() || live?.transport?.trim() ? (
+                  <section className="flex flex-col gap-2">
+                    <h2 className="text-tiny font-medium tracking-wide text-default-400 uppercase">
+                      {t('detail.networkLocation')}
+                    </h2>
+                    {live?.public_ip?.trim() ? (
+                      <InfoRow label={t('detail.publicIp')} value={live.public_ip.trim()} />
+                    ) : null}
+                    {live?.isp?.trim() ? (
+                      <InfoRow label={t('detail.isp')} value={live.isp.trim()} />
+                    ) : null}
+                    {live?.region?.trim() ? (
+                      <InfoRow label={t('detail.region')} value={live.region.trim()} />
+                    ) : null}
+                    {/* Display the reported transport without inferring why WebSocket is unavailable. / 显示上报的传输方式，不推测 WebSocket 不可用的原因。 */}
+                    {live?.transport?.trim() ? (
+                      <InfoRow label={t('detail.transport')}>
+                        <Chip
+                          size="sm"
+                          variant="flat"
+                          className={clsx(
+                            'font-mono',
+                            live.transport === 'http' ? 'text-warning' : 'text-default-600',
+                          )}
+                        >
+                          {live.transport.toUpperCase()}
+                        </Chip>
+                      </InfoRow>
+                    ) : null}
+                    {live?.transport === 'http' ? (
+                      <p className="text-tiny text-warning">{t('detail.transportFallback')}</p>
+                    ) : null}
+                  </section>
+                ) : null}
               </div>
 
               {/*
@@ -736,6 +751,7 @@ export function AgentDetailContent({ numId, monitorName, target }: AgentDetailCo
                     label={t('detail.network')}
                     color="warning"
                     yMax="auto"
+                    yAxisWidth={72}
                     formatValue={formatNetworkTooltip}
                     formatY={formatNetworkAxis}
                   />

@@ -209,6 +209,19 @@ func rolling(points []reading, now, interval int64) (any, float64) {
 }
 
 func (a *App) source(ctx context.Context, m, live Object) Object {
+	if multiProbe(m) {
+		available := live != nil && boolean(live["source_available"]) && time.Now().Unix()-integer(live, "ts") <= probeMaxAge(m)
+		healthy := false
+		for _, node := range checkNodes(m) {
+			state, err := a.probeNodeState(ctx, m, node, time.Now().Unix())
+			if err == nil && state["reason"] == nil {
+				healthy = true
+				break
+			}
+		}
+		available = available && healthy
+		return Object{"source": "multi", "source_available": available, "source_pending": !available, "source_last_observed_at": live["ts"]}
+	}
 	kind, id := checkSource(m)
 	out := Object{"source": kind, "source_available": true, "source_pending": false, "source_last_observed_at": nil}
 	if str(m, "type") == "push" || str(m, "type") == "agent" {
@@ -252,7 +265,7 @@ func (a *App) overview(w http.ResponseWriter, r *http.Request) error {
 			return e
 		}
 		days := a.history(r.Context(), str(m, "id"), points)
-		row := clone(m)
+		row := middlewareMonitorView(clone(m))
 		row["tags"] = a.tags(r.Context(), "tag", stringsOf(m["tag_ids"]))
 		delete(row, "tag_ids")
 		row["st"] = nil
@@ -597,10 +610,13 @@ func (a *App) publicMonitors(w http.ResponseWriter, r *http.Request) error {
 			entry["dns"] = row["dns"]
 		}
 		source, _ := checkSource(m)
+		if multiProbe(m) {
+			source = "multi"
+		}
 		if str(m, "type") != "push" && str(m, "type") != "agent" {
 			entry["source"] = source
 			entry["sourceAvailable"] = row["source_available"]
-			if source == "agent" {
+			if source == "agent" || source == "multi" {
 				entry["sourcePending"] = row["source_pending"]
 				entry["sourceLastObservedAt"] = row["source_last_observed_at"]
 			}
@@ -676,7 +692,12 @@ func (a *App) publicMonitorDetail(w http.ResponseWriter, r *http.Request) error 
 		return e
 	}
 	if r.URL.Path == "/api/public/status/detail" {
-		respond(w, 200, Object{"id": selected["id"], "days": row["days"]})
+		detail, err := a.monitorProbeDetail(r.Context(), selected, time.Now().Unix(), true)
+		if err != nil {
+			return err
+		}
+		detail["id"], detail["days"] = selected["id"], row["days"]
+		respond(w, 200, detail)
 		return nil
 	}
 	if strings.HasPrefix(r.URL.Path, "/api/recent/") {
@@ -690,6 +711,25 @@ func (a *App) publicMonitorDetail(w http.ResponseWriter, r *http.Request) error 
 	}
 	row["uuid"] = selected["id"]
 	row["id"] = selected["num_id"]
+	detail, err := a.monitorProbeDetail(r.Context(), selected, time.Now().Unix(), true)
+	if err != nil {
+		return err
+	}
+	for key, value := range detail {
+		row[key] = value
+	}
+	if multiProbe(selected) {
+		available := false
+		for _, node := range detail["probe_nodes"].([]Object) {
+			available = available || boolean(node["available"])
+		}
+		if !available {
+			row["source_available"], row["v"], row["uptime"], row["msg"] = false, nil, nil, "source unavailable"
+		}
+	}
+	if multiProbe(selected) && !boolean(row["source_available"]) {
+		row["st"] = 4
+	}
 	respond(w, 200, row)
 	return nil
 }

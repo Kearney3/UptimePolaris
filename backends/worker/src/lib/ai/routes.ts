@@ -10,6 +10,7 @@ import { fetchAiModels, probeAiChannel, probeAiModel } from './probe';
 import { AiStore, aiStorageError, channelView } from './store';
 import { AiError, aiObject, aiRevision, channelInput, modelInput } from './validation';
 import { aiHistory, aiHistoryDays, publicAiModel } from './history';
+import { aiPerformance } from '../../../../../shared/ai-check';
 
 export const aiRoutes = new Hono<{ Bindings: Env }>();
 aiRoutes.use('/api/admin/ai/*', bodyLimit({ maxSize: 262144, onError: c => c.json({ error: 'invalid_request' }, 400) }));
@@ -106,5 +107,5 @@ aiRoutes.post('/api/admin/ai/models/:id/check', async c => {
   const apiKey = await decryptAiCredential(channel.credential_ciphertext, channel.id, c.env.ADMIN_TOKEN);
   const result = await probeAiModel({ protocol: channel.protocol, baseUrl: channel.base_url, headers: await decryptAiHeaders(channel.headers_ciphertext, channel.id, c.env.ADMIN_TOKEN), apiKey, model: model.modelId, request: model.request, timeoutMs: model.timeoutMs });
   if ((await store.model(model.id)).revision !== revision || (await store.channel(channel.id)).revision !== channelRevision) throw new AiError('revision_conflict', 409);
-  return c.json({ result: { outcome: result.outcome, statusCode: result.statusCode, latencyMs: result.latencyMs, kind: 'model', checkedAt: Math.floor(Date.now() / 1000), revision, channelRevision } satisfies AiManualResult });
+  return c.json({ result: { ...aiPerformance(result), outcome: result.outcome, statusCode: result.statusCode, latencyMs: result.latencyMs, kind: 'model', checkedAt: Math.floor(Date.now() / 1000), revision, channelRevision } satisfies AiManualResult });
 });

@@ -3,6 +3,8 @@
 import { buildReading, notificationTransition, transitionMessage } from '../../backends/worker/src/lib/jobs/tick.ts';
 import { worstStatus } from '../../backends/worker/src/lib/check/run';
 import { UP, DOWN, WARN, PENDING, MAX_RETRIES } from '../../backends/worker/src/types.ts';
+import './alert-policy.test';
+import './alert-parents.test';
 
 let pass = 0;
 let fail = 0;

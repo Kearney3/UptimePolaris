@@ -39,10 +39,11 @@ function render(monitorGroups, { isFiltering = false, searchTerm = '', filterSta
     '@/components/status-page/monitor-filters': filters,
     '@/components/status-page/MonitorFilterContext': { useMonitorFilters: () => ({ isFiltering, searchTerm, filterStatus, searchInGroup }) },
     '@/components/status-page/StatusHero': { StatusHero: 'StatusHero' },
+    '@/components/status-page/PublicIncidents': { PublicActiveIncidents: 'PublicActiveIncidents', PublicResolvedIncidents: 'PublicResolvedIncidents' },
     '@/components/status-page/Toolbar': { Toolbar: 'Toolbar' },
     '@/components/status-page/useRefreshTimer': { useRefreshTimer: () => ({}) },
     '@/components/status-page/useStatusPageData': {
-      useConfig: () => ({}), usePublicAiModels: () => ({}),
+      useConfig: () => ({}), usePublicAiModels: () => ({}), usePublicIncidents: () => ({ data: { incidents: [] }, mutate: async () => undefined }),
       useMonitorData: () => ({ monitorGroups, monitoringData: { heartbeatList: { 1: [{ status: 1 }] }, uptimeList: {} }, isLoading: false, isError, receivedAt: null }),
     },
     './AiModels': { filterAiModels: () => [] },

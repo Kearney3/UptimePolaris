@@ -1,6 +1,61 @@
 /* 验证监控输入、状态与读数展示，以及图标选择和缓存版本。
  * Check monitor input, status and reading presentation, icon selection, and cache versions. */
 import { validateAgentOptions, validateTarget, hostOfTarget } from '../../frontend/src/admin/monitors/validation';
+import {
+  ALERT_REPEAT_CUSTOM,
+  buildParentMonitorCandidates,
+  formatRepeatDurationParts,
+  hasCustomAlertPolicy,
+  parseCustomRepeatInput,
+  parseThresholdInput,
+  patchMonitorAlertOptions,
+  pickMonitorAlertOptions,
+  repeatPresetForSeconds,
+} from '../../frontend/src/admin/monitors/alert-policy';
+import { apiErrorMessageKey, ApiError } from '../../frontend/src/api/errors';
+import { groupScheduledMaintenance } from '../../frontend/src/components/status-page/maintenance-schedule';
+import {
+  buildBadgePath,
+  buildBadgeSnippets,
+  buildFeedUrls,
+  buildPrometheusConfig,
+  generateMetricsToken,
+  splitPublicIncidents,
+  validateBadgeLabel,
+  validateIncidentCreateDraft,
+  validateIncidentPatchDraft,
+  validateIncidentUpdateDraft,
+  validateMetricsToken,
+} from '../../frontend/src/lib/status-operations';
+import {
+  HTTP_CHAIN_MAX_STEPS,
+  HTTP_CHAIN_MIN_STEPS,
+  addStepDraft,
+  availableVariablesBeforeStep,
+  createDefaultHttpChainDraft,
+  moveStepDraft,
+  parseHttpChainDraft,
+  parseHttpChainSummary,
+  removeStepDraft,
+  serializeHttpChainOptions,
+} from '../../frontend/src/admin/monitors/http-chain';
+import {
+  createDefaultMiddlewareDraft,
+  middlewareTargetPlaceholder,
+  parseMiddlewareDraft,
+  parseMiddlewareSummary,
+  serializeMiddlewareOptions,
+} from '../../frontend/src/admin/monitors/middleware';
+import {
+  normalizeMultiProbeForType,
+  parseMultiProbeOptions,
+  stripMultiProbeOptions,
+  switchToMultiProbe,
+  switchToSingleProbe,
+  toggleMultiProbeNode,
+  updateMultiProbeOptions,
+  validateMultiProbeSelection,
+} from '../../frontend/src/admin/monitors/multi-probe';
 import { readingLabel, toneForStatus } from '../../frontend/src/admin/monitors/presentation';
 import { getMonitorStatusKey, selectSystemStatus } from '../../frontend/src/lib/monitor-status.ts';
 import { filterMonitorByStatus } from '../../frontend/src/components/status-page/monitor-filters.ts';
@@ -187,6 +242,619 @@ eq(
   'a blank candidate is skipped, not rendered as an empty src',
   resolveSiteIconUrl({ icon: '', iconCandidates: ['', 'https://cdn.example/third.svg'] }),
   'https://cdn.example/third.svg',
+);
+
+console.log('\nmonitor alert policy - serialization, cycle filtering, and error mapping');
+
+eq(
+  'patchMonitorAlertOptions preserves unrelated keys and omits cleared/zero alert fields',
+  JSON.parse(
+    patchMonitorAlertOptions(
+      JSON.stringify({ headers: { 'X-Test': '1' }, alert_fail_threshold: 3, alert_parent_monitor_id: 'm1', alert_repeat_interval_sec: 900 }),
+      { alert_fail_threshold: 4, alert_recovery_threshold: 2, alert_repeat_interval_sec: 0, alert_parent_monitor_id: undefined },
+    ),
+  ),
+  { headers: { 'X-Test': '1' }, alert_fail_threshold: 4, alert_recovery_threshold: 2 },
+);
+
+eq(
+  'pickMonitorAlertOptions extracts defined alert keys cleanly',
+  pickMonitorAlertOptions({ headers: {}, alert_fail_threshold: 2, alert_recovery_threshold: 3, alert_repeat_interval_sec: 3600, alert_parent_monitor_id: 'p1' }),
+  { alert_fail_threshold: 2, alert_recovery_threshold: 3, alert_repeat_interval_sec: 3600, alert_parent_monitor_id: 'p1' },
+);
+
+eq('threshold input allows blank for default', parseThresholdInput(''), { value: undefined, valid: true });
+eq('threshold input accepts 1..10', parseThresholdInput('10'), { value: 10, valid: true });
+eq('threshold input rejects 0 and 11', [parseThresholdInput('0').valid, parseThresholdInput('11').valid], [false, false]);
+eq('custom repeat input validates 1..604800', [parseCustomRepeatInput('60').value, parseCustomRepeatInput('0').valid, parseCustomRepeatInput('604801').valid], [60, false, false]);
+eq('repeatPresetForSeconds maps presets and custom values', [repeatPresetForSeconds(undefined), repeatPresetForSeconds(0), repeatPresetForSeconds(3600), repeatPresetForSeconds(7200)], ['0', '0', '3600', ALERT_REPEAT_CUSTOM]);
+eq('formatRepeatDurationParts picks cleanest unit', [formatRepeatDurationParts(86400), formatRepeatDurationParts(7200), formatRepeatDurationParts(900), formatRepeatDurationParts(90)], [{ unit: 'days', n: 1 }, { unit: 'hours', n: 2 }, { unit: 'minutes', n: 15 }, { unit: 'seconds', n: 90 }]);
+eq('hasCustomAlertPolicy detects defaults vs custom settings', [hasCustomAlertPolicy({}), hasCustomAlertPolicy({ alert_repeat_interval_sec: 0 }), hasCustomAlertPolicy({ alert_parent_monitor_id: 'p1' })], [false, false, true]);
+
+const chain = [
+  { id: 'root', name: 'A Root', options_json: '{}' },
+  { id: 'mid', name: 'B Mid', options_json: JSON.stringify({ alert_parent_monitor_id: 'root' }) },
+  { id: 'leaf', name: 'C Leaf', options_json: JSON.stringify({ alert_parent_monitor_id: 'mid' }) },
+  { id: 'other', name: 'D Other', options_json: '{}' },
+];
+eq(
+  'buildParentMonitorCandidates excludes self and cycle-forming descendants',
+  buildParentMonitorCandidates(chain, 'mid').map((m) => m.id),
+  ['root', 'other'],
+);
+eq(
+  'buildParentMonitorCandidates allows all monitors when creating a new monitor',
+  buildParentMonitorCandidates(chain, undefined).map((m) => m.id),
+  ['root', 'mid', 'leaf', 'other'],
+);
+eq(
+  'validateAgentOptions accepts per-monitor alert policy fields',
+  validateAgentOptions(JSON.stringify({ notificationEnabled: true, notificationChannelIds: [], alert_fail_threshold: 2, alert_recovery_threshold: 2, alert_repeat_interval_sec: 900, alert_parent_monitor_id: 'root' })),
+  true,
+);
+eq(
+  'validateAgentOptions rejects out-of-range alert policy fields',
+  validateAgentOptions(JSON.stringify({ alert_fail_threshold: 11 })),
+  false,
+);
+
+for (const code of [
+  'alert_fail_threshold_invalid',
+  'alert_recovery_threshold_invalid',
+  'alert_repeat_interval_sec_invalid',
+  'alert_parent_monitor_id_invalid',
+  'alert_parent_monitor_not_found',
+  'alert_parent_monitor_cycle',
+]) {
+  eq(`apiErrorMessageKey maps ${code}`, apiErrorMessageKey(new ApiError(code, 400)), `admin.error.${code}`);
+}
+
+console.log('\nmulti-node consensus probe - serialization, validation, and error mapping');
+
+const AGENT_A = '11111111-1111-4111-8111-111111111111';
+const AGENT_B = '22222222-2222-4222-8222-222222222222';
+const AGENT_C = '33333333-3333-4333-8333-333333333333';
+
+const switchedToMulti = switchToMultiProbe(
+  JSON.stringify({ check_source: { type: 'server' }, headers: { 'X-Probe': '1' } }),
+  [{ type: 'server' }, { type: 'agent', agent_id: AGENT_A }],
+  'majority',
+);
+eq('switchToMultiProbe removes check_source and preserves unrelated options', JSON.parse(switchedToMulti), {
+  headers: { 'X-Probe': '1' },
+  check_sources: [{ type: 'server' }, { type: 'agent', agent_id: AGENT_A }],
+  check_consensus: 'majority',
+});
+
+eq('parseMultiProbeOptions detects multi mode and dedupes sources', parseMultiProbeOptions(switchedToMulti), {
+  mode: 'multi',
+  sources: [{ type: 'server' }, { type: 'agent', agent_id: AGENT_A }],
+  consensus: 'majority',
+});
+
+const switchedBackSingle = switchToSingleProbe(switchedToMulti, { type: 'server' });
+eq('switchToSingleProbe strips check_sources and check_consensus', JSON.parse(switchedBackSingle), {
+  headers: { 'X-Probe': '1' },
+  check_source: { type: 'server' },
+});
+
+const toggledAdd = toggleMultiProbeNode([{ type: 'server' }, { type: 'agent', agent_id: AGENT_A }], { type: 'agent', agent_id: AGENT_B });
+eq('toggleMultiProbeNode appends new node', toggledAdd.length, 3);
+const toggledRemove = toggleMultiProbeNode(toggledAdd, { type: 'agent', agent_id: AGENT_A });
+eq('toggleMultiProbeNode removes existing node', toggledRemove, [{ type: 'server' }, { type: 'agent', agent_id: AGENT_B }]);
+
+const updatedStrategy = updateMultiProbeOptions(switchedToMulti, { check_consensus: 'all_down' });
+eq('updateMultiProbeOptions updates consensus cleanly', JSON.parse(updatedStrategy).check_consensus, 'all_down');
+
+const normalizedUdp = normalizeMultiProbeForType(switchedToMulti, 'udp');
+eq('normalizeMultiProbeForType drops local server node for udp', JSON.parse(normalizedUdp).check_sources, [{ type: 'agent', agent_id: AGENT_A }]);
+const normalizedDns = normalizeMultiProbeForType(switchedToMulti, 'dns');
+eq('normalizeMultiProbeForType strips multi-probe options for non-active types', parseMultiProbeOptions(normalizedDns).mode, 'single');
+eq('stripMultiProbeOptions removes multi-probe fields', JSON.parse(stripMultiProbeOptions(switchedToMulti)), { headers: { 'X-Probe': '1' } });
+
+eq('validateMultiProbeSelection accepts valid http multi-node config', validateMultiProbeSelection('http', switchedToMulti, 'server'), null);
+eq('validateMultiProbeSelection rejects <2 nodes', validateMultiProbeSelection('http', JSON.stringify({ check_sources: [{ type: 'server' }], check_consensus: 'majority' }), 'server'), 'check_sources_count_invalid');
+eq('validateMultiProbeSelection rejects local server node on udp', validateMultiProbeSelection('udp', switchedToMulti, 'server'), 'agent_source_required');
+eq('validateMultiProbeSelection accepts agent-only udp multi-node config', validateMultiProbeSelection('udp', JSON.stringify({ check_sources: [{ type: 'agent', agent_id: AGENT_A }, { type: 'agent', agent_id: AGENT_C }], check_consensus: 'any_down' }), 'server'), null);
+
+for (const [code, key] of [
+  ['check_sources_required', 'admin.error.check_sources_required'],
+  ['check_source_conflict', 'admin.error.check_source_conflict'],
+  ['check_sources_type_unsupported', 'admin.error.check_sources_type_unsupported'],
+  ['check_sources_invalid', 'admin.error.check_sources_invalid'],
+  ['check_sources_count_invalid', 'admin.error.check_sources_count_invalid'],
+  ['check_sources_duplicate', 'admin.error.check_sources_duplicate'],
+  ['check_consensus_invalid', 'admin.error.check_consensus_invalid'],
+  ['agent_source_required', 'admin.form.agentOnlySourceHint'],
+  ['agent_probe_disabled', 'error.sourceUnavailable'],
+  ['agent_probe_capability_required', 'admin.form.agentUpgrade'],
+  ['agent_offline', 'admin.agents.commandOffline'],
+]) {
+  eq(`apiErrorMessageKey maps ${code}`, apiErrorMessageKey(new ApiError(code, 400)), key);
+}
+
+console.log('\nhttp_chain - serialization, variable references, step helpers, and error mapping');
+
+eq('validateTarget skips top-level target for http_chain', validateTarget('http_chain', ''), null);
+eq('hostOfTarget returns null for http_chain', hostOfTarget('http_chain', 'https://example.com/login'), null);
+
+const defaultChain = createDefaultHttpChainDraft();
+eq('default http_chain draft starts with 2 steps', defaultChain.steps.length, HTTP_CHAIN_MIN_STEPS);
+eq('removeStepDraft enforces minimum of 2 steps', removeStepDraft(defaultChain.steps, 0).length, HTTP_CHAIN_MIN_STEPS);
+
+let grownSteps = defaultChain.steps;
+for (let i = 0; i < 10; i++) grownSteps = addStepDraft(grownSteps);
+eq('addStepDraft enforces maximum of 5 steps', grownSteps.length, HTTP_CHAIN_MAX_STEPS);
+
+const parsedPadded = parseHttpChainDraft(JSON.stringify({ steps: [{ method: 'POST', url: 'https://api.example.com/login' }] }));
+eq('parseHttpChainDraft pads 1-step input to 2 steps', parsedPadded.steps.length, 2);
+
+const validDraft = parseHttpChainDraft(
+  JSON.stringify({
+    steps: [
+      {
+        name: 'Sign in',
+        method: 'POST',
+        url: 'https://api.example.com/login',
+        headers: { 'Content-Type': 'application/json' },
+        body: '{"user":"demo"}',
+        expected_status: '200',
+        extract: [{ name: 'token', source: 'json', path: 'data.token', secret: true }],
+      },
+      {
+        name: 'Profile',
+        method: 'GET',
+        url: 'https://api.example.com/me',
+        headers: { Authorization: 'Bearer {{token}}' },
+        expected_status: '200-299',
+        keyword: 'ok',
+      },
+    ],
+    stepTimeoutMs: 5000,
+    maxLatencyMs: 12000,
+  }),
+);
+validDraft.steps[1].body = 'ignored-on-get';
+
+eq('availableVariablesBeforeStep is empty on step 0', availableVariablesBeforeStep(validDraft.steps, 0), []);
+eq('availableVariablesBeforeStep exposes prior extracted variables on step 1', availableVariablesBeforeStep(validDraft.steps, 1), [
+  { name: 'token', secret: true, stepIndex: 0 },
+]);
+
+const reordered = moveStepDraft(validDraft.steps, 0, 1);
+eq('moveStepDraft swaps step order cleanly', reordered.map((s) => s.name), ['Profile', 'Sign in']);
+
+const serializedValid = serializeHttpChainOptions(
+  validDraft,
+  JSON.stringify({
+    notificationEnabled: true,
+    notificationChannelIds: ['ch-1'],
+    alert_fail_threshold: 2,
+    check_sources: [{ type: 'server' }, { type: 'agent', agent_id: AGENT_A }],
+    check_consensus: 'majority',
+    check_source: { type: 'agent', agent_id: AGENT_A },
+  }),
+  'server',
+);
+eq('serializeHttpChainOptions validates a complete chain cleanly', serializedValid.error, null);
+eq('serializeHttpChainOptions sets firstUrl from step 0', serializedValid.firstUrl, 'https://api.example.com/login');
+eq(
+  'serializeHttpChainOptions preserves notifications and alert policy while stripping multi/agent sources and GET body',
+  serializedValid.options,
+  {
+    alert_fail_threshold: 2,
+    notificationEnabled: true,
+    notificationChannelIds: ['ch-1'],
+    check_source: { type: 'server' },
+    steps: [
+      {
+        method: 'POST',
+        url: 'https://api.example.com/login',
+        name: 'Sign in',
+        headers: { 'Content-Type': 'application/json' },
+        body: '{"user":"demo"}',
+        expected_status: '200',
+        extract: [{ name: 'token', source: 'json', path: 'data.token', secret: true }],
+      },
+      {
+        method: 'GET',
+        url: 'https://api.example.com/me',
+        name: 'Profile',
+        headers: { Authorization: 'Bearer {{token}}' },
+        expected_status: '200-299',
+        keyword: 'ok',
+      },
+    ],
+    stepTimeoutMs: 5000,
+    maxLatencyMs: 12000,
+  },
+);
+
+const undefinedVarDraft = parseHttpChainDraft(JSON.stringify(serializedValid.options));
+undefinedVarDraft.steps = moveStepDraft(undefinedVarDraft.steps, 0, 1);
+eq(
+  'serializeHttpChainOptions rejects referencing a variable before it is extracted',
+  serializeHttpChainOptions(undefinedVarDraft, '{}', 'server').error,
+  'http_chain_variable_undefined',
+);
+
+const dupVarDraft = parseHttpChainDraft(JSON.stringify(serializedValid.options));
+dupVarDraft.steps[1].extract.push({ id: 'dup', name: 'token', source: 'header', path: 'x-token', secret: false });
+eq(
+  'serializeHttpChainOptions rejects duplicate extracted variable names',
+  serializeHttpChainOptions(dupVarDraft, '{}', 'server').error,
+  'http_chain_variable_duplicate',
+);
+
+const dupHeaderDraft = parseHttpChainDraft(JSON.stringify(serializedValid.options));
+dupHeaderDraft.steps[1].headers.push({ id: 'h2', name: 'authorization', value: 'Bearer other' });
+eq(
+  'serializeHttpChainOptions rejects case-insensitive duplicate headers',
+  serializeHttpChainOptions(dupHeaderDraft, '{}', 'server').error,
+  'http_chain_headers_invalid',
+);
+
+const summary = parseHttpChainSummary(JSON.stringify(serializedValid.options));
+eq('parseHttpChainSummary returns non-sensitive step summary without headers or body', summary, {
+  steps: [
+    { index: 0, name: 'Sign in', method: 'POST', url: 'https://api.example.com/login', extractCount: 1 },
+    { index: 1, name: 'Profile', method: 'GET', url: 'https://api.example.com/me', extractCount: 0 },
+  ],
+  stepTimeoutMs: 5000,
+  maxLatencyMs: 12000,
+});
+
+const HTTP_CHAIN_ERROR_CODES = [
+  'http_chain_options_invalid',
+  'http_chain_steps_invalid',
+  'http_chain_step_invalid',
+  'http_chain_name_invalid',
+  'http_chain_method_invalid',
+  'http_chain_url_invalid',
+  'http_chain_headers_invalid',
+  'http_chain_body_invalid',
+  'http_chain_expected_status_invalid',
+  'http_chain_keyword_invalid',
+  'http_chain_template_invalid',
+  'http_chain_variable_invalid',
+  'http_chain_variable_undefined',
+  'http_chain_variable_duplicate',
+  'http_chain_extract_invalid',
+  'http_chain_extract_path_invalid',
+  'http_chain_step_timeout_invalid',
+  'http_chain_max_latency_invalid',
+  'http_chain_target_invalid',
+  'http_chain_transport_invalid',
+  'http_chain_source_unsupported',
+  'http_chain_addons_unsupported',
+];
+eq('all 22 http_chain error codes are verified', HTTP_CHAIN_ERROR_CODES.length, 22);
+for (const code of HTTP_CHAIN_ERROR_CODES) {
+  eq(`apiErrorMessageKey maps ${code}`, apiErrorMessageKey(new ApiError(code, 400)), `admin.error.${code}`);
+}
+
+console.log('\nstatus operations - badges, metrics, incidents & error mappings');
+
+eq('global default badge path omits default query params', buildBadgePath({}), '/api/public/badge/status.svg');
+eq(
+  'monitor badge path encodes metric, style and label',
+  buildBadgePath({ monitorNumId: 42, metric: 'uptime', style: 'flat-square', label: 'API Gateway' }),
+  '/api/public/badge/monitors/42.svg?metric=uptime&style=flat-square&label=API+Gateway',
+);
+eq('badge label validation accepts empty and <=80 chars', [validateBadgeLabel(''), validateBadgeLabel('Status')], ['ok', 'ok']);
+eq('badge label validation rejects >80 chars and whitespace-only', [validateBadgeLabel('a'.repeat(81)), validateBadgeLabel('   ')], ['invalid', 'invalid']);
+
+const snippets = buildBadgeSnippets(
+  'https://status.example.com/',
+  { monitorNumId: 7, metric: 'uptime', style: 'flat', label: 'Core [API]' },
+  'Core [API]',
+  '/monitor/7',
+);
+eq('badge snippets build absolute svg url', snippets.svgUrl, 'https://status.example.com/api/public/badge/monitors/7.svg?metric=uptime&label=Core+%5BAPI%5D');
+eq(
+  'badge snippets escape markdown alt text and wrap link',
+  snippets.markdown,
+  '[![Core \\[API\\]](https://status.example.com/api/public/badge/monitors/7.svg?metric=uptime&label=Core+%5BAPI%5D)](https://status.example.com/monitor/7)',
+);
+eq(
+  'badge snippets build html anchor with img',
+  snippets.html,
+  '<a href="https://status.example.com/monitor/7"><img src="https://status.example.com/api/public/badge/monitors/7.svg?metric=uptime&amp;label=Core+%5BAPI%5D" alt="Core [API]" /></a>',
+);
+eq('feed urls point to public rss and atom endpoints', buildFeedUrls('https://status.example.com/'), {
+  rss: 'https://status.example.com/api/public/feed.rss',
+  atom: 'https://status.example.com/api/public/feed.atom',
+});
+
+eq('metrics token validation distinguishes empty, short, invalid and valid', [
+  validateMetricsToken(''),
+  validateMetricsToken('short-token'),
+  validateMetricsToken('valid-token-with space-1234'),
+  validateMetricsToken('a'.repeat(257)),
+  validateMetricsToken('polaris_metrics_token_0123456789'),
+], ['empty', 'too_short', 'invalid_chars', 'too_long', 'ok']);
+const generatedToken = generateMetricsToken(32);
+eq('generateMetricsToken produces valid 32-char token', [generatedToken.length, validateMetricsToken(generatedToken)], [32, 'ok']);
+eq(
+  'buildPrometheusConfig includes bearer auth when token configured',
+  buildPrometheusConfig('https://status.example.com', true).includes('credentials: <YOUR_METRICS_TOKEN>'),
+  true,
+);
+eq(
+  'buildPrometheusConfig omits authorization block when no token',
+  buildPrometheusConfig('https://status.example.com', false).includes('authorization:'),
+  false,
+);
+
+eq(
+  'validateIncidentCreateDraft rejects empty title',
+  validateIncidentCreateDraft({ title: '   ', status: 'investigating', impact: 'minor', isPublic: true, monitorIds: [], message: 'Looking into it' }).error,
+  'invalid_incident_title',
+);
+eq(
+  'validateIncidentCreateDraft rejects empty message',
+  validateIncidentCreateDraft({ title: 'API Outage', status: 'investigating', impact: 'major', isPublic: true, monitorIds: [], message: '  ' }).error,
+  'invalid_incident_message',
+);
+eq(
+  'validateIncidentCreateDraft trims and deduplicates monitors',
+  validateIncidentCreateDraft({
+    title: '  API Outage  ',
+    status: 'investigating',
+    impact: 'critical',
+    isPublic: true,
+    monitorIds: ['m1', 'm2', 'm1'],
+    message: '  Investigating errors  ',
+  }),
+  {
+    error: null,
+    payload: {
+      title: 'API Outage',
+      status: 'investigating',
+      impact: 'critical',
+      is_public: true,
+      monitor_ids: ['m1', 'm2'],
+      message: 'Investigating errors',
+    },
+  },
+);
+eq(
+  'validateIncidentPatchDraft returns metadata-only payload',
+  validateIncidentPatchDraft({ title: 'Updated Title', impact: 'none', isPublic: false, monitorIds: ['m1'] }),
+  {
+    error: null,
+    payload: { title: 'Updated Title', impact: 'none', is_public: false, monitor_ids: ['m1'] },
+  },
+);
+eq(
+  'validateIncidentUpdateDraft validates stage and message',
+  validateIncidentUpdateDraft({ status: 'resolved', message: 'All systems recovered.' }),
+  { error: null, payload: { status: 'resolved', message: 'All systems recovered.' } },
+);
+
+const splitResult = splitPublicIncidents([
+  { id: 'r1', title: 'Old resolved', status: 'resolved', impact: 'minor', is_public: true, monitor_ids: [], monitors: [], created_at: 10, updated_at: 20, resolved_at: 20, updates: [] },
+  { id: 'a1', title: 'Active 1', status: 'investigating', impact: 'major', is_public: true, monitor_ids: [], monitors: [], created_at: 30, updated_at: 35, resolved_at: null, updates: [] },
+  { id: 'r2', title: 'Newer resolved', status: 'resolved', impact: 'none', is_public: true, monitor_ids: [], monitors: [], created_at: 40, updated_at: 50, resolved_at: 50, updates: [] },
+  { id: 'a2', title: 'Active 2', status: 'monitoring', impact: 'minor', is_public: true, monitor_ids: [], monitors: [], created_at: 25, updated_at: 60, resolved_at: null, updates: [] },
+]);
+eq('splitPublicIncidents partitions and sorts active/resolved descending', {
+  active: splitResult.active.map((i) => i.id),
+  resolved: splitResult.resolved.map((i) => i.id),
+}, { active: ['a2', 'a1'], resolved: ['r2', 'r1'] });
+
+const STATUS_OPS_ERROR_CODES = [
+  'invalid_badge_metric',
+  'invalid_badge_style',
+  'invalid_badge_label',
+  'invalid_incident_title',
+  'invalid_incident_status',
+  'invalid_incident_impact',
+  'invalid_incident_visibility',
+  'invalid_incident_monitors',
+  'invalid_incident_message',
+];
+eq('all 9 status operations error codes are verified', STATUS_OPS_ERROR_CODES.length, 9);
+for (const code of STATUS_OPS_ERROR_CODES) {
+  eq(`apiErrorMessageKey maps ${code}`, apiErrorMessageKey(new ApiError(code, 400)), `admin.error.${code}`);
+}
+
+console.log('\nmiddleware protocols - target, options, password contract & 18 error codes');
+
+eq('middleware target accepts bare host and host:port and ipv6', [
+  validateTarget('redis', 'redis.internal'),
+  validateTarget('redis', 'redis.internal:6380'),
+  validateTarget('postgres', '[::1]:5432'),
+  validateTarget('mqtt', 'broker.local:70000'),
+  validateTarget('grpc', 'bad host'),
+], [null, null, null, 'bad_port', 'no_hostname']);
+eq('hostOfTarget returns null for middleware protocols', hostOfTarget('postgres', 'db.example.com:5432'), null);
+
+eq('middlewareTargetPlaceholder uses protocol & encryption default ports', [
+  middlewareTargetPlaceholder('redis', 'plain'),
+  middlewareTargetPlaceholder('grpc', 'plain'),
+  middlewareTargetPlaceholder('grpc', 'tls'),
+  middlewareTargetPlaceholder('smtp', 'plain'),
+  middlewareTargetPlaceholder('smtp', 'starttls'),
+  middlewareTargetPlaceholder('smtp', 'tls'),
+  middlewareTargetPlaceholder('imap', 'tls'),
+  middlewareTargetPlaceholder('mqtt', 'tls'),
+], [
+  'redis.example.com:6379',
+  'grpc.example.com:50051',
+  'grpc.example.com:443',
+  'mail.example.com:25',
+  'mail.example.com:587',
+  'mail.example.com:465',
+  'mail.example.com:993',
+  'broker.example.com:8883',
+]);
+
+const redisBase = JSON.stringify({
+  notificationEnabled: true,
+  notificationChannelIds: ['ch1'],
+  alert_fail_threshold: 2,
+  check_sources: [{ type: 'server' }],
+  headers: { 'X-Drop': '1' },
+});
+const redisKeep = serializeMiddlewareOptions(
+  'redis',
+  { ...createDefaultMiddlewareDraft(), transport: 'tls', serverName: 'cache.example.com', username: 'default', password: '', clearPassword: false, maxLatencyMs: '250' },
+  redisBase,
+  { isEdit: true, hasPassword: true, backendSource: 'server' },
+);
+eq('redis edit omits password to preserve stored secret and strips incompatible fields', redisKeep, {
+  options: {
+    alert_fail_threshold: 2,
+    notificationEnabled: true,
+    notificationChannelIds: ['ch1'],
+    check_source: { type: 'server' },
+    tls: true,
+    serverName: 'cache.example.com',
+    maxLatencyMs: 250,
+    username: 'default',
+  },
+  error: null,
+});
+eq('redis edit omit never includes password key', Object.hasOwn(redisKeep.options, 'password'), false);
+
+const redisReplace = serializeMiddlewareOptions(
+  'redis',
+  { ...createDefaultMiddlewareDraft(), password: 'new-secret-value', clearPassword: false },
+  '{}',
+  { isEdit: true, hasPassword: true },
+);
+eq('redis replace sends non-empty password string', [redisReplace.error, redisReplace.options.password], [null, 'new-secret-value']);
+
+const redisClear = serializeMiddlewareOptions(
+  'redis',
+  { ...createDefaultMiddlewareDraft(), password: '', clearPassword: true },
+  '{}',
+  { isEdit: true, hasPassword: true },
+);
+eq('redis clear sends empty string password, never null', [redisClear.error, redisClear.options.password], [null, '']);
+
+const smtpStarttls = serializeMiddlewareOptions(
+  'smtp',
+  { ...createDefaultMiddlewareDraft(), transport: 'starttls', serverName: 'mail.example.com' },
+  '{}',
+);
+eq('smtp starttls sets starttls without tls conflict', [smtpStarttls.error, smtpStarttls.options.starttls, smtpStarttls.options.tls], [null, true, undefined]);
+
+const mqttBadAuth = serializeMiddlewareOptions(
+  'mqtt',
+  { ...createDefaultMiddlewareDraft(), password: 'secret-without-user', username: '' },
+  '{}',
+);
+eq('mqtt rejects password without username', mqttBadAuth.error, 'middleware_credentials_invalid');
+
+const mqttEditMissingUser = serializeMiddlewareOptions(
+  'mqtt',
+  { ...createDefaultMiddlewareDraft(), username: '', password: '', clearPassword: false },
+  '{}',
+  { isEdit: true, hasPassword: true },
+);
+eq('mqtt edit rejects clearing username while stored password remains', mqttEditMissingUser.error, 'middleware_credentials_invalid');
+
+const pgParsed = parseMiddlewareDraft('postgres', JSON.stringify({ tls: true, user: 'monitor', database: 'appdb', maxLatencyMs: 800 }));
+eq('parseMiddlewareDraft restores postgres fields cleanly', [pgParsed.transport, pgParsed.user, pgParsed.database, pgParsed.maxLatencyMs], ['tls', 'monitor', 'appdb', '800']);
+
+const redisSummary = parseMiddlewareSummary('redis', JSON.stringify({ tls: true, username: 'default', password: 'must-not-leak' }), true);
+eq('parseMiddlewareSummary exposes non-sensitive metadata without password', redisSummary, {
+  transport: 'tls',
+  serverName: undefined,
+  maxLatencyMs: undefined,
+  username: 'default',
+  user: undefined,
+  database: undefined,
+  service: undefined,
+  clientId: undefined,
+  hasPassword: true,
+  hasAuth: true,
+});
+
+const MIDDLEWARE_CODES = [
+  'middleware_target_invalid',
+  'middleware_options_invalid',
+  'middleware_source_unsupported',
+  'middleware_tls_invalid',
+  'middleware_starttls_invalid',
+  'middleware_tls_conflict',
+  'middleware_server_name_invalid',
+  'middleware_max_latency_invalid',
+  'middleware_username_invalid',
+  'middleware_password_invalid',
+  'middleware_user_invalid',
+  'middleware_database_invalid',
+  'middleware_service_invalid',
+  'middleware_client_id_invalid',
+  'middleware_credentials_invalid',
+  'middleware_addons_unsupported',
+  'middleware_transport_invalid',
+  'monitor_type_unsupported',
+];
+eq('all 18 middleware error codes are verified', MIDDLEWARE_CODES.length, 18);
+for (const code of MIDDLEWARE_CODES) {
+  eq(`apiErrorMessageKey maps ${code}`, apiErrorMessageKey(new ApiError(code, 400)), `admin.error.${code}`);
+}
+
+console.log('\ngroupScheduledMaintenance - merging and ordering scheduled notices');
+
+eq(
+  'single scheduled item stays one group with shared description',
+  groupScheduledMaintenance([
+    { title: 'Tokyo upgrade', description: 'Rolling switchover', startsAt: '2026-11-30T02:52:00.000Z', endsAt: '2026-11-30T03:22:00.000Z' },
+  ]),
+  [{
+    title: 'Tokyo upgrade',
+    sharedDescription: 'Rolling switchover',
+    periods: [{ title: 'Tokyo upgrade', description: 'Rolling switchover', startsAt: '2026-11-30T02:52:00.000Z', endsAt: '2026-11-30T03:22:00.000Z' }],
+  }],
+);
+
+eq(
+  'same title and same description merge into one group sorted by startsAt',
+  groupScheduledMaintenance([
+    { title: 'Tokyo upgrade', description: 'Rolling switchover', startsAt: '2026-12-06T02:00:00.000Z', endsAt: '2026-12-06T02:30:00.000Z' },
+    { title: 'Tokyo upgrade', description: 'Rolling switchover', startsAt: '2026-11-30T02:52:00.000Z', endsAt: '2026-11-30T03:22:00.000Z' },
+  ]),
+  [{
+    title: 'Tokyo upgrade',
+    sharedDescription: 'Rolling switchover',
+    periods: [
+      { title: 'Tokyo upgrade', description: 'Rolling switchover', startsAt: '2026-11-30T02:52:00.000Z', endsAt: '2026-11-30T03:22:00.000Z' },
+      { title: 'Tokyo upgrade', description: 'Rolling switchover', startsAt: '2026-12-06T02:00:00.000Z', endsAt: '2026-12-06T02:30:00.000Z' },
+    ],
+  }],
+);
+
+eq(
+  'same title with different descriptions keeps one title and per-period descriptions sorted chronologically',
+  groupScheduledMaintenance([
+    { title: 'Tokyo upgrade', description: 'Phase 2', startsAt: '2026-12-06T02:00:00.000Z', endsAt: '2026-12-06T02:30:00.000Z' },
+    { title: 'Tokyo upgrade', description: 'Phase 1', startsAt: '2026-11-30T02:52:00.000Z', endsAt: '2026-11-30T03:22:00.000Z' },
+  ]),
+  [{
+    title: 'Tokyo upgrade',
+    sharedDescription: null,
+    periods: [
+      { title: 'Tokyo upgrade', description: 'Phase 1', startsAt: '2026-11-30T02:52:00.000Z', endsAt: '2026-11-30T03:22:00.000Z' },
+      { title: 'Tokyo upgrade', description: 'Phase 2', startsAt: '2026-12-06T02:00:00.000Z', endsAt: '2026-12-06T02:30:00.000Z' },
+    ],
+  }],
+);
+
+eq(
+  'distinct titles stay separate in first-seen order',
+  groupScheduledMaintenance([
+    { title: 'Network upgrade', description: 'Edge routers', startsAt: '2026-12-01T01:00:00.000Z', endsAt: '2026-12-01T01:30:00.000Z' },
+    { title: 'Database vacuum', description: 'Read-only window', startsAt: '2026-12-02T01:00:00.000Z', endsAt: '2026-12-02T01:30:00.000Z' },
+    { title: 'Network upgrade', description: 'Edge routers', startsAt: '2026-12-08T01:00:00.000Z', endsAt: '2026-12-08T01:30:00.000Z' },
+  ]).map((g) => ({ title: g.title, count: g.periods.length, shared: g.sharedDescription })),
+  [
+    { title: 'Network upgrade', count: 2, shared: 'Edge routers' },
+    { title: 'Database vacuum', count: 1, shared: 'Read-only window' },
+  ],
 );
 
 console.log(`\n${pass} passed, ${fail} failed`);

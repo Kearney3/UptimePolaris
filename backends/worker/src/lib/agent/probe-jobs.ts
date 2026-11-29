@@ -1,3 +1,5 @@
+import { monitorProbeSources } from './probes';
+import type { Monitor } from '../../types';
 import { isActiveProbeType, type ActiveProbeType } from '../../../../../shared/probe-capabilities';
 /** Read-only diagnostics for agent probe jobs: assigned monitors and recent runs. / Agent 探测任务的只读诊断：分配的监控和最近运行。 */
 
@@ -46,14 +48,7 @@ export async function loadAgentProbeTargets(env: Env, agentId: string): Promise<
   );
   const out: AgentProbeTarget[] = [];
   for (const row of rows) {
-    let source: unknown;
-    try {
-      source = (JSON.parse(String(row.options_json ?? '{}')) as { check_source?: { type?: string; agent_id?: string } }).check_source;
-    } catch {
-      continue;
-    }
-    const selection = source as { type?: string; agent_id?: string } | undefined;
-    if (selection?.type !== 'agent' || selection.agent_id !== agentId) continue;
+    if (!monitorProbeSources(row as unknown as Monitor).some(node => node.type === 'agent' && node.agent_id === agentId)) continue;
     if (!isActiveProbeType(String(row.type))) continue;
     const type = row.type as ActiveProbeType;
     out.push({

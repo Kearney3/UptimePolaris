@@ -1,29 +1,33 @@
 import { ApiError } from '@/api/errors';
 import { Drawer } from '@/components/ui/MotionOverlays';
+import { Segmented } from '@/components/ui/Segmented';
 import { Button, DrawerBody, DrawerContent, DrawerFooter, DrawerHeader, Input, Switch, Textarea } from '@heroui/react';
 import clsx from 'clsx';
 import { Download, Eye, EyeOff } from 'lucide-react';
 import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { useFormatter, useTranslations } from 'use-intl';
+import { AI_CHECK_TYPES, type AiCheckType } from '../../../../shared/ai-check';
+import { estimateAiMonthlyCost } from '../../../../shared/ai-cost';
 import type { AiChannel, AiChannelDetails, AiChannelInput, AiModel } from '../../../../shared/ai-management';
 import { AI_PROTOCOLS, type AiProtocol } from '../../../../shared/ai-probe';
-import { DEFAULT_AI_REQUEST, parseAiBody, parseAiHeaders } from '../../../../shared/ai-request';
+import { DEFAULT_AI_REQUEST, parseAiHeaders } from '../../../../shared/ai-request';
 import { NotificationPolicyControl } from '../notifications/NotificationPolicyControl';
 import { ProtocolChip } from './AiParts';
 import { aiApi, useRemoteModels } from './api';
+import { buildAiModelRequest, EXAMPLE_JSON_SCHEMA, EXAMPLE_TOOL_DESCRIPTION, EXAMPLE_TOOL_NAME, EXAMPLE_TOOL_PARAMETERS, formatMonthlyCostUsd, parsePriceInput, supportsEmbeddings } from './model-form';
 import { modelsUrl, PROTOCOL_BASE_URL, PROTOCOL_PATH, requestUrl } from './presentation';
 import { useAiError } from './useAiError';
-import { HeadersEditor, RequestBodyEditor } from './AiRequestFields';
+import { HeadersEditor, RequestBodyEditor, StructuredSchemaEditor, ToolCallEditor } from './AiRequestFields';
 
 const INTERVAL_PRESETS = [60, 300, 900, 1800, 3600];
 
 function Editor({ title, subtitle, formId, busy, onClose, children }: { title: string; subtitle?: ReactNode; formId: string; busy: boolean; onClose: () => void; children: ReactNode }) {
   const t = useTranslations('admin.action');
   return (
-    <Drawer isOpen placement="right" size="lg" scrollBehavior="inside" isDismissable={!busy} isKeyboardDismissDisabled={busy} onClose={() => !busy && onClose()} classNames={{ base: 'bg-[var(--polaris-canvas)]' }}>
+    <Drawer isOpen placement="right" size="lg" scrollBehavior="inside" isDismissable={!busy} isKeyboardDismissDisabled={busy} onClose={() => !busy && onClose()} classNames={{ base: 'bg-[var(--polaris-panel)]' }}>
       <DrawerContent>
-        <DrawerHeader className="flex flex-col gap-0.5 border-b border-[var(--polaris-line)] pr-12">
-          <span className="text-[14px] font-semibold">{title}</span>
+        <DrawerHeader className="flex flex-col gap-0.5 border-b border-[var(--polaris-line)] bg-[var(--polaris-card)] pr-12">
+          <span className="text-[15px] font-semibold">{title}</span>
           {subtitle ? <span className="flex min-w-0 items-center gap-2 text-[12px] font-normal text-[var(--polaris-ink-3)]">{subtitle}</span> : null}
         </DrawerHeader>
         <DrawerBody className="py-6">{children}</DrawerBody>
@@ -366,16 +370,27 @@ export function ModelEditor({
   onSaved: (model: AiModel) => void;
 }) {
   const t = useTranslations('admin.ai');
+  const ai = useTranslations('ai');
   const format = useFormatter();
   const describe = useAiError();
   const source = model ?? template;
+  const initialCheckType: AiCheckType = source?.request?.checkType ?? source?.checkType ?? 'chat';
   const [current, setCurrent] = useState(model);
   const [name, setName] = useState(model?.name ?? (template ? t('copyName', { name: template.name }) : ''));
   const [modelId, setModelId] = useState(model?.modelId ?? '');
+  const [checkType, setCheckType] = useState<AiCheckType>(initialCheckType);
+  const [stream, setStream] = useState(Boolean(source?.request?.stream ?? source?.stream));
   const [prompt, setPrompt] = useState(source?.request?.prompt ?? DEFAULT_AI_REQUEST.prompt);
   const [maxOutputTokens, setMaxOutputTokens] = useState(String(source?.request?.maxOutputTokens ?? DEFAULT_AI_REQUEST.maxOutputTokens));
   const [expectedText, setExpectedText] = useState(source?.request?.expectedText ?? '');
   const [customBody, setCustomBody] = useState(JSON.stringify(source?.request?.body ?? {}, null, 2));
+  const [dimensions, setDimensions] = useState(source?.request?.embeddings?.dimensions != null ? String(source.request.embeddings.dimensions) : '');
+  const [toolName, setToolName] = useState(source?.request?.tool?.name ?? '');
+  const [toolDescription, setToolDescription] = useState(source?.request?.tool?.description ?? '');
+  const [toolParameters, setToolParameters] = useState(source?.request?.tool?.parameters ? JSON.stringify(source.request.tool.parameters, null, 2) : '');
+  const [jsonSchema, setJsonSchema] = useState(source?.request?.jsonSchema ? JSON.stringify(source.request.jsonSchema, null, 2) : '');
+  const [inputPrice, setInputPrice] = useState(source?.inputPricePerMillion != null ? String(source.inputPricePerMillion) : '');
+  const [outputPrice, setOutputPrice] = useState(source?.outputPricePerMillion != null ? String(source.outputPricePerMillion) : '');
   const [interval, setIntervalValue] = useState(String(source?.intervalSec ?? 300));
   const [timeout, setTimeoutValue] = useState(String((source?.timeoutMs ?? 30000) / 1000));
   const [enabled, setEnabled] = useState(source?.enabled ?? true);
@@ -385,11 +400,49 @@ export function ModelEditor({
   const [conflict, setConflict] = useState(false);
   const inFlight = useRef(false);
 
+  const embeddingsSupported = supportsEmbeddings(channel.protocol);
   const intervalSec = Number(interval);
   const timeoutSec = Number(timeout);
   const timingValid = Number.isInteger(intervalSec) && intervalSec >= 60 && intervalSec <= 86400 && Number.isInteger(timeoutSec) && timeoutSec >= 1 && timeoutSec <= 60 && timeoutSec < intervalSec;
   const daily = Number.isInteger(intervalSec) && intervalSec >= 60 ? Math.ceil(86400 / intervalSec) : 0;
-  const requestChanged = prompt !== DEFAULT_AI_REQUEST.prompt || maxOutputTokens !== String(DEFAULT_AI_REQUEST.maxOutputTokens) || expectedText !== DEFAULT_AI_REQUEST.expectedText || customBody.trim() !== '{}';
+  const parsedInputPrice = parsePriceInput(inputPrice);
+  const parsedOutputPrice = parsePriceInput(outputPrice);
+  const requestChanged =
+    checkType !== 'chat' ||
+    stream ||
+    prompt !== DEFAULT_AI_REQUEST.prompt ||
+    maxOutputTokens !== String(DEFAULT_AI_REQUEST.maxOutputTokens) ||
+    expectedText !== DEFAULT_AI_REQUEST.expectedText ||
+    customBody.trim() !== '{}';
+
+  const previewCost = (() => {
+    if (!parsedInputPrice.ok || !parsedOutputPrice.ok || !Number.isInteger(intervalSec) || intervalSec < 60) return null;
+    const maxTok = Number.isInteger(Number(maxOutputTokens)) && Number(maxOutputTokens) >= 1 ? Number(maxOutputTokens) : DEFAULT_AI_REQUEST.maxOutputTokens;
+    return estimateAiMonthlyCost(
+      {
+        enabled,
+        intervalSec,
+        inputPricePerMillion: parsedInputPrice.value,
+        outputPricePerMillion: checkType === 'embeddings' ? null : parsedOutputPrice.value,
+        request: { prompt: prompt || DEFAULT_AI_REQUEST.prompt, maxOutputTokens: maxTok, expectedText: '', checkType },
+      },
+      current?.recent ?? [],
+    );
+  })();
+  const previewCostText = formatMonthlyCostUsd(previewCost?.monthlyCostUsd);
+
+  const handleCheckTypeChange = (next: AiCheckType) => {
+    setCheckType(next);
+    if (next === 'embeddings') setStream(false);
+    if (next === 'tool_calling' && !toolName.trim() && !toolParameters.trim()) {
+      setToolName(EXAMPLE_TOOL_NAME);
+      setToolDescription(EXAMPLE_TOOL_DESCRIPTION);
+      setToolParameters(JSON.stringify(EXAMPLE_TOOL_PARAMETERS, null, 2));
+    }
+    if (next === 'json_schema' && !jsonSchema.trim()) {
+      setJsonSchema(JSON.stringify(EXAMPLE_JSON_SCHEMA, null, 2));
+    }
+  };
 
   const reload = async () => {
     if (!current || inFlight.current) return;
@@ -400,10 +453,19 @@ export function ModelEditor({
       setCurrent(latest);
       setName(latest.name);
       setModelId(latest.modelId);
+      setCheckType(latest.request.checkType ?? latest.checkType ?? 'chat');
+      setStream(Boolean(latest.request.stream ?? latest.stream));
       setPrompt(latest.request.prompt);
       setMaxOutputTokens(String(latest.request.maxOutputTokens));
       setExpectedText(latest.request.expectedText);
       setCustomBody(JSON.stringify(latest.request.body ?? {}, null, 2));
+      setDimensions(latest.request.embeddings?.dimensions != null ? String(latest.request.embeddings.dimensions) : '');
+      setToolName(latest.request.tool?.name ?? '');
+      setToolDescription(latest.request.tool?.description ?? '');
+      setToolParameters(latest.request.tool?.parameters ? JSON.stringify(latest.request.tool.parameters, null, 2) : '');
+      setJsonSchema(latest.request.jsonSchema ? JSON.stringify(latest.request.jsonSchema, null, 2) : '');
+      setInputPrice(latest.inputPricePerMillion != null ? String(latest.inputPricePerMillion) : '');
+      setOutputPrice(latest.outputPricePerMillion != null ? String(latest.outputPricePerMillion) : '');
       setIntervalValue(String(latest.intervalSec));
       setTimeoutValue(String(latest.timeoutMs / 1000));
       setEnabled(latest.enabled);
@@ -425,13 +487,25 @@ export function ModelEditor({
       setError(t('invalidTiming'));
       return;
     }
-    let body: Record<string, unknown> | null = null;
-    try { body = parseAiBody(JSON.parse(customBody)); } catch {}
-    if (!body) { setError(t('invalidJsonObject')); return; }
+    const built = buildAiModelRequest(
+      { checkType, stream, prompt, maxOutputTokens, expectedText, customBody, dimensions, toolName, toolDescription, toolParameters, jsonSchema },
+      channel.protocol,
+    );
+    if (!built.ok) {
+      setError(t(built.errorKey));
+      return;
+    }
+    if (!parsedInputPrice.ok || !parsedOutputPrice.ok) {
+      setError(t('errors.invalid_ai_pricing'));
+      return;
+    }
     inFlight.current = true;
     setBusy(true);
     setError('');
     setConflict(false);
+    const pricingPatch: { inputPricePerMillion?: number | null; outputPricePerMillion?: number | null } = {};
+    if (parsedInputPrice.value !== null || current?.inputPricePerMillion != null) pricingPatch.inputPricePerMillion = parsedInputPrice.value;
+    if (parsedOutputPrice.value !== null || current?.outputPricePerMillion != null) pricingPatch.outputPricePerMillion = checkType === 'embeddings' ? null : parsedOutputPrice.value;
     const input = {
       channelId: channel.id,
       name: name.trim() || modelId.trim(),
@@ -440,7 +514,8 @@ export function ModelEditor({
       timeoutMs: timeoutSec * 1000,
       enabled,
       isPublic,
-      request: { prompt, maxOutputTokens: Number(maxOutputTokens), expectedText, ...(Object.keys(body).length ? { body } : {}) },
+      ...pricingPatch,
+      request: built.request,
     };
     try {
       const saved = current ? await aiApi.updateModel(current.id, { ...input, revision: current.revision }) : await aiApi.createModel(input);
@@ -554,30 +629,170 @@ export function ModelEditor({
         </Section>
 
         <Section title={t('sectionRequest')} hint={t('paidHint')}>
-          <Textarea name="prompt" label={t('prompt')} value={prompt} onValueChange={setPrompt} isRequired maxLength={2000} minRows={2} maxRows={6} isDisabled={busy} />
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-[9rem_minmax(0,1fr)]">
-            <Input name="maxOutputTokens" label={t('maxOutputTokens')} type="number" value={maxOutputTokens} onValueChange={setMaxOutputTokens} min={1} max={4096} step={1} isRequired isDisabled={busy} />
-            <Input name="expectedText" label={t('expectedText')} value={expectedText} onValueChange={setExpectedText} maxLength={200} isDisabled={busy} />
+          <div className="flex flex-col gap-2">
+            <span className="text-[12.5px] font-medium text-[var(--polaris-ink-2)]">{t('checkTypeLabel')}</span>
+            <Segmented
+              label={t('checkTypeLabel')}
+              className="self-start"
+              value={checkType}
+              onChange={(value) => !busy && handleCheckTypeChange(value)}
+              options={AI_CHECK_TYPES.map((type) => ({
+                value: type,
+                label: ai(`checkTypes.${type}`),
+                disabled: busy || (type === 'embeddings' && !embeddingsSupported),
+              }))}
+            />
+            {!embeddingsSupported ? <p className="text-[12px] text-[var(--polaris-ink-3)]">{t('embeddingsProtocolHint')}</p> : null}
           </div>
-          <p className="-mt-2 text-[12px] leading-5 text-[var(--polaris-ink-3)]">
-            {t('tokensHint')} {t('expectedTextHint')}
-          </p>
-          <RequestBodyEditor value={customBody} onChange={setCustomBody} disabled={busy} />
+
+          {checkType !== 'embeddings' ? (
+            <div className="flex items-center gap-3 rounded-xl bg-[var(--polaris-well)] px-3.5 py-3">
+              <span className="min-w-0 flex-1">
+                <span className="block text-[13px] font-medium text-[var(--polaris-ink)]">{t('streamProbe')}</span>
+                <span className="block text-[12px] text-[var(--polaris-ink-3)]">{t('streamProbeHint')}</span>
+              </span>
+              <Switch size="sm" name="stream" aria-label={t('streamProbe')} isSelected={stream} onValueChange={setStream} isDisabled={busy} />
+            </div>
+          ) : null}
+
+          <Textarea
+            name="prompt"
+            label={t(checkType === 'embeddings' ? 'embeddingInput' : 'prompt')}
+            value={prompt}
+            onValueChange={setPrompt}
+            isRequired
+            maxLength={2000}
+            minRows={2}
+            maxRows={6}
+            isDisabled={busy}
+          />
+
+          {checkType === 'embeddings' ? (
+            <Input
+              name="dimensions"
+              label={t('embeddingDimensions')}
+              description={t('embeddingDimensionsHint')}
+              type="number"
+              value={dimensions}
+              onValueChange={setDimensions}
+              min={1}
+              max={65536}
+              step={1}
+              isDisabled={busy}
+              isInvalid={dimensions.trim() !== '' && (!Number.isInteger(Number(dimensions)) || Number(dimensions) < 1 || Number(dimensions) > 65536)}
+              errorMessage={t('errors.invalid_ai_embeddings')}
+            />
+          ) : null}
+
+          {checkType === 'chat' ? (
+            <>
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-[9rem_minmax(0,1fr)]">
+                <Input name="maxOutputTokens" label={t('maxOutputTokens')} type="number" value={maxOutputTokens} onValueChange={setMaxOutputTokens} min={1} max={4096} step={1} isRequired isDisabled={busy} />
+                <Input name="expectedText" label={t('expectedText')} value={expectedText} onValueChange={setExpectedText} maxLength={200} isDisabled={busy} />
+              </div>
+              <p className="-mt-2 text-[12px] leading-5 text-[var(--polaris-ink-3)]">
+                {t('tokensHint')} {t('expectedTextHint')}
+              </p>
+              <RequestBodyEditor value={customBody} onChange={setCustomBody} disabled={busy} />
+            </>
+          ) : null}
+
+          {checkType === 'tool_calling' ? (
+            <>
+              <Input name="maxOutputTokens" label={t('maxOutputTokens')} description={t('tokensHint')} type="number" value={maxOutputTokens} onValueChange={setMaxOutputTokens} min={1} max={4096} step={1} isRequired isDisabled={busy} className="sm:max-w-[12rem]" />
+              <ToolCallEditor
+                name={toolName}
+                description={toolDescription}
+                parameters={toolParameters}
+                onNameChange={setToolName}
+                onDescriptionChange={setToolDescription}
+                onParametersChange={setToolParameters}
+                disabled={busy}
+              />
+            </>
+          ) : null}
+
+          {checkType === 'json_schema' ? (
+            <>
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-[9rem_minmax(0,1fr)]">
+                <Input name="maxOutputTokens" label={t('maxOutputTokens')} type="number" value={maxOutputTokens} onValueChange={setMaxOutputTokens} min={1} max={4096} step={1} isRequired isDisabled={busy} />
+                <Input name="expectedText" label={t('expectedText')} value={expectedText} onValueChange={setExpectedText} maxLength={200} isDisabled={busy} />
+              </div>
+              <p className="-mt-2 text-[12px] leading-5 text-[var(--polaris-ink-3)]">
+                {t('tokensHint')} {t('expectedTextHint')}
+              </p>
+              <StructuredSchemaEditor value={jsonSchema} onChange={setJsonSchema} disabled={busy} />
+            </>
+          ) : null}
+
           {requestChanged ? (
             <button
               type="button"
               disabled={busy}
               onClick={() => {
+                setCheckType('chat');
+                setStream(false);
                 setPrompt(DEFAULT_AI_REQUEST.prompt);
                 setMaxOutputTokens(String(DEFAULT_AI_REQUEST.maxOutputTokens));
                 setExpectedText(DEFAULT_AI_REQUEST.expectedText);
                 setCustomBody('{}');
+                setDimensions('');
               }}
               className="-mt-2 self-start text-[12px] text-[var(--polaris-ink-2)] underline decoration-[var(--polaris-line-strong)] underline-offset-4 hover:text-[var(--polaris-ink)] hover:decoration-current disabled:opacity-60"
             >
               {t('restoreRequest')}
             </button>
           ) : null}
+        </Section>
+
+        <Section title={t('sectionPricing')} hint={t('pricingHint')}>
+          <div className="flex flex-col gap-3 rounded-xl bg-[var(--polaris-well)] p-3.5">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <Input
+                name="inputPricePerMillion"
+                label={t('inputPrice')}
+                type="number"
+                value={inputPrice}
+                onValueChange={setInputPrice}
+                min={0}
+                max={1000000}
+                step="any"
+                startContent={<span className="text-[12px] text-[var(--polaris-ink-4)]">$</span>}
+                isDisabled={busy}
+                isInvalid={!parsedInputPrice.ok}
+                errorMessage={t('errors.invalid_ai_pricing')}
+                classNames={{ input: 'polaris-num' }}
+              />
+              <Input
+                name="outputPricePerMillion"
+                label={t('outputPrice')}
+                type="number"
+                value={checkType === 'embeddings' ? '' : outputPrice}
+                onValueChange={setOutputPrice}
+                min={0}
+                max={1000000}
+                step="any"
+                startContent={<span className="text-[12px] text-[var(--polaris-ink-4)]">$</span>}
+                isDisabled={busy || checkType === 'embeddings'}
+                isInvalid={checkType !== 'embeddings' && !parsedOutputPrice.ok}
+                errorMessage={t('errors.invalid_ai_pricing')}
+                classNames={{ input: 'polaris-num' }}
+              />
+            </div>
+            {previewCost && previewCostText ? (
+              <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 border-t border-[var(--polaris-line-soft)] pt-2.5 text-[12.5px]">
+                <span className="text-[var(--polaris-ink-2)]">
+                  {t('monthlyCostLabel')}{' '}
+                  <strong className="polaris-num font-semibold text-[var(--polaris-ink)]">{previewCostText}</strong>
+                </span>
+                <span className="polaris-num text-[11.5px] text-[var(--polaris-ink-3)]">
+                  {t(`costBasis.${previewCost.basis}`)} · {t('costChecksSummary', { checks: format.number(Math.round(previewCost.checksPerMonth)) })}
+                </span>
+              </div>
+            ) : (
+              <p className="text-[12px] text-[var(--polaris-ink-3)]">{t(!enabled ? 'costPausedHint' : 'costUnconfiguredHint')}</p>
+            )}
+          </div>
         </Section>
 
         <Section title={t('sectionDelivery')}>

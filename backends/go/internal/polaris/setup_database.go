@@ -72,9 +72,12 @@ func validateEmptyPostgres(ctx context.Context, db *sql.Tx, allowLoginLimits boo
 	}
 	defer rows.Close()
 	tables := map[string]bool{}
-	allowed := map[string]bool{"polaris_documents": true, "polaris_readings": true, "polaris_leases": true, "polaris_sequences": true}
+	allowed := map[string]bool{"incidents": true, "incident_updates": true, "polaris_documents": true, "polaris_readings": true, "polaris_leases": true, "polaris_sequences": true}
 	indexes := map[string]bool{"polaris_documents_pkey": true, "polaris_readings_pkey": true, "polaris_leases_pkey": true, "polaris_sequences_pkey": true, "polaris_readings_monitor_time": true, "polaris_readings_time": true, "polaris_documents_agent_id_state": true, "polaris_documents_monitor_id_state": true, "polaris_documents_scheduled_at_time": true, "polaris_documents_queued_at_time": true}
 	indexes["polaris_subscription_owner"] = true
+	for _, name := range []string{"incidents_pkey", "incident_updates_pkey", "idx_incidents_public_updated", "idx_incident_updates_timeline"} {
+		indexes[name] = true
+	}
 	for rows.Next() {
 		var name, kind string
 		if err := rows.Scan(&name, &kind); err != nil {
@@ -116,7 +119,7 @@ func validateEmptyPostgres(ctx context.Context, db *sql.Tx, allowLoginLimits boo
 	if len(tables) == 0 {
 		return nil
 	}
-	for _, name := range []string{"polaris_documents", "polaris_readings", "polaris_leases", "polaris_sequences"} {
+	for _, name := range []string{"polaris_documents", "polaris_readings", "polaris_leases", "polaris_sequences", "incidents", "incident_updates"} {
 		if _, err := db.ExecContext(ctx, "LOCK TABLE "+name+" IN ACCESS EXCLUSIVE MODE"); err != nil {
 			return err
 		}
@@ -138,7 +141,7 @@ func validateEmptyPostgres(ctx context.Context, db *sql.Tx, allowLoginLimits boo
 		return errors.New("incompatible database schema")
 	}
 	constraints := map[string]string{}
-	constraintRows, err := db.QueryContext(ctx, `SELECT c.relname, pg_get_constraintdef(k.oid) FROM pg_constraint k JOIN pg_class c ON c.oid=k.conrelid JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname=current_schema() AND k.contype <> 'n'`)
+	constraintRows, err := db.QueryContext(ctx, `SELECT c.relname, pg_get_constraintdef(k.oid) FROM pg_constraint k JOIN pg_class c ON c.oid=k.conrelid JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname=current_schema() AND k.contype <> 'n' AND c.relname NOT IN ('incidents','incident_updates')`)
 	if err != nil {
 		return err
 	}
@@ -170,7 +173,7 @@ func validateEmptyPostgres(ctx context.Context, db *sql.Tx, allowLoginLimits boo
 		"polaris_leases":    {"id": "text", "owner": "text", "expires_at": "bigint", "next_due": "bigint"},
 		"polaris_sequences": {"name": "text", "value": "bigint"},
 	}
-	columns, err := db.QueryContext(ctx, `SELECT table_name, column_name, data_type, is_nullable FROM information_schema.columns WHERE table_schema=current_schema()`)
+	columns, err := db.QueryContext(ctx, `SELECT table_name, column_name, data_type, is_nullable FROM information_schema.columns WHERE table_schema=current_schema() AND table_name NOT IN ('incidents','incident_updates')`)
 	if err != nil {
 		return err
 	}
@@ -199,8 +202,11 @@ func validateEmptyPostgres(ctx context.Context, db *sql.Tx, allowLoginLimits boo
 	if err := columns.Close(); err != nil {
 		return err
 	}
+	if err := validateIncidentPostgres(ctx, db); err != nil {
+		return err
+	}
 	var count int
-	for _, name := range []string{"polaris_documents", "polaris_readings", "polaris_leases", "polaris_sequences"} {
+	for _, name := range []string{"polaris_documents", "polaris_readings", "polaris_leases", "polaris_sequences", "incidents", "incident_updates"} {
 		query := "SELECT count(*) FROM " + name
 		if name == "polaris_documents" && allowLoginLimits {
 			query += " WHERE kind <> 'login_limit'"

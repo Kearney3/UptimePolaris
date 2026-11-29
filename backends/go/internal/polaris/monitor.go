@@ -16,7 +16,7 @@ import (
 	"time"
 )
 
-var monitorTypes = []string{"http", "tcp", "udp", "icmp", "dns", "tls", "websocket", "push", "agent"}
+var monitorTypes = []string{"http", "http_chain", "tcp", "udp", "icmp", "dns", "tls", "websocket", "push", "agent", "redis", "postgres", "mysql", "grpc", "smtp", "imap", "mqtt"}
 var hostnamePattern = regexp.MustCompile(`^[a-zA-Z0-9](?:[a-zA-Z0-9.-]*[a-zA-Z0-9])?\.?$`)
 var targetSchemePattern = regexp.MustCompile(`(?i)^[a-z][a-z0-9+.-]*://`)
 
@@ -85,6 +85,11 @@ func (a *App) validateMonitor(t *transaction, input, stored Object) (Object, err
 		return nil, err
 	}
 	kind := str(m, "type")
+	if stored != nil && kind != str(stored, "type") && (isMiddleware(kind) || isMiddleware(str(stored, "type"))) {
+		if _, supplied := input["options_json"]; !supplied {
+			m["options_json"] = "{}"
+		}
+	}
 	credentials := object(input["push_credentials"])
 	if _, supplied := input["push_credentials"]; supplied {
 		if kind != "push" || !validPushCredentials(credentials) || stored != nil && (str(stored, "type") == "push" || str(credentials, "id") != str(stored, "id")) {
@@ -104,15 +109,62 @@ func (a *App) validateMonitor(t *transaction, input, stored Object) (Object, err
 	switch v := m["options_json"].(type) {
 	case string:
 		if json.Unmarshal([]byte(v), &o) != nil {
+			if isMiddleware(kind) {
+				return nil, failure("middleware_options_invalid", 400)
+			}
 			return nil, failure("options_json_invalid", 400)
 		}
 	default:
 		o = object(v)
 	}
 	if o == nil || len(encode(o)) > 64000 {
+		if isMiddleware(kind) {
+			return nil, failure("middleware_options_invalid", 400)
+		}
 		return nil, failure("options_json_invalid", 400)
 	}
-	if kind == "agent" && !knownFields(o, []string{"alerts", "notificationChannelIds", "notificationEnabled"}) || kind == "push" && !knownFields(o, []string{"notificationChannelIds", "notificationEnabled"}) {
+	if isMiddleware(str(stored, "type")) && !isMiddleware(kind) {
+		delete(o, "password")
+	}
+	if isMiddleware(kind) {
+		if code := middlewareFieldsError(m); code != "" {
+			return nil, failure(code, 400)
+		}
+		if stored != nil && kind == str(stored, "type") {
+			if _, supplied := o["password"]; !supplied {
+				if value, exists := options(stored)["password"]; exists {
+					o["password"] = value
+				}
+			}
+		}
+		if code := middlewareOptionsError(kind, o); code != "" {
+			return nil, failure(code, 400)
+		}
+		target, err := normalizeMiddlewareTarget(kind, str(m, "target"), o)
+		if err != nil {
+			return nil, err
+		}
+		m["target"] = target
+	}
+	if kind == "http_chain" {
+		if err := validateHTTPChain(m, input, o); err != nil {
+			return nil, err
+		}
+	}
+	if err := validateMonitorAlertOptions(o); err != nil {
+		return nil, err
+	}
+	if err := validateMultiProbeSource(t, m, stored, o); err != nil {
+		return nil, err
+	}
+	id := str(m, "id")
+	if stored == nil && credentials != nil {
+		id = str(credentials, "id")
+	}
+	if err := validateMonitorAlertParent(t, id, o); err != nil {
+		return nil, err
+	}
+	if kind == "agent" && !knownFields(o, append([]string{"alerts", "notificationChannelIds", "notificationEnabled"}, monitorAlertOptionFields...)) || kind == "push" && !knownFields(o, append([]string{"notificationChannelIds", "notificationEnabled"}, monitorAlertOptionFields...)) {
 		return nil, failure("options_json_invalid", 400)
 	}
 	if raw, present := o["notificationChannelIds"]; present {
@@ -152,7 +204,7 @@ func (a *App) validateMonitor(t *transaction, input, stored Object) (Object, err
 		return nil, err
 	}
 	if kind != "push" && kind != "agent" {
-		if _, ok := o["check_source"]; !ok {
+		if _, ok := o["check_source"]; !ok && o["check_sources"] == nil {
 			o["check_source"] = Object{"type": "server"}
 			m["agent_id"] = nil
 		}
@@ -191,7 +243,7 @@ func (a *App) validateMonitor(t *transaction, input, stored Object) (Object, err
 			return nil, failure("addon_needs_hostname", 400)
 		}
 	}
-	if kind == "icmp" && !a.icmpAvailable && str(object(o["check_source"]), "type") != "agent" {
+	if kind == "icmp" && !a.icmpAvailable && o["check_sources"] == nil && str(object(o["check_source"]), "type") != "agent" {
 		return nil, failure("icmp_permission_unavailable", 400)
 	}
 	if kind == "push" {
@@ -259,6 +311,9 @@ func validateMonitorFields(m Object) error {
 		if v < spec.min || v > spec.max || v != math.Trunc(v) {
 			return failure(spec.key+"_invalid", 400)
 		}
+	}
+	if kind == "http_chain" || isMiddleware(kind) {
+		return nil
 	}
 	if !contains([]string{"GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"}, str(m, "method")) {
 		return failure("method_invalid", 400)
@@ -474,6 +529,7 @@ func validateMonitorTaxonomy(t *transaction, m, input Object) error {
 }
 
 func (a *App) monitorRoutes() {
+	a.route("GET /api/monitors/{id}", false, a.adminMonitorDetail)
 	a.route("GET /api/monitors/{numId}/icon", false, func(w http.ResponseWriter, r *http.Request) error {
 		return a.monitorIcon(w, r, true)
 	})
@@ -486,7 +542,9 @@ func (a *App) monitorRoutes() {
 		if e != nil {
 			return e
 		}
-		for _, m := range rows {
+		for i, m := range rows {
+			m = middlewareMonitorView(m)
+			rows[i] = m
 			m["tags"] = a.tags(r.Context(), "tag", stringsOf(m["tag_ids"]))
 			delete(m, "tag_ids")
 		}
@@ -587,7 +645,13 @@ func (a *App) monitorRoutes() {
 					return e
 				}
 			}
+			if e = clearMonitorAlertParent(t, id); e != nil {
+				return e
+			}
 			if _, e = t.tx.Exec(t.store.query(`DELETE FROM polaris_readings WHERE monitor_id=?`), id); e != nil {
+				return e
+			}
+			if _, e = t.tx.Exec(t.store.query(`DELETE FROM polaris_documents WHERE kind IN ('probe_job','probe_sample') AND `+t.store.jsonField("monitor_id")+`=?`), id); e != nil {
 				return e
 			}
 			stats, e := t.list("day_stat")
@@ -623,6 +687,9 @@ func (a *App) monitorRoutes() {
 		if str(m, "type") == "push" {
 			return failure("push_not_probeable", 409)
 		}
+		if multiProbe(m) {
+			return failure("agent_source_not_probeable", 409)
+		}
 		if source, _ := checkSource(m); source == "agent" {
 			respond(w, 200, CheckResult{Status: 2, Message: "agent probe result not available yet"})
 			return nil
@@ -653,7 +720,7 @@ func (a *App) monitorRoutes() {
 		case "agent":
 			return failure("agent_not_probeable", 409)
 		}
-		if source, _ := checkSource(m); source == "agent" {
+		if source, _ := checkSource(m); source == "agent" || multiProbe(m) {
 			return failure("agent_source_not_probeable", 409)
 		}
 		select {
@@ -790,14 +857,6 @@ func (a *App) persistCheck(ctx context.Context, m Object, primary CheckResult, a
 		if e != nil {
 			return e
 		}
-		fails := int64(0)
-		status := primary.Status
-		if primary.Status == 0 && !passive {
-			fails = integer(previous, "fails") + 1
-			if fails < int64(number(settings["monitor.defaultRetries"])) {
-				status = 4
-			}
-		}
 		warning := primary.Status == 2
 		message := primary.Message
 		for kind, v := range addons {
@@ -814,9 +873,10 @@ func (a *App) persistCheck(ctx context.Context, m Object, primary CheckResult, a
 		if len(message) > 1024 {
 			message = message[:1024]
 		}
-		if status != 0 && warning {
-			status = 2
-		}
+		policy := alertPolicy(current, int64(number(settings["monitor.defaultRetries"])))
+		fresh := !passive || primary.Status == 0 || m["_alert_observed_at"] == nil || integer(m, "_alert_observed_at") > integer(previous, "alert_observed_at")
+		live = settleMonitorReading(primary.Status, warning, previous, policy, fresh)
+		status := integer(live, "st")
 		var value any = primary.LatencyMs
 		if str(m, "type") == "push" {
 			value = nil
@@ -825,16 +885,14 @@ func (a *App) persistCheck(ctx context.Context, m Object, primary CheckResult, a
 		if integer(m, "_source_observed_at") > 0 {
 			observedAt = integer(m, "_source_observed_at")
 		}
-		live = Object{"st": status, "ts": observedAt, "v": value, "code": primary.StatusCode, "msg": message, "fails": fails, "prev_st": previous["st"]}
-		if previous == nil {
-			live["prev_st"] = 1
+		live["ts"], live["v"], live["code"], live["msg"], live["prev_st"] = observedAt, value, primary.StatusCode, message, settledMonitorStatus(previous)
+		if consensus := object(m["_consensus"]); consensus != nil {
+			live["consensus_round"], live["consensus_version"] = consensus["round"], consensus["version"]
+			live["source_available"], live["v"] = consensus["available"], consensus["latency_ms"]
+			value = consensus["latency_ms"]
 		}
-		if integer(previous, "st") == 4 {
-			live["prev_st"] = fallback(previous, "settled_st", 1)
-		}
-		live["settled_st"] = fallback(previous, "settled_st", 1)
-		if status != 4 {
-			live["settled_st"] = status
+		if m["_alert_observed_at"] != nil {
+			live["alert_observed_at"] = m["_alert_observed_at"]
 		}
 		if m["_source_observed_at"] != nil {
 			live["source_observed_at"] = m["_source_observed_at"]
@@ -843,12 +901,21 @@ func (a *App) persistCheck(ctx context.Context, m Object, primary CheckResult, a
 			live[k] = v
 		}
 		wantNotify := status != 4 && int64(status) != integer(live, "prev_st")
+		parentSuppressed, e := monitorParentSuppressesAlerts(t, current)
+		if e != nil {
+			return e
+		}
+		suppressed := maintenance || parentSuppressed && status != 1
+		if previous["last_alert_at"] != nil {
+			live["last_alert_at"] = previous["last_alert_at"]
+		}
 		alertPending := boolean(previous["alert_pending"])
 		if status == 1 {
+			delete(live, "last_alert_at")
 			if alertPending {
 				wantNotify = false
 			}
-		} else if maintenance {
+		} else if suppressed {
 			if alertPending || wantNotify {
 				live["alert_pending"] = true
 			}
@@ -859,6 +926,15 @@ func (a *App) persistCheck(ctx context.Context, m Object, primary CheckResult, a
 				wantNotify = true
 				live["prev_st"] = nil
 			}
+		}
+		if status != 1 && status != 4 && policy.repeatInterval > 0 && previous["last_alert_at"] != nil && now-integer(previous, "last_alert_at") >= policy.repeatInterval {
+			wantNotify = true
+		}
+		if suppressed && wantNotify && status != 1 && status != 4 {
+			live["alert_pending"] = true
+		}
+		if !suppressed && wantNotify && options(current)["notificationEnabled"] != false && status != 1 {
+			live["last_alert_at"] = now
 		}
 		if e = t.put("live", id, live); e != nil {
 			return e
@@ -886,8 +962,10 @@ func (a *App) persistCheck(ctx context.Context, m Object, primary CheckResult, a
 				return e
 			}
 		}
-		if !maintenance && wantNotify {
-			notified, e = a.queueNotifications(t, current, live)
+		if !suppressed && wantNotify {
+			notification := clone(live)
+			notification["ts"] = now
+			notified, e = a.queueNotifications(t, current, notification)
 			if e != nil {
 				return e
 			}
@@ -941,6 +1019,10 @@ func (a *App) cycle(ctx context.Context, wait bool) {
 				}
 			}
 			kind := str(m, "type")
+			if multiProbe(m) {
+				_ = a.runConsensusRound(ctx, m, time.Now().Unix())
+				return
+			}
 			if kind == "push" || kind == "agent" {
 				_ = a.passiveCheck(ctx, m)
 				return
@@ -992,6 +1074,8 @@ func (a *App) passiveCheck(ctx context.Context, m Object) error {
 			return e
 		}
 		result = pushReading(p, integer(m, "interval_sec"), now)
+		m = clone(m)
+		m["_alert_observed_at"] = p["ts"]
 	} else {
 		agent, e := a.store.get(ctx, "agent", str(m, "agent_id"))
 		if e != nil {
@@ -1015,11 +1099,13 @@ func (a *App) passiveCheck(ctx context.Context, m Object) error {
 				if e != nil {
 					return e
 				}
-				if integer(previous, "source_observed_at") >= integer(live, "reported_at") {
+				policy := alertPolicy(m, 1)
+				if integer(previous, "source_observed_at") >= integer(live, "reported_at") && !boolean(previous["alert_pending"]) && (policy.repeatInterval == 0 || previous["last_alert_at"] == nil || now-integer(previous, "last_alert_at") < policy.repeatInterval) {
 					return nil
 				}
 				m = clone(m)
 				m["_source_observed_at"] = live["reported_at"]
+				m["_alert_observed_at"] = live["reported_at"]
 				result.Status = 1
 				result.LatencyMs = number(live["cpu_usage"])
 				result.Message = str(live, "message")

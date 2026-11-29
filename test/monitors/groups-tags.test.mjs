@@ -461,6 +461,8 @@ console.log('\nno public endpoint leaks push_token\n');
   check('the push monitor really has a token', typeof stored.push_token === 'string' && stored.push_token.length > 0, stored);
 
   const token = stored.push_token;
+  const firstPush = await req(`/api/public/push/${monitorId}`, { method: 'POST', headers: { authorization: `Bearer ${token}` } });
+  eq('the Push fixture has reported before public reads', firstPush.status, 200);
 
   /** Search the whole serialized body for the token, not one field. / 在整个序列化正文中搜索 Token，而不只查一个字段。 */
   const statusText = await (await req('/api/public/status')).text();

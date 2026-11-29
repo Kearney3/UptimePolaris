@@ -9,7 +9,7 @@ const d1 = {
   listAll: 'SELECT * FROM monitors ORDER BY created_at',
   /** What `PUT /api/monitors/:id` reads before applying a type change. / `PUT /api/monitors/:id` 更改类型前读取的数据。 */
   storedForUpdate:
-    'SELECT type, target, check_ssl, check_domain, check_dns, options_json, push_token, agent_id, is_public FROM monitors WHERE id = ?',
+    'SELECT type, target, method, expected_status, keyword, interval_sec, timeout_ms, check_ssl, check_domain, check_dns, options_json, push_token, agent_id, is_public FROM monitors WHERE id = ?',
   /** One monitor by id including paused rows, so manual check can distinguish 404 from 409. / 按 ID 取监控（含暂停），让手动检查区分 404 和 409。 */
   byId: 'SELECT * FROM monitors WHERE id = ?',
   /** Public detail by `num_id`, the id the status page uses. / 按 `num_id` 取公开详情，这是状态页使用的 ID。 */
@@ -31,6 +31,7 @@ const d1 = {
      WHERE id = ?`,
   setGroup: 'UPDATE monitors SET group_id = ?, updated_at = ? WHERE id = ?',
   delete: 'DELETE FROM monitors WHERE id = ?',
+  clearAlertParent: "UPDATE monitors SET options_json = json_remove(options_json, '$.alert_parent_monitor_id'), updated_at = ? WHERE json_extract(options_json, '$.alert_parent_monitor_id') = ?",
   /** Cascade DELETEs issued on monitor removal. / 删除监控时执行的级联 DELETE。 */
   deleteUptime: 'DELETE FROM monitor_uptime WHERE monitor_id = ?',
   deleteEvents: 'DELETE FROM events WHERE monitor_id = ?',
@@ -63,7 +64,7 @@ const postgres: MonitorSQL = {
   listActive: 'SELECT * FROM monitors WHERE active = 1 ORDER BY created_at',
   listAll: 'SELECT * FROM monitors ORDER BY created_at',
   storedForUpdate:
-    'SELECT type, target, check_ssl, check_domain, check_dns, options_json, push_token, agent_id, is_public FROM monitors WHERE id = $1',
+    'SELECT type, target, method, expected_status, keyword, interval_sec, timeout_ms, check_ssl, check_domain, check_dns, options_json, push_token, agent_id, is_public FROM monitors WHERE id = $1',
   byId: 'SELECT * FROM monitors WHERE id = $1',
   publicDetail:
     'SELECT id, name, type, target, group_id, active, interval_sec, timeout_ms FROM monitors WHERE num_id = $1 AND is_public = 1',
@@ -78,6 +79,7 @@ const postgres: MonitorSQL = {
     is_public=COALESCE($16,is_public), active=COALESCE($17,active), updated_at=$18 WHERE id=$19`,
   setGroup: 'UPDATE monitors SET group_id = $1, updated_at = $2 WHERE id = $3',
   delete: 'DELETE FROM monitors WHERE id = $1',
+  clearAlertParent: "UPDATE monitors SET options_json = (options_json::jsonb - 'alert_parent_monitor_id')::text, updated_at = $1 WHERE options_json::jsonb ->> 'alert_parent_monitor_id' = $2",
   deleteUptime: 'DELETE FROM monitor_uptime WHERE monitor_id = $1',
   deleteEvents: 'DELETE FROM events WHERE monitor_id = $1',
   deleteHeartbeatRing: 'DELETE FROM heartbeat_ring WHERE id = $1',

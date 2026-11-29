@@ -2,6 +2,7 @@ import { DOWN, PENDING, UP, WARN, parseOptions, type AgentOptions, type Env, typ
 import { getDB } from '../db/factory';
 import { agentLiveSQL } from '../db/sql/agent';
 import { agentIsOnline, agentStaleAfterSec } from './liveness';
+import { monitorAlertPolicy, settleMonitorReading, settledMonitorStatus } from '../monitor/alerts';
 
 export { AGENT_STALE_SEC, agentIsOnline, agentStaleAfterSec } from './liveness';
 
@@ -52,27 +53,35 @@ export async function rollupAgentMetrics(env: Env, now: number, previousLiveStat
         if (applyResourceRule(monitor, { ...live, reported_at: live.reported_at }, rule, threshold, resourceValues[rule], alertState, alerts)) resourceWarn = true;
       }
     }
+    const policy = monitorAlertPolicy(monitor, 1);
+    const state = settleMonitorReading(online ? resourceWarn ? WARN : UP : DOWN, resourceWarn, previous, policy,
+      !online || live.reported_at > (previous?.alert_observed_at ?? 0));
     const entry: LiveEntry = {
-      st: online ? resourceWarn ? WARN : UP : DOWN,
+      ...state,
       ts: live.reported_at,
       v: online ? live.cpu_usage : null,
       code: 0,
       msg: online ? resourceWarn ? 'agent resource threshold exceeded' : (live.message ?? '').slice(0, 512) : `agent not reporting for ${age}s`,
-      fails: 0,
+      alert_observed_at: live.reported_at,
       resource_alerts: alertState,
     };
     entries.set(monitor.id, entry);
-    if ((!previous || previous.ts === 0) ? !online : online !== (previous.st !== DOWN)) {
-      alerts.push({
-        monitor, rule: 'liveness', phase: 'liveness', status: online ? UP : DOWN,
-        prevStatus: previous?.st === WARN || previous?.st === DOWN ? previous.st : UP,
-        message: online ? 'agent reporting resumed' : entry.msg,
-        at: now,
-      });
-    }
-    for (const alert of alerts.filter((item) => item.monitor.id === monitor.id && item.phase !== 'liveness')) {
+    const currentAlerts = alerts.filter(item => item.monitor.id === monitor.id);
+    for (const alert of currentAlerts) {
       if (alert.phase === 'recovery') alert.status = resourceWarn ? WARN : UP;
       else alert.prevStatus = previous?.st === WARN ? WARN : UP;
+    }
+    if (entry.st !== (online ? resourceWarn ? WARN : UP : DOWN)) {
+      for (let i = alerts.length - 1; i >= 0; i--) if (alerts[i].monitor.id === monitor.id) alerts.splice(i, 1);
+    }
+    const stable = settledMonitorStatus(previous);
+    if (entry.st !== PENDING && entry.st !== stable && !alerts.some(alert => alert.monitor.id === monitor.id && alert.status === entry.st)) {
+      alerts.push({
+        monitor, rule: 'liveness', phase: 'liveness', status: entry.st,
+        prevStatus: stable,
+        message: entry.st === UP ? 'agent reporting resumed' : entry.msg,
+        at: now,
+      });
     }
   }
 

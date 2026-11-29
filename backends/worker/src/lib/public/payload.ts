@@ -1,4 +1,5 @@
-import { PENDING, DOWN as STATUS_DOWN, UP as STATUS_UP, type AddonReading, type Env, type LiveState, type Monitor, type MonitorTag } from '../../types';
+import { PENDING, DOWN as STATUS_DOWN, UP as STATUS_UP, parseOptions, type AddonReading, type Env, type LiveState, type Monitor, type MonitorTag } from '../../types';
+import type { MonitorAlertOptions } from '../../../../../shared/monitor-alerts';
 import { PROJECT_NAME } from '../../../../../shared/project';
 import { isActiveProbeType } from '../../../../../shared/probe-capabilities';
 import { agentIsOnline, agentStaleAfterSec } from '../agent/liveness';
@@ -143,8 +144,11 @@ export async function buildPublicMonitorPayload(
       const reportedAt = toFiniteNumber(report?.reported_at);
       const staleAfterSec = agentStaleAfterSec(toFiniteNumber(report?.report_interval_secs));
       const online = agentIsOnline(reportedAt, now, staleAfterSec);
+      const alertOptions = parseOptions<MonitorAlertOptions>(m.options_json);
       if (online === null) {
         entry = { st: PENDING, ts: 0, v: 0, code: 0, msg: 'waiting for first agent report', fails: 0 };
+      } else if (entry && (alertOptions.alert_fail_threshold !== undefined || alertOptions.alert_recovery_threshold !== undefined)) {
+        entry = { ...entry, ts: reportedAt ?? 0, v: online ? toFiniteNumber(report?.cpu_usage) : null };
       } else if (online) {
         const evaluated = live[m.id];
         entry = evaluated?.st === WARN
@@ -186,12 +190,12 @@ export async function buildPublicMonitorPayload(
     return {
       ...toUiMonitor(m, entry),
       ...(m.type === 'push' ? { pushLastReceivedAt: pushHeartbeats.get(m.id)?.ts ?? null, intervalSec: m.interval_sec } : {}),
-      ...(agentSource ? {
+      ...(source.source === 'multi' ? { source: 'multi', sourceAvailable, sourcePending, sourceLastObservedAt } : agentSource ? {
         source: 'agent',
         sourceAvailable,
         sourcePending,
         sourceLastObservedAt,
-      } : isActiveProbeType(m.type) ? { source: 'worker', sourceAvailable } : {}),
+      } : isActiveProbeType(m.type) || m.type === 'http_chain' ? { source: 'worker', sourceAvailable } : {}),
       tags: tags.get(m.id) ?? [],
     };
   });

@@ -15,6 +15,8 @@ export async function verifyProtocolUpgrade(db: DBAdapter, upgrade: () => Promis
   await upgrade();
   const after = await Promise.all(selects.map(query => db.query(query)));
   assert.deepEqual(after, before, 'protocol migration preserves linked models, credentials, history and versions');
+  const price = await db.queryOne<{ input_price_per_million: number | null; output_price_per_million: number | null }>(store.sql('SELECT input_price_per_million,output_price_per_million FROM ai_models WHERE id=?'), [model.id]);
+  assert.deepEqual(price, { input_price_per_million: null, output_price_per_million: null });
   await store.remove('channels', channel.id, channel.revision);
   assert.deepEqual(await store.models(), []);
   assert.equal((await db.query('SELECT * FROM ai_daily')).length, 0, 'cascade survives protocol migration');

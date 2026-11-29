@@ -50,6 +50,10 @@ func aiLiveView(model, channel, previous Object, now int64) Object {
 	if integer(entry, "lastAttemptAt") > 0 {
 		view["lastAttemptAt"] = entry["lastAttemptAt"]
 	}
+	for key, value := range aiPerformance(entry) {
+		view[key] = value
+	}
+	view["checkType"], view["stream"] = aiCheckType(aiModelRequestOptions(model)), aiModelRequestOptions(model)["stream"] == true
 	return view
 }
 func (a *App) aiModelView(ctx context.Context, model Object) (Object, error) {
@@ -67,7 +71,17 @@ func aiModelViewWithLive(model, channel, live Object, now int64) Object {
 	view := aiView("models", model)
 	view["channelName"] = channel["name"]
 	view["live"] = aiLiveView(model, channel, live, now)
-	view["recent"] = array(aiRuntimeEntry(model, channel, live)["recent"])
+	recent := []any{}
+	for _, raw := range array(aiRuntimeEntry(model, channel, live)["recent"]) {
+		point := object(raw)
+		safe := aiPerformance(point)
+		for _, key := range []string{"checkedAt", "outcome", "latencyMs", "statusCode"} {
+			safe[key] = point[key]
+		}
+		recent = append(recent, safe)
+	}
+	view["recent"] = recent
+	view["costEstimate"] = aiCostEstimate(model, array(view["recent"]))
 	return view
 }
 func (a *App) aiModelViews(ctx context.Context, models []Object) ([]Object, error) {
@@ -374,7 +388,12 @@ func (a *App) executeAI(ctx context.Context, model, channel Object, owner string
 			day = Object{"date": date, "total": 0, "ok": 0, "latencyTotalMs": 0}
 		}
 		entry["checkedAt"], entry["outcome"], entry["latencyMs"], entry["statusCode"], entry["runId"] = now, result.Outcome, result.LatencyMS, result.StatusCode, runID
-		recent := append(array(entry["recent"]), Object{"checkedAt": now, "outcome": result.Outcome, "latencyMs": result.LatencyMS, "statusCode": result.StatusCode})
+		observation := Object{"checkedAt": now, "outcome": result.Outcome, "latencyMs": result.LatencyMS, "statusCode": result.StatusCode}
+		for key, value := range result.performance() {
+			entry[key] = value
+			observation[key] = value
+		}
+		recent := append(array(entry["recent"]), observation)
 		if len(recent) > 60 {
 			recent = recent[len(recent)-60:]
 		}
@@ -405,7 +424,7 @@ func (a *App) executeAI(ctx context.Context, model, channel Object, owner string
 			return err
 		}
 		point := Object{}
-		for _, field := range []string{"checkedAt", "outcome", "latencyMs", "statusCode", "runId", "revision", "channelRevision"} {
+		for _, field := range []string{"checkedAt", "outcome", "latencyMs", "statusCode", "runId", "revision", "channelRevision", "ttftMs", "tps", "inputTokens", "outputTokens", "checkType", "stream"} {
 			point[field] = entry[field]
 		}
 		if _, err = tx.tx.Exec(tx.store.query(`INSERT INTO polaris_readings(monitor_id,ts,status,value,code,message,addons) VALUES(?,?,?,?,?,?,?)`), "ai:"+str(model, "id"), now, status, result.LatencyMS, result.StatusCode, result.Outcome, encode(point)); err != nil {

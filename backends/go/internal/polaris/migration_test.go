@@ -39,6 +39,9 @@ func TestPostgresMigrationAndRuntime(t *testing.T) {
 	code, result := s.request(t, "POST", "/api/auth/setup", Object{"credential": s.config.SetupKey, "username": "admin", "password": "migrated-password"}, false)
 	expectStatus(t, code, 200, result)
 	id := s.createMonitor(t, "push", "", nil)
+	code, createdIncident := s.request(t, "POST", "/api/admin/incidents", Object{"title": "Migration incident", "message": "Initial timeline", "status": "resolved", "is_public": true, "monitor_ids": []string{id}}, true)
+	expectStatus(t, code, 201, createdIncident)
+	incidentID := str(object(createdIncident["incident"]), "id")
 	code, result = s.request(t, "POST", "/api/admin/database-migration/preview", Object{"url": target}, true)
 	expectStatus(t, code, 200, result)
 	if result["targetNeedsInitialization"] != true || integer(result, "totalRows") < 3 {
@@ -57,6 +60,10 @@ func TestPostgresMigrationAndRuntime(t *testing.T) {
 	expectStatus(t, code, 200, result)
 	if result["copied"] != true {
 		t.Fatal(result)
+	}
+	var message, status string
+	if e = probe.QueryRow(`SELECT i.status,u.message FROM incidents i JOIN incident_updates u ON u.incident_id=i.id WHERE i.id=$1`, incidentID).Scan(&status, &message); e != nil || status != "resolved" || message != "Initial timeline" {
+		t.Fatal("incident migration lost data", status, message, e)
 	}
 	code, result = s.request(t, "POST", "/api/admin/database-migration/execute", Object{"url": target, "confirmed": true}, true)
 	expectStatus(t, code, 400, result)

@@ -57,6 +57,8 @@ type App struct {
 	setupReady         chan struct{}
 	readyOnce          sync.Once
 	aiClient           *http.Client
+	chainClient        *http.Client
+	middleware         *middlewareProber
 	subscriptionClient *http.Client
 	trustedProxies     []netip.Prefix
 	externalAuth       *externalAuthenticator
@@ -222,7 +224,7 @@ func (a *App) Handler() http.Handler {
 		if a.requireSetup(w, r) {
 			return
 		}
-		if strings.HasPrefix(r.URL.Path, "/api/") {
+		if strings.HasPrefix(r.URL.Path, "/api/") || r.URL.Path == "/metrics" {
 			a.mux.ServeHTTP(w, r)
 			return
 		}
@@ -292,7 +294,7 @@ func (a *App) requireSetup(w http.ResponseWriter, r *http.Request) bool {
 		return false
 	}
 	w.Header().Set("Cache-Control", "private, no-store")
-	if read && path != "/api" && !strings.HasPrefix(path, "/api/") {
+	if read && path != "/metrics" && path != "/api" && !strings.HasPrefix(path, "/api/") {
 		http.Redirect(w, r, "/setup", http.StatusFound)
 	} else {
 		respond(w, http.StatusServiceUnavailable, Object{"error": "setup_required"})
@@ -355,12 +357,13 @@ func (a *App) routes() {
 	a.notificationRoutes()
 	a.aiRoutes()
 	a.subscriptionRoutes()
+	a.statusOperationsRoutes()
 	a.route("GET /api/capabilities", true, func(w http.ResponseWriter, r *http.Request) error {
-		native := []string{"http", "tcp", "udp", "dns", "tls", "websocket"}
+		native := append([]string{"http", "tcp", "udp", "dns", "tls", "websocket", "http_chain"}, middlewareTypes...)
 		if a.icmpAvailable {
 			native = append(native[:3], append([]string{"icmp"}, native[3:]...)...)
 		}
-		respond(w, 200, Object{"runtime": "go", "checkQueue": Object{"supported": false}, "subscriptions": subscriptionCapabilities(), "apiVersion": 1, "probeSource": "server", "monitoring": Object{"types": []string{"http", "tcp", "udp", "icmp", "dns", "tls", "websocket", "push", "agent"}, "nativeTypes": native, "minimumIntervalSec": 5, "minimumTimeoutMs": 100, "maximumTimeoutMs": 120000, "sslMode": "tls-handshake"}, "themes": Object{"storage": "filesystem", "installationAvailable": true}})
+		respond(w, 200, Object{"runtime": "go", "checkQueue": Object{"supported": false}, "subscriptions": subscriptionCapabilities(), "apiVersion": 1, "probeSource": "server", "monitoring": Object{"types": monitorTypes, "nativeTypes": native, "minimumIntervalSec": 5, "minimumTimeoutMs": 100, "maximumTimeoutMs": 120000, "sslMode": "tls-handshake"}, "themes": Object{"storage": "filesystem", "installationAvailable": true}})
 		return nil
 	})
 	a.mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) { respond(w, 404, Object{"error": "not_found"}) })

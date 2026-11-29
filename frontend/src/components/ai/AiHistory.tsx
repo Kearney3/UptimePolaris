@@ -8,6 +8,7 @@ import useSWR from 'swr';
 import { useFormatter, useTranslations } from 'use-intl';
 import type { AiDayStat, AiModelHistory, AiRecentCheck } from '../../../../shared/ai-management';
 import { AiRail } from './AiRail';
+import { averagePerformance, formatTpsValue, formatTtftMs } from './performance';
 
 const RANGES = [7, 30, 90] as const;
 type Range = (typeof RANGES)[number];
@@ -110,6 +111,16 @@ export function AiHistory({ url, recent }: { url: (days: number) => string; rece
   const rows = data.days.slice().reverse();
   const checks: AiRecentCheck[] = data.points.length ? data.points : (recent ?? []);
   const listed = checks.slice().reverse();
+  const perf = averagePerformance(checks);
+  const ttftSeries = checks.map((point) => (point.outcome === 'ok' && point.ttftMs != null ? point.ttftMs : null));
+  const ttftValues = ttftSeries.filter((value): value is number => value !== null);
+  const summaryItems = [
+    { label: t('summaryAvailability', { days: range }), value: pct(sum.availability), ink: band(sum.availability).ink },
+    { label: t('avgLatency'), value: ms(sum.latency), ink: 'text-[var(--polaris-ink)]' },
+    { label: t('summaryChecks'), value: format.number(sum.total), ink: 'text-[var(--polaris-ink)]' },
+    ...(perf.avgTtftMs !== null ? [{ label: t('avgTtft'), value: ms(perf.avgTtftMs), ink: 'text-[var(--polaris-ink)]' }] : []),
+    ...(perf.avgTps !== null ? [{ label: t('avgTps'), value: t('metricTps', { value: formatTpsValue(perf.avgTps) ?? '0' }), ink: 'text-[var(--polaris-ink)]' }] : []),
+  ];
 
   return (
     <div className={clsx('flex min-w-0 flex-col gap-7 transition-opacity', resource.isValidating && 'opacity-70')}>
@@ -118,13 +129,15 @@ export function AiHistory({ url, recent }: { url: (days: number) => string; rece
         {resource.error ? <span className="text-[12px] text-warning-700">{t('staleData')}</span> : null}
       </div>
 
-      <dl className="polaris-card grid grid-cols-3 overflow-hidden">
-        {[
-          { label: t('summaryAvailability', { days: range }), value: pct(sum.availability), ink: band(sum.availability).ink },
-          { label: t('avgLatency'), value: ms(sum.latency), ink: 'text-[var(--polaris-ink)]' },
-          { label: t('summaryChecks'), value: format.number(sum.total), ink: 'text-[var(--polaris-ink)]' },
-        ].map((item, index) => (
-          <div key={item.label} className={clsx('min-w-0 px-4 py-3.5', index > 0 && 'border-l border-[var(--polaris-line-soft)]')}>
+      <dl className={clsx('polaris-card grid overflow-hidden', summaryItems.length === 3 ? 'grid-cols-3' : summaryItems.length === 4 ? 'grid-cols-2 sm:grid-cols-4' : 'grid-cols-2 sm:grid-cols-5')}>
+        {summaryItems.map((item, index) => (
+          <div
+            key={item.label}
+            className={clsx(
+              '-mt-px -ml-px min-w-0 border-t border-l border-[var(--polaris-line-soft)] px-4 py-3.5',
+              summaryItems.length === 5 && index === 4 && 'col-span-2 sm:col-span-1',
+            )}
+          >
             <dt className="truncate text-[12px] text-[var(--polaris-ink-3)]">{item.label}</dt>
             <dd className={clsx('polaris-num mt-1 truncate text-[14px] leading-tight font-semibold tracking-[-0.02em]', item.ink)}>{item.value}</dd>
           </div>
@@ -164,6 +177,18 @@ export function AiHistory({ url, recent }: { url: (days: number) => string; rece
               </span>
             </div>
             <SparkLine values={latency} height={48} className="mt-2 text-[var(--polaris-chart)]" label={t('latencyTrend')} />
+          </div>
+        ) : null}
+
+        {ttftValues.length > 1 ? (
+          <div className="mt-4">
+            <div className="flex items-baseline justify-between gap-3 text-[12px] text-[var(--polaris-ink-3)]">
+              <span>{t('ttftTrend')}</span>
+              <span className="polaris-num">
+                {ms(Math.min(...ttftValues))} – {ms(Math.max(...ttftValues))}
+              </span>
+            </div>
+            <SparkLine values={ttftSeries} height={40} className="mt-2 text-primary" label={t('ttftTrend')} />
           </div>
         ) : null}
 
@@ -227,20 +252,36 @@ export function AiHistory({ url, recent }: { url: (days: number) => string; rece
           <>
             <AiRail checks={checks} max={60} className="mt-3" />
             <ol className="mt-4 divide-y divide-[var(--polaris-line-soft)]">
-              {(allChecks ? listed : listed.slice(0, RECENT_ROWS)).map((point, index) => (
-                <li key={`${point.checkedAt}:${index}`} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-0.5 py-2.5 text-[12.5px] sm:grid-cols-[9rem_minmax(0,1fr)_auto]">
-                  <time dateTime={new Date(point.checkedAt * 1000).toISOString()} className="text-[var(--polaris-ink-3)]">
-                    {format.dateTime(new Date(point.checkedAt * 1000), { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit' })}
-                  </time>
-                  <span className={clsx('flex min-w-0 items-center gap-1.5 font-medium', point.outcome === 'ok' ? 'text-[var(--polaris-ink-2)]' : 'text-danger-600')}>
-                    <span aria-hidden="true" className={clsx('h-1.5 w-1.5 shrink-0 rounded-full', point.outcome === 'ok' ? 'bg-success' : 'bg-danger')} />
-                    <span className="truncate">{t(`outcomes.${point.outcome}`)}</span>
-                  </span>
-                  <span className="polaris-num text-right text-[var(--polaris-ink-3)]">
-                    {format.number(Math.round(point.latencyMs))} ms{point.statusCode ? ` · HTTP ${point.statusCode}` : ''}
-                  </span>
-                </li>
-              ))}
+              {(allChecks ? listed : listed.slice(0, RECENT_ROWS)).map((point, index) => {
+                const ttft = formatTtftMs(point.ttftMs);
+                const tps = formatTpsValue(point.tps);
+                const hasTokens = point.inputTokens != null || point.outputTokens != null;
+                return (
+                  <li key={`${point.checkedAt}:${index}`} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-0.5 py-2.5 text-[12.5px] sm:grid-cols-[9rem_minmax(0,1fr)_auto]">
+                    <time dateTime={new Date(point.checkedAt * 1000).toISOString()} className="text-[var(--polaris-ink-3)]">
+                      {format.dateTime(new Date(point.checkedAt * 1000), { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit' })}
+                    </time>
+                    <span className={clsx('flex min-w-0 items-center gap-1.5 font-medium', point.outcome === 'ok' ? 'text-[var(--polaris-ink-2)]' : 'text-danger-600')}>
+                      <span aria-hidden="true" className={clsx('h-1.5 w-1.5 shrink-0 rounded-full', point.outcome === 'ok' ? 'bg-success' : 'bg-danger')} />
+                      <span className="truncate">{t(`outcomes.${point.outcome}`)}</span>
+                    </span>
+                    <span className="polaris-num flex flex-wrap items-center justify-end gap-x-1.5 text-right text-[var(--polaris-ink-3)]">
+                      <span>{format.number(Math.round(point.latencyMs))} ms</span>
+                      {ttft ? <span>· {t('metricTtft', { value: ttft })}</span> : null}
+                      {tps ? <span>· {t('metricTps', { value: tps })}</span> : null}
+                      {hasTokens ? (
+                        <span className="text-[var(--polaris-ink-4)]">
+                          ·{' '}
+                          {point.outputTokens != null
+                            ? t('metricTokensPair', { input: point.inputTokens ?? 0, output: point.outputTokens })
+                            : t('metricTokensInput', { input: point.inputTokens ?? 0 })}
+                        </span>
+                      ) : null}
+                      {point.statusCode ? <span>· HTTP {point.statusCode}</span> : null}
+                    </span>
+                  </li>
+                );
+              })}
             </ol>
             {listed.length > RECENT_ROWS ? (
               <button type="button" onClick={() => setAllChecks((value) => !value)} className="mt-2 text-[12.5px] text-[var(--polaris-ink-2)] underline underline-offset-4 hover:text-[var(--polaris-ink)]">

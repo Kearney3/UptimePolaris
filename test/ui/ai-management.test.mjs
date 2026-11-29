@@ -26,17 +26,30 @@ function harness(file, name, props, api, extra = {}) {
   const slots = [];
   const effects = [];
   const status = load('frontend/src/components/ai/status.ts', {});
+  const performance = load('frontend/src/components/ai/performance.ts', {});
+  const aiCheck = load('frontend/../shared/ai-check.ts', {});
+  const aiCost = load('frontend/../shared/ai-cost.ts', {});
   const presentation = load('presentation.ts', { '@/components/ai/status': status });
-  const request = load('frontend/../shared/ai-request.ts', {});
+  const request = load('frontend/../shared/ai-request.ts', { './ai-check': aiCheck });
+  const modelForm = load('model-form.ts', {
+    '../../../../shared/ai-check': aiCheck,
+    '../../../../shared/ai-cost': aiCost,
+    '../../../../shared/ai-request': request,
+  });
   const Component = load(file, {
     react: { useState: initial => { const i = cursor++; if (!(i in slots)) slots[i] = typeof initial === 'function' ? initial() : initial; return [slots[i], value => { slots[i] = typeof value === 'function' ? value(slots[i]) : value; }]; }, useRef: initial => { const i = cursor++; return slots[i] ??= { current: initial }; }, useId: () => `fixture-${cursor++}`, useMemo: fn => fn(), useEffect: (fn, deps) => { const i=cursor++; if (!slots[i] || deps?.some((value,index)=>value!==slots[i][index])) { slots[i]=deps; effects.push(fn); } } },
     'use-intl': { useTranslations: ns => Object.assign(key => `${ns}.${key}`, { has: () => true }), useFormatter: () => ({ dateTime: () => 'fixture time', number: value => String(value) }) },
     '@/api/errors': { ApiError, isRetryableApiError: () => false },
+    '../../../../shared/ai-check': aiCheck,
+    '../../../../shared/ai-cost': aiCost,
     '../../../../shared/ai-request': request,
     '../settings/presentation-api': { usePresentation:()=>({data:{config:{aiEnabled:true,aiOnMonitorPage:true}}}) },
     '../../../../shared/ai-probe': { AI_PROTOCOLS: ['openai', 'openai_responses', 'anthropic', 'gemini'] },
     './api': { aiApi: { channel:async()=>({channel:{...channel,headers:{}}}),...api }, useAiData:()=>extra.swr?.(), useRemoteModels:()=>({}) }, './useAiError': { useAiError: () => error => error.code },
     './presentation': presentation,
+    './model-form': modelForm,
+    './performance': performance,
+    '@/components/ai/performance': performance,
     '@/components/ui/toast': { toast: { success() {} } },
     clsx: (...values) => values.filter(Boolean).join(' '),
     ...extra,
@@ -260,4 +273,70 @@ test('Queue API sends only current revision and explicit enablement', async () =
   await checkQueueApi.update({ revision: 'q2', enabled: false });
   assert.equal(writes[1].method, 'PUT');
   assert.deepEqual(JSON.parse(writes[1].body), { revision: 'q2', enabled: false });
+});
+
+test('specialized AI check serialization strips incompatible fields and enforces protocol support', () => {
+  const aiCheck = load('frontend/../shared/ai-check.ts', {});
+  const aiCost = load('frontend/../shared/ai-cost.ts', {});
+  const request = load('frontend/../shared/ai-request.ts', { './ai-check': aiCheck });
+  const form = load('model-form.ts', {
+    '../../../../shared/ai-check': aiCheck,
+    '../../../../shared/ai-cost': aiCost,
+    '../../../../shared/ai-request': request,
+  });
+
+  const base = {
+    checkType: 'chat',
+    stream: true,
+    prompt: 'Ping',
+    maxOutputTokens: '64',
+    expectedText: 'OK',
+    customBody: '{"temperature":0.2}',
+    dimensions: '1536',
+    toolName: 'get_weather',
+    toolDescription: 'Weather lookup',
+    toolParameters: JSON.stringify(form.EXAMPLE_TOOL_PARAMETERS),
+    jsonSchema: JSON.stringify(form.EXAMPLE_JSON_SCHEMA),
+  };
+
+  const embOk = form.buildAiModelRequest({ ...base, checkType: 'embeddings' }, 'openai');
+  assert.equal(embOk.ok, true);
+  assert.deepEqual(embOk.request, { prompt: 'Ping', maxOutputTokens: 64, expectedText: '', checkType: 'embeddings', embeddings: { dimensions: 1536 } });
+
+  const embUnsupported = form.buildAiModelRequest({ ...base, checkType: 'embeddings' }, 'anthropic');
+  assert.deepEqual(embUnsupported, { ok: false, errorKey: 'errors.unsupported_ai_check' });
+
+  const toolOk = form.buildAiModelRequest({ ...base, checkType: 'tool_calling' }, 'anthropic');
+  assert.equal(toolOk.ok, true);
+  assert.equal(toolOk.request.expectedText, '');
+  assert.equal(Object.hasOwn(toolOk.request, 'body'), false);
+  assert.equal(toolOk.request.stream, true);
+  assert.equal(toolOk.request.tool.name, 'get_weather');
+
+  const schemaOk = form.buildAiModelRequest({ ...base, checkType: 'json_schema' }, 'gemini');
+  assert.equal(schemaOk.ok, true);
+  assert.equal(Object.hasOwn(schemaOk.request, 'body'), false);
+  assert.equal(schemaOk.request.jsonSchema.type, 'object');
+
+  assert.equal(form.formatMonthlyCostUsd(null), null);
+  assert.equal(form.formatMonthlyCostUsd(0), '$0.00');
+  assert.equal(form.formatMonthlyCostUsd(0.00005), '<$0.0001');
+  assert.equal(form.formatMonthlyCostUsd(0.0042), '$0.0042');
+  assert.equal(form.formatMonthlyCostUsd(1.234), '$1.23');
+});
+
+test('streaming performance helpers format TTFT/TPS and aggregate successful checks', () => {
+  const perf = load('frontend/src/components/ai/performance.ts', {});
+  assert.equal(perf.effectiveCheckType({ request: { checkType: 'tool_calling' } }), 'tool_calling');
+  assert.equal(perf.effectiveStream({ checkType: 'embeddings', stream: true }), false);
+  assert.equal(perf.effectiveStream({ checkType: 'chat', stream: true }), true);
+  assert.equal(perf.formatTtftMs(321.6), '322');
+  assert.equal(perf.formatTpsValue(48.24), '48.2');
+  assert.equal(perf.formatTpsValue(142.6), '143');
+  const avg = perf.averagePerformance([
+    { outcome: 'ok', ttftMs: 200, tps: 40 },
+    { outcome: 'ok', ttftMs: 400, tps: 60 },
+    { outcome: 'stream_interrupted', ttftMs: 900, tps: 5 },
+  ]);
+  assert.deepEqual(avg, { avgTtftMs: 300, avgTps: 50 });
 });

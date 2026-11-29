@@ -2,6 +2,8 @@ import type { AiChannelInput, AiManagementError, AiModelValues } from '../../../
 import { parseAiHeaders, parseAiRequest, DEFAULT_AI_REQUEST } from '../../../../../shared/ai-request';
 import { isAiProtocol } from '../../../../../shared/ai-probe';
 import { notificationChannelIds } from '../../../../../shared/notification-routing';
+import { aiCheckError, aiObjectValue } from '../../../../../shared/ai-check';
+import { validAiPrice } from '../../../../../shared/ai-cost';
 
 export class AiError extends Error {
   constructor(readonly code: AiManagementError, readonly status: 400 | 404 | 409 | 502 | 503 = 400) { super(code); }
@@ -69,8 +71,15 @@ export function modelInput(body: Record<string, unknown>, create: boolean): AiMo
   if (!Number.isInteger(intervalSec) || (intervalSec as number) < 60 || (intervalSec as number) > 86400 ||
       !Number.isInteger(timeoutMs) || (timeoutMs as number) < 1000 || (timeoutMs as number) > 60000 ||
       (timeoutMs as number) >= (intervalSec as number) * 1000 || typeof enabled !== 'boolean' || typeof isPublic !== 'boolean') throw new AiError('invalid_request');
+  const checkError = aiCheckError(aiObjectValue(body.request) ?? {});
+  if (checkError) throw new AiError(checkError);
   const request = body.request === undefined ? create ? DEFAULT_AI_REQUEST : undefined : parseAiRequest(body.request);
   if (request === null) throw new AiError('invalid_ai_request');
+  const pricing: Record<string, number | null> = {};
+  for (const key of ['inputPricePerMillion', 'outputPricePerMillion']) if (Object.hasOwn(body, key)) {
+    if (!validAiPrice(body[key])) throw new AiError('invalid_ai_pricing');
+    pricing[key] = body[key] as number | null;
+  }
   return { channelId, name, modelId, intervalSec: intervalSec as number, timeoutMs: timeoutMs as number, enabled, isPublic,
-    ...(request === undefined ? {} : { request }) };
+    ...pricing, ...(request === undefined ? {} : { request }) };
 }

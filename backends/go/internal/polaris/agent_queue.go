@@ -18,6 +18,9 @@ func sourceVersion(m Object) string {
 	return encode(project(m, []string{"type", "target", "method", "expected_status", "keyword", "timeout_ms", "interval_sec", "options_json", "check_ssl", "check_domain", "check_dns", "warn_days"}))
 }
 func (a *App) scheduleAgentProbe(ctx context.Context, m Object) error {
+	if multiProbe(m) {
+		return a.runConsensusRound(ctx, m, time.Now().Unix())
+	}
 	if str(m, "type") == "push" || str(m, "type") == "agent" {
 		return nil
 	}
@@ -131,6 +134,9 @@ func (a *App) addonRequest(ctx context.Context, m Object) Object {
 		previous, _ := a.store.get(ctx, "live", str(m, "id"))
 		ssl := object(previous["ssl"])
 		_, agentID := checkSource(m)
+		if multiProbe(m) {
+			agentID = str(m, "agent_id")
+		}
 		if ssl == nil || str(ssl, "checkKey") != sslCacheKey(m, "agent:"+agentID, now) {
 			_, port, _ := net.SplitHostPort(authority)
 			addons["ssl"] = Object{"host": host, "port": numberString(port, 443), "warn_days": m["warn_days"]}
@@ -283,6 +289,8 @@ func (a *App) leaseAgentQueue(ctx context.Context, t *transaction, agentID, kind
 		} else {
 			o := options(row)
 			delete(o, "check_source")
+			delete(o, "check_sources")
+			delete(o, "check_consensus")
 			addons := requests[id]
 			if addons == nil {
 				addons = Object{}

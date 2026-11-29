@@ -56,6 +56,8 @@ function windowList(maxItems: number): (value: unknown) => MaintenanceWindow[] |
 
 /** Setting keys derive from this registry; validators and defaults travel together. / 设置键从此注册表派生，使验证器和默认值保持一致。 */
 export const SPECS = {
+  'metrics.enabled': { default: false, parse: (v) => (isBool(v) ? v : null) },
+  'metrics.token': { default: '', parse: (v) => typeof v === 'string' && (v === '' || /^[\x21-\x7e]{16,256}$/.test(v)) ? v : null },
   'site.title': { default: PROJECT_NAME, parse: text(120) },
   'site.description': { default: '服务可用性监控', parse: text(300) },
   'site.icon': { default: '/api/public/icon', parse: urlOrPath(2048) },
@@ -237,4 +239,8 @@ export async function readSiteMetadata(env: Env): Promise<SiteMetadata> {
     description: values['site.description'] as string,
     icon: values['site.icon'] as string,
   };
+}
+
+export function settingsView(values: Record<SettingKey, unknown>) {
+  return { ...values, 'metrics.token': '', 'metrics.tokenConfigured': Boolean(values['metrics.token']) };
 }

@@ -1,29 +1,76 @@
 import { MotionDisclosure } from '@/components/ui/MotionDisclosure';
 import { Autocomplete, Select } from '@/components/ui/MotionOverlays';
+import { Segmented } from '@/components/ui/Segmented';
 import { useMotionList } from '@/lib/useMotionList';
+import { ApiError } from '@/api/errors';
 import { useApiErrorMessage } from '@/api/useApiErrorMessage';
 import { useBackendCapabilities } from '@/api/backend';
 import { isProbeMonitorType } from '../../../../shared/backend-capabilities';
-import { AutocompleteItem, Button, Chip, Divider, Input, SelectItem, Switch, Textarea } from '@heroui/react';
+import { AutocompleteItem, Button, Chip, Divider, Input, SelectItem, Switch, Textarea, Tooltip } from '@heroui/react';
 import clsx from 'clsx';
 import {
+  Activity,
+  Boxes,
   ChevronDown,
+  Cpu,
+  Database,
   FlaskConical,
+  Globe,
+  HardDrive,
+  Inbox,
   Loader2,
+  Mail,
+  Network,
   Plus,
+  Radio,
+  RadioTower,
   Save,
   ShieldCheck,
+  Webhook,
+  Workflow,
+  Zap,
 } from 'lucide-react';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useTranslations } from 'use-intl';
 import useSWR from 'swr';
 import { isActiveProbeType, requiredProbeCapabilities } from '../../../../shared/probe-capabilities';
+import { isMiddlewareType } from '../../../../shared/middleware';
 import { udpPacketOptions } from '../../../../shared/udp-probe';
 import { dnsExpectedError } from '../../../../shared/dns-expected';
 import { groupsApi, tagsApi } from '../groups/api';
+import { agentsApi } from '../agents/api';
 import type { MonitorGroup, Tag } from '../groups/types';
 import { monitorsApi } from './api';
 import { NotificationPolicyControl } from '../notifications/NotificationPolicyControl';
+import { MonitorAlertPolicySection } from './MonitorAlertPolicySection';
+import { HttpChainEditor } from './HttpChainEditor';
+import { MiddlewareOptionsSection } from './MiddlewareOptionsSection';
+import {
+  createDefaultMiddlewareDraft,
+  middlewareTargetPlaceholder,
+  parseMiddlewareDraft,
+  serializeMiddlewareOptions,
+  type MiddlewareDraft,
+} from './middleware';
+import {
+  createDefaultHttpChainDraft,
+  parseHttpChainDraft,
+  serializeHttpChainOptions,
+  type HttpChainDraft,
+} from './http-chain';
+import { MultiNodeProbeSection } from './MultiNodeProbeSection';
+import {
+  normalizeMultiProbeForType,
+  parseMultiProbeOptions,
+  switchToMultiProbe,
+  switchToSingleProbe,
+  updateMultiProbeOptions,
+  validateMultiProbeSelection,
+  type CheckConsensus,
+  type CheckNode,
+  type ProbeMode,
+} from './multi-probe';
+import { patchMonitorAlertOptions, pickMonitorAlertOptions, type MonitorAlertOptions } from './alert-policy';
 import { MonitorCheckFeedback } from './MonitorCheckFeedback';
 import { PushReportDetails } from './PushReportDetails';
 import { probeSourceReadiness } from './presentation';
@@ -48,6 +95,10 @@ const TYPE_META: Record<
     placeholderKey: 'target.urlPlaceholder',
     hintKey: 'target.urlHint',
   },
+  http_chain: {
+    labelKey: 'type.http_chain',
+    hintKey: 'target.httpChainHint',
+  },
   tcp: {
     labelKey: 'type.tcp',
     targetLabelKey: 'target.addr',
@@ -65,6 +116,33 @@ const TYPE_META: Record<
   agent: {
     labelKey: 'type.agent',
   },
+  redis: { labelKey: 'type.redis', targetLabelKey: 'target.addr', hintKey: 'target.middlewareHint' },
+  postgres: { labelKey: 'type.postgres', targetLabelKey: 'target.addr', hintKey: 'target.middlewareHint' },
+  mysql: { labelKey: 'type.mysql', targetLabelKey: 'target.addr', hintKey: 'target.middlewareHint' },
+  grpc: { labelKey: 'type.grpc', targetLabelKey: 'target.addr', hintKey: 'target.middlewareHint' },
+  smtp: { labelKey: 'type.smtp', targetLabelKey: 'target.addr', hintKey: 'target.middlewareHint' },
+  imap: { labelKey: 'type.imap', targetLabelKey: 'target.addr', hintKey: 'target.middlewareHint' },
+  mqtt: { labelKey: 'type.mqtt', targetLabelKey: 'target.addr', hintKey: 'target.middlewareHint' },
+};
+
+const TYPE_SELECT_ICON: Record<MonitorType, typeof Globe> = {
+  http: Globe,
+  http_chain: Workflow,
+  tcp: Network,
+  udp: RadioTower,
+  icmp: Activity,
+  dns: Globe,
+  tls: ShieldCheck,
+  websocket: RadioTower,
+  push: Webhook,
+  agent: Cpu,
+  redis: Zap,
+  postgres: Database,
+  mysql: HardDrive,
+  grpc: Boxes,
+  smtp: Mail,
+  imap: Inbox,
+  mqtt: Radio,
 };
 
 /**
@@ -77,7 +155,7 @@ const TYPE_META: Record<
  * as a selection (`A` fallback), not crash.
  * 表单选项字段的扁平视图；DNS 嵌套在 `dns` 下，存储的 `{}` 必须能回退到 A 而不是崩溃。
  */
-type FormOptions = Partial<HttpOptions> & Partial<TcpOptions> & { notificationChannelIds?: string[]; notificationEnabled?: boolean; serverName?: string; check_source?: { type: 'worker' | 'server' } | { type: 'agent'; agent_id: string }; dns?: Partial<DnsOptions>; alerts?: Partial<Record<'cpu' | 'memory' | 'disk' | 'load', { enabled: boolean; threshold: number; duration_sec: number; recovery_pct: number }>> };
+type FormOptions = Partial<HttpOptions> & Partial<TcpOptions> & MonitorAlertOptions & { notificationChannelIds?: string[]; notificationEnabled?: boolean; serverName?: string; check_source?: { type: 'worker' | 'server' } | { type: 'agent'; agent_id: string }; check_sources?: CheckNode[]; check_consensus?: CheckConsensus; dns?: Partial<DnsOptions>; alerts?: Partial<Record<'cpu' | 'memory' | 'disk' | 'load', { enabled: boolean; threshold: number; duration_sec: number; recovery_pct: number }>> };
 
 /** The record types the Worker accepts, in the order a zone file lists them. / Worker 接受的记录类型，按区域文件中的顺序排列。 */
 const DNS_RECORD_TYPES: DnsOptions['recordType'][] = ['A', 'AAAA', 'CNAME', 'MX', 'TXT', 'NS'];
@@ -196,6 +274,7 @@ export function MonitorForm({ monitor, onSaved, onCancel, onVocabChanged, defaul
   });
   const [saving, setSaving] = useState(false);
   const [notificationValid, setNotificationValid] = useState(true);
+  const [alertPolicyValid, setAlertPolicyValid] = useState(true);
   const [savedPush, setSavedPush] = useState<{ id: string; token: string } | null>(null);
   const pushDraftKey = useId();
   const needsPushCredentials = form.type === 'push' && monitor?.type !== 'push';
@@ -211,6 +290,16 @@ export function MonitorForm({ monitor, onSaved, onCancel, onVocabChanged, defaul
   const testRequest = useRef<AbortController | null>(null);
   const [result, setResult] = useState<CheckResult | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [httpChainDraft, setHttpChainDraft] = useState<HttpChainDraft>(() =>
+    monitor?.type === 'http_chain' ? parseHttpChainDraft(monitor.options_json) : createDefaultHttpChainDraft(),
+  );
+  const [httpChainTouched, setHttpChainTouched] = useState(false);
+  const [middlewareDraft, setMiddlewareDraft] = useState<MiddlewareDraft>(() =>
+    monitor && isMiddlewareType(monitor.type)
+      ? parseMiddlewareDraft(monitor.type, monitor.options_json)
+      : createDefaultMiddlewareDraft(),
+  );
+  const [middlewareTouched, setMiddlewareTouched] = useState(false);
   useEffect(() => {
     testRequest.current?.abort();
     testRequest.current = null;
@@ -218,9 +307,17 @@ export function MonitorForm({ monitor, onSaved, onCancel, onVocabChanged, defaul
     setResult(null);
     setError(null);
     return () => { testRequest.current?.abort(); };
-  }, [form]);
+  }, [form, httpChainDraft, middlewareDraft]);
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const probeSources = useSWR('agent-probe-sources', () => monitorsApi.probeSources(), { refreshInterval: 15000, revalidateOnFocus: true });
+  const fleetAgents = useSWR('admin-agents-regions', () => agentsApi.listAgents(), { revalidateOnFocus: false, shouldRetryOnError: false });
+  const agentRegions = useMemo<Record<string, string | null>>(() => {
+    const map: Record<string, string | null> = {};
+    for (const agent of fleetAgents.data?.agents ?? []) {
+      map[agent.id] = agent.region ?? null;
+    }
+    return map;
+  }, [fleetAgents.data?.agents]);
   const probeAgents = probeSources.data?.agents ?? [];
   const probeAgentsLoaded = !probeSources.isLoading;
   const probeAgentsError = Boolean(probeSources.error);
@@ -248,6 +345,10 @@ export function MonitorForm({ monitor, onSaved, onCancel, onVocabChanged, defaul
     setForm(toInput(monitor));
     setSavedPush(null);
     setHeadersText(headersToText(parseOptions<HttpOptions>(monitor?.options_json).headers));
+    setHttpChainDraft(monitor.type === 'http_chain' ? parseHttpChainDraft(monitor.options_json) : createDefaultHttpChainDraft());
+    setHttpChainTouched(false);
+    setMiddlewareDraft(isMiddlewareType(monitor.type) ? parseMiddlewareDraft(monitor.type, monitor.options_json) : createDefaultMiddlewareDraft());
+    setMiddlewareTouched(false);
     setResult(null);
     setError(null);
     setGroupQuery('');
@@ -415,7 +516,28 @@ export function MonitorForm({ monitor, onSaved, onCancel, onVocabChanged, defaul
   const isIp = addonHost ? isIpAddress(addonHost) : false;
 
   const formOptions = parseOptions<FormOptions>(form.options_json);
-  const selectedSource = formOptions.check_source?.type === 'agent' ? formOptions.check_source.agent_id : '';
+  const isHttpChain = form.type === 'http_chain';
+  const isMiddleware = isMiddlewareType(form.type);
+  const isSameMiddlewareEdit = Boolean(monitor && isMiddleware && monitor.type === form.type);
+  const httpChainSerialized = useMemo(
+    () => (isHttpChain ? serializeHttpChainOptions(httpChainDraft, form.options_json, backendSource) : null),
+    [isHttpChain, httpChainDraft, form.options_json, backendSource],
+  );
+  const middlewareSerialized = useMemo(
+    () =>
+      isMiddleware && isMiddlewareType(form.type)
+        ? serializeMiddlewareOptions(form.type, middlewareDraft, form.options_json, {
+            isEdit: isSameMiddlewareEdit,
+            hasPassword: Boolean(monitor?.hasPassword),
+            backendSource,
+          })
+        : null,
+    [isMiddleware, form.type, middlewareDraft, form.options_json, isSameMiddlewareEdit, monitor?.hasPassword, backendSource],
+  );
+  const multiProbe = useMemo(() => parseMultiProbeOptions(form.options_json), [form.options_json]);
+  const supportsMultiProbe = isActiveProbeType(form.type);
+  const isMultiProbe = supportsMultiProbe && multiProbe.mode === 'multi';
+  const selectedSource = !isMultiProbe && !isHttpChain && !isMiddleware && formOptions.check_source?.type === 'agent' ? formOptions.check_source.agent_id : '';
   const addonsDisabled = !hasAddons || !addonHost || Boolean(targetError) || isIp;
   const agentOnly = isProbeMonitorType(form.type) && !capabilities?.monitoring.nativeTypes.includes(form.type);
   const invalidUdp = form.type === 'udp' && !udpPacketOptions(formOptions);
@@ -426,22 +548,62 @@ export function MonitorForm({ monitor, onSaved, onCancel, onVocabChanged, defaul
   const dnsExpectedHint = t(dnsRecordType === 'A' ? 'form.dnsExpectedIpv4Hint' : dnsRecordType === 'AAAA' ? 'form.dnsExpectedIpv6Hint' :
     dnsRecordType === 'CNAME' || dnsRecordType === 'NS' ? 'form.dnsExpectedDomainHint' : 'form.dnsExpectedHint');
 
-  /**
-   * Zero add-on flags at save time, not while typing.
-   *
-   * Clearing them in an effect keyed on "no host derivable" fired on every
-   * keystroke that made the target momentarily invalid, silently wiping the
-   * add-on the user had just enabled. Push targets are blanked by the same rule
-   * at submit, so switching type and back does not destroy a typed URL.
-   * 保存时清零附加开关，不在输入过程中清零；切换类型不会清掉已输入的 URL。
-   */
   function normalizeForSubmit(input: MonitorInput): MonitorInput {
     const out = addonsDisabled
       ? { ...input, check_ssl: 0, check_domain: 0, check_dns: 0 }
       : { ...input };
-    if (out.type === 'push') { out.target = ''; const options = parseOptions<FormOptions>(out.options_json); out.options_json = JSON.stringify({ notificationChannelIds: options.notificationChannelIds ?? [], notificationEnabled: options.notificationEnabled !== false }); }
-    if (isProbeMonitorType(out.type) && !selectedSource && backendSource) {
-      out.options_json = JSON.stringify({ ...parseOptions<FormOptions>(out.options_json), check_source: { type: backendSource } });
+    if (out.type === 'http_chain') {
+      const serialized = serializeHttpChainOptions(httpChainDraft, out.options_json, backendSource);
+      out.target = serialized.firstUrl;
+      out.method = 'GET';
+      out.expected_status = '200-299';
+      out.keyword = null;
+      out.agent_id = null;
+      out.check_ssl = 0;
+      out.check_domain = 0;
+      out.check_dns = 0;
+      out.options_json = JSON.stringify(serialized.options);
+      return out;
+    }
+    if (isMiddlewareType(out.type)) {
+      const serialized = serializeMiddlewareOptions(out.type, middlewareDraft, out.options_json, {
+        isEdit: Boolean(monitor && monitor.type === out.type),
+        hasPassword: Boolean(monitor?.hasPassword),
+        backendSource,
+      });
+      out.method = 'GET';
+      out.expected_status = '200-299';
+      out.keyword = null;
+      out.agent_id = null;
+      out.check_ssl = 0;
+      out.check_domain = 0;
+      out.check_dns = 0;
+      out.options_json = JSON.stringify(serialized.options);
+      return out;
+    }
+    if (out.type === 'push') {
+      out.target = '';
+      const options = parseOptions<FormOptions>(out.options_json);
+      const next: FormOptions = { notificationChannelIds: options.notificationChannelIds ?? [], notificationEnabled: options.notificationEnabled !== false };
+      if (typeof options.alert_fail_threshold === 'number') next.alert_fail_threshold = options.alert_fail_threshold;
+      if (typeof options.alert_recovery_threshold === 'number') next.alert_recovery_threshold = options.alert_recovery_threshold;
+      if (typeof options.alert_repeat_interval_sec === 'number') next.alert_repeat_interval_sec = options.alert_repeat_interval_sec;
+      if (typeof options.alert_parent_monitor_id === 'string' && options.alert_parent_monitor_id.trim()) next.alert_parent_monitor_id = options.alert_parent_monitor_id;
+      out.options_json = JSON.stringify(next);
+    }
+    if (isProbeMonitorType(out.type)) {
+      const options = { ...parseOptions<FormOptions>(out.options_json) };
+      if (Array.isArray(options.check_sources)) {
+        delete options.check_source;
+        out.options_json = JSON.stringify(options);
+      } else {
+        delete options.check_sources;
+        delete options.check_consensus;
+        if (!selectedSource && backendSource) {
+          options.check_source = { type: backendSource };
+        }
+        out.options_json = JSON.stringify(options);
+      }
     }
     if (out.type === 'dns' || out.check_dns === 1) {
       const options = parseOptions<FormOptions>(out.options_json);
@@ -450,12 +612,22 @@ export function MonitorForm({ monitor, onSaved, onCancel, onVocabChanged, defaul
     return out;
   }
 
-  /** Push has no target, so it cannot be required. / Push 没有目标，不能设为必填。 */
-  const needsTarget = form.type !== 'push' && form.type !== 'agent';
+  /** Push, Agent, and HTTP Chain do not use the top-level target input. / Push、Agent 与 HTTP 链路不使用顶层目标输入。 */
+  const needsTarget = form.type !== 'push' && form.type !== 'agent' && form.type !== 'http_chain';
   const requiredSourceCapabilities = requiredProbeCapabilities(form.type, { ssl: Boolean(form.check_ssl), domain: Boolean(form.check_domain), dns: Boolean(form.check_dns) });
   const sourceAgent = probeAgents.find((agent) => agent.id === selectedSource);
   const sourceAvailable = Boolean(sourceAgent && (!agentOnly || !probeAgentsError) && probeSourceReadiness(sourceAgent, requiredSourceCapabilities) === 'ready');
-  const canCreateWithSource = Boolean(monitor) || (agentOnly ? Boolean(selectedSource) && sourceAvailable : !selectedSource || sourceAvailable);
+  const multiProbeError = isMultiProbe && backendSource
+    ? validateMultiProbeSelection(form.type, form.options_json, backendSource)
+    : null;
+  const multiProbeAgentsReady = !isMultiProbe || multiProbe.sources.every((node) => {
+    if (node.type !== 'agent') return !agentOnly;
+    const found = probeAgents.find((agent) => agent.id === node.agent_id);
+    return Boolean(found && !probeAgentsError && probeSourceReadiness(found, requiredSourceCapabilities) === 'ready');
+  });
+  const canCreateWithSource = isMultiProbe
+    ? multiProbeError === null && (Boolean(monitor) || multiProbeAgentsReady)
+    : Boolean(monitor) || (agentOnly ? Boolean(selectedSource) && sourceAvailable : !selectedSource || sourceAvailable);
   const typeOptions = (capabilities?.monitoring.types ?? []).flatMap(type => {
     const available = type === 'push' || type === 'agent' || capabilities?.monitoring.nativeTypes.includes(type) ||
       isActiveProbeType(type) && !probeAgentsError && probeAgents.some(agent => probeSourceReadiness(agent, requiredProbeCapabilities(type)) === 'ready');
@@ -474,7 +646,10 @@ export function MonitorForm({ monitor, onSaved, onCancel, onVocabChanged, defaul
   ];
   const canSubmit =
     notificationValid &&
+    alertPolicyValid &&
     Boolean(capabilities?.monitoring.types.includes(form.type)) && Boolean(form.name.trim()) && (!needsTarget || Boolean(form.target.trim())) && !targetError && !invalidUdp && !dnsError && canCreateWithSource &&
+    (!isHttpChain || httpChainSerialized?.error === null) &&
+    (!isMiddleware || middlewareSerialized?.error === null) &&
     (form.type !== 'agent' || Boolean(form.agent_id) && validateAgentOptions(form.options_json ?? '{}')) &&
     (!needsPushCredentials || Boolean(pushCredentials)) && !saving;
 
@@ -621,21 +796,111 @@ export function MonitorForm({ monitor, onSaved, onCancel, onVocabChanged, defaul
           onChange={(e) => {
             const type = e.target.value as MonitorType;
             if (!typeOptions.some(option => option.type === type && !option.disabled)) return;
+            if (type === 'http_chain') {
+              setHttpChainDraft(
+                monitor && monitor.type === 'http_chain'
+                  ? parseHttpChainDraft(monitor.options_json)
+                  : createDefaultHttpChainDraft(),
+              );
+              setHttpChainTouched(false);
+            }
+            if (isMiddlewareType(type)) {
+              setMiddlewareDraft(
+                monitor && monitor.type === type
+                  ? parseMiddlewareDraft(type, monitor.options_json)
+                  : createDefaultMiddlewareDraft(),
+              );
+              setMiddlewareTouched(false);
+            }
             setForm(current => {
               const options = parseOptions<FormOptions>(current.options_json);
+              const wasMulti = isActiveProbeType(current.type) && parseMultiProbeOptions(current.options_json).mode === 'multi';
+              if (wasMulti && isActiveProbeType(type)) {
+                const normalized = normalizeMultiProbeForType(current.options_json, type);
+                const nextOptions = parseOptions<FormOptions>(normalized);
+                if (type === 'udp') {
+                  return {
+                    ...current,
+                    type,
+                    check_ssl: 0,
+                    check_domain: 0,
+                    check_dns: 0,
+                    options_json: JSON.stringify({
+                      ...nextOptions,
+                      send: nextOptions.send || 'ping',
+                      expect: nextOptions.expect ?? '',
+                      encoding: nextOptions.encoding ?? 'text',
+                    }),
+                  };
+                }
+                if (type === 'icmp') {
+                  return { ...current, type, check_ssl: 0, check_domain: 0, check_dns: 0, options_json: normalized };
+                }
+                return { ...current, type, options_json: normalized };
+              }
+              delete options.check_sources;
+              delete options.check_consensus;
               if (isProbeMonitorType(type) && !capabilities?.monitoring.nativeTypes.includes(type)) {
                 const ready = probeAgents.filter(agent => probeSourceReadiness(agent, requiredProbeCapabilities(type)) === 'ready');
                 const selected = ready.find(agent => agent.id === selectedSource) ?? ready[0];
                 const check_source = selected ? { type: 'agent' as const, agent_id: selected.id } : undefined;
                 return { ...current, type, check_ssl: 0, check_domain: 0, check_dns: 0,
-                  options_json: JSON.stringify(type === 'udp' ? { notificationChannelIds: options.notificationChannelIds, notificationEnabled: options.notificationEnabled, check_source, send: options.send || 'ping', expect: options.expect ?? '', encoding: options.encoding ?? 'text' } : { notificationChannelIds: options.notificationChannelIds, notificationEnabled: options.notificationEnabled, check_source }) };
+                  options_json: JSON.stringify(type === 'udp' ? { notificationChannelIds: options.notificationChannelIds, notificationEnabled: options.notificationEnabled, ...pickMonitorAlertOptions(options), check_source, send: options.send || 'ping', expect: options.expect ?? '', encoding: options.encoding ?? 'text' } : { notificationChannelIds: options.notificationChannelIds, notificationEnabled: options.notificationEnabled, ...pickMonitorAlertOptions(options), check_source }) };
+              }
+              if (type === 'http_chain') {
+                return {
+                  ...current,
+                  type,
+                  method: 'GET',
+                  expected_status: '200-299',
+                  keyword: '',
+                  agent_id: null,
+                  check_ssl: 0,
+                  check_domain: 0,
+                  check_dns: 0,
+                  options_json: JSON.stringify({
+                    notificationChannelIds: options.notificationChannelIds,
+                    notificationEnabled: options.notificationEnabled,
+                    ...pickMonitorAlertOptions(options),
+                  }),
+                };
+              }
+              if (isMiddlewareType(type)) {
+                return {
+                  ...current,
+                  type,
+                  method: 'GET',
+                  expected_status: '200-299',
+                  keyword: '',
+                  agent_id: null,
+                  check_ssl: 0,
+                  check_domain: 0,
+                  check_dns: 0,
+                  options_json: JSON.stringify({
+                    notificationChannelIds: options.notificationChannelIds,
+                    notificationEnabled: options.notificationEnabled,
+                    ...pickMonitorAlertOptions(options),
+                  }),
+                };
               }
               if (!isProbeMonitorType(type) || !isActiveProbeType(type)) delete options.check_source;
-              return { ...current, type, options_json: JSON.stringify(type === 'agent' ? { notificationChannelIds: options.notificationChannelIds, notificationEnabled: options.notificationEnabled, ...(options.alerts ? { alerts: options.alerts } : {}) } : options) };
+              return { ...current, type, options_json: JSON.stringify(type === 'agent' ? { notificationChannelIds: options.notificationChannelIds, notificationEnabled: options.notificationEnabled, ...pickMonitorAlertOptions(options), ...(options.alerts ? { alerts: options.alerts } : {}) } : options) };
             });
           }}
         >
-          {(item) => <SelectItem key={item.type} textValue={item.label} isDisabled={item.disabled}>{item.label}</SelectItem>}
+          {(item) => {
+            const Icon = TYPE_SELECT_ICON[item.type];
+            return (
+              <SelectItem
+                key={item.type}
+                textValue={item.label}
+                isDisabled={item.disabled}
+                startContent={<Icon size={15} className="shrink-0 text-[var(--polaris-ink-3)]" aria-hidden="true" />}
+              >
+                {item.label}
+              </SelectItem>
+            );
+          }}
         </Select>
 
         {form.type === 'agent' ? <Select
@@ -686,181 +951,131 @@ export function MonitorForm({ monitor, onSaved, onCancel, onVocabChanged, defaul
           与 newapi 模型选择器的方式相同，避免创建行位于下拉框外造成的割裂。
           “无分组”是首个列表项而非独立控件，可通过键盘和与真实分组相同的筛选访问。
         */}
-        <Autocomplete
-          label={t('form.group')}
-          variant="bordered"
-          description={t('form.groupHint')}
-          selectedKey={form.group_id ?? null}
-          defaultInputValue={
-            form.group_id
-              ? (groupOptions.find((g) => g.id === form.group_id)?.name ?? '')
-              : form.group_id === null
-                ? t('form.groupNone')
-                : ''
-          }
-          allowsCustomValue
-          /*
-            No clear button. The picker's value is a group *name*, and an ×
-            here would do two wrong things at once: it would blank the input
-            (which is fine) but it would also fire onSelectionChange(null)
-            which is indistinguishable from "user wants no group" - the one
-            action that already has a dedicated row in the list. Hiding the
-            × keeps "clear" a deliberate choice, not a misclick.
-
-            不显示清除按钮：输入值是分组名称，× 会清空输入，同时触发
-            onSelectionChange(null)，后者无法与“用户想取消分组”区分；
-            列表已有专门的无分组项。隐藏 × 可避免误点导致取消分组。
-          */
-          isClearable={false}
-          onInputChange={setGroupQuery}
-          onSelectionChange={(key) => {
-            if (key === null) return;
-            const id = String(key);
-            patch('group_id', id === NO_GROUP ? null : id);
-            setGroupQuery('');
-          }}
-          listboxProps={{
-            emptyContent:
-              groupQuery.trim().length > 0 ? (
-                <button
-                  type="button"
-                  onClick={() => void createGroupFromQuery()}
-                  className="flex w-full items-center gap-2 rounded-small px-2 py-1.5 text-left text-small text-primary hover:bg-primary/10"
-                >
-                  <Plus size={14} />
-                  {t('groups.createFromQuery', { name: groupQuery.trim() })}
-                </button>
-              ) : (
-                t('list.noMatch')
-              ),
-          }}
-        >
-          <>
-            <AutocompleteItem key={NO_GROUP}>{t('form.groupNone')}</AutocompleteItem>
-            {groupOptions.map((group) => (
-              <AutocompleteItem key={group.id} textValue={group.name}>
-                {group.name}
-              </AutocompleteItem>
-            ))}
-          </>
-        </Autocomplete>
-
-        {/*
-          Tags.
-
-          The vocabulary can grow without bound, so one combobox is used instead
-          of a checkbox per tag. Each selection adds one tag; selected tags appear
-          as removable chips below.
-
-          标签词表长度不固定，因此使用一个组合框而非每个标签一个复选框。
-          每次选择添加一个标签；已选标签在下方显示为可移除的徽章。
-        */}
-        {/*
-          Tags.
-
-          A single combobox that adds one tag at a time, with the chosen tags
-          shown as chips below - the same arrangement newapi's model picker
-          uses. Typing filters the vocabulary; when nothing matches, the empty
-          state becomes a "create this" action so a new tag is one click away
-          rather than a context switch.
-
-          A single Autocomplete rather than a multi-select because the
-          workflow is asymmetric: adding a tag is a search ("find or create"),
-          while removing one is a direct action on the chip. A multi-select
-          forces both through the same dropdown and makes creation awkward.
-
-          使用一次添加一个标签的组合框，已选标签以徽章列在下方，与 newapi 模型
-          选择器一致。输入筛选词表，无匹配时空状态提供创建操作，避免切换上下文。
-          添加是搜索或创建，删除是对徽章的直接操作；多选会强迫二者使用同一下拉框，
-          使创建变得不便。
-        */}
-        <div className="flex flex-col gap-2">
-          <Autocomplete
-            label={t('form.tags')}
-            variant="bordered"
-            description={t('form.tagsHint')}
-            placeholder={t('tags.namePlaceholder')}
-            allowsCustomValue
-            /* The × would only clear the input - the selected tags live in the
-               chips below, so the button would be a dead affordance.
-               × 只能清除输入，已选标签保存在下方徽章中，因此该按钮无法清除选择。 */
-            isClearable={false}
-            onInputChange={setTagQuery}
-            onSelectionChange={(key) => {
-              if (key === null) return;
-              const id = String(key);
-              // Add to the selection, ignore duplicates. / 添加到选择中，忽略重复项。
-              const cur = form.tag_ids ?? [];
-              if (!cur.includes(id)) patch('tag_ids', [...cur, id]);
-              setTagQuery('');
-            }}
-            listboxProps={{
-              emptyContent:
-                tagQuery.trim().length > 0 ? (
-                  <button
-                    type="button"
-                    onClick={() => void createTagFromQuery()}
-                    className="flex w-full items-center gap-2 rounded-small px-2 py-1.5 text-left text-small text-primary hover:bg-primary/10"
-                  >
-                    <Plus size={14} />
-                    {t('tags.createFromQuery', { name: tagQuery.trim() })}
-                  </button>
-                ) : (
-                  t('list.noMatch')
-                ),
-            }}
-          >
-            {tagOptions
-              .filter((tag) => !(form.tag_ids ?? []).includes(tag.id))
-              .map((tag) => (
-                <AutocompleteItem key={tag.id} textValue={tag.name}>
-                  <span className="flex items-center gap-2">
-                    <span
-                      aria-hidden
-                      className="h-2.5 w-2.5 shrink-0 rounded-full"
-                      style={{ backgroundColor: tag.color }}
-                    />
-                    {tag.name}
-                  </span>
-                </AutocompleteItem>
-              ))}
-          </Autocomplete>
-
-          {/*
-            The tags already on this monitor, each with an × to remove.
-
-            Removal is direct (no confirmation): the tag stays in the
-            vocabulary, only the link to this monitor goes. Rename and delete
-            from the vocabulary are deliberately not offered here - those are
-            global operations, and the place for them is not the per-monitor
-            form.
-
-            已选标签各带 × 可直接移除，无需确认：标签仍保留在词表中，只删除它与
-            当前监控项的关联。重命名和删除词表中的标签是全局操作，不放在单监控项表单中。
-          */}
-          {(form.tag_ids ?? []).length > 0 ? (
-            <div className="flex flex-wrap items-center gap-1.5">
-              {tagOptions
-                .filter((tag) => (form.tag_ids ?? []).includes(tag.id))
-                .map((tag) => (
-                  <Chip
-                    key={tag.id}
-                    size="sm"
-                    variant="flat"
-                    className="h-6 px-2 text-tiny"
-                    style={{ backgroundColor: `${tag.color}15`, color: tag.color }}
-                    onClose={() =>
-                      patch(
-                        'tag_ids',
-                        (form.tag_ids ?? []).filter((id) => id !== tag.id),
-                      )
-                    }
-                  >
-                    {tag.name}
-                  </Chip>
+        <div className="polaris-well flex flex-col gap-3 p-3.5 sm:col-span-2">
+          <div className="grid grid-cols-1 items-start gap-3 sm:grid-cols-2">
+            <Autocomplete
+              label={t('form.group')}
+              variant="bordered"
+              size="sm"
+              description={t('form.groupHint')}
+              selectedKey={form.group_id ?? null}
+              defaultInputValue={
+                form.group_id
+                  ? (groupOptions.find((g) => g.id === form.group_id)?.name ?? '')
+                  : form.group_id === null
+                    ? t('form.groupNone')
+                    : ''
+              }
+              allowsCustomValue
+              isClearable={false}
+              onInputChange={setGroupQuery}
+              onSelectionChange={(key) => {
+                if (key === null) return;
+                const id = String(key);
+                patch('group_id', id === NO_GROUP ? null : id);
+                setGroupQuery('');
+              }}
+              listboxProps={{
+                emptyContent:
+                  groupQuery.trim().length > 0 ? (
+                    <button
+                      type="button"
+                      onClick={() => void createGroupFromQuery()}
+                      className="flex w-full items-center gap-2 rounded-small px-2 py-1.5 text-left text-small text-primary hover:bg-primary/10"
+                    >
+                      <Plus size={14} />
+                      {t('groups.createFromQuery', { name: groupQuery.trim() })}
+                    </button>
+                  ) : (
+                    t('list.noMatch')
+                  ),
+              }}
+            >
+              <>
+                <AutocompleteItem key={NO_GROUP}>{t('form.groupNone')}</AutocompleteItem>
+                {groupOptions.map((group) => (
+                  <AutocompleteItem key={group.id} textValue={group.name}>
+                    {group.name}
+                  </AutocompleteItem>
                 ))}
+              </>
+            </Autocomplete>
+
+            <div className="flex flex-col gap-1.5">
+              <Autocomplete
+                label={t('form.tags')}
+                variant="bordered"
+                size="sm"
+                description={t('form.tagsHint')}
+                placeholder={t('tags.namePlaceholder')}
+                allowsCustomValue
+                isClearable={false}
+                onInputChange={setTagQuery}
+                onSelectionChange={(key) => {
+                  if (key === null) return;
+                  const id = String(key);
+                  // Add to the selection, ignore duplicates. / 添加到选择中，忽略重复项。
+                  const cur = form.tag_ids ?? [];
+                  if (!cur.includes(id)) patch('tag_ids', [...cur, id]);
+                  setTagQuery('');
+                }}
+                listboxProps={{
+                  emptyContent:
+                    tagQuery.trim().length > 0 ? (
+                      <button
+                        type="button"
+                        onClick={() => void createTagFromQuery()}
+                        className="flex w-full items-center gap-2 rounded-small px-2 py-1.5 text-left text-small text-primary hover:bg-primary/10"
+                      >
+                        <Plus size={14} />
+                        {t('tags.createFromQuery', { name: tagQuery.trim() })}
+                      </button>
+                    ) : (
+                      t('list.noMatch')
+                    ),
+                }}
+              >
+                {tagOptions
+                  .filter((tag) => !(form.tag_ids ?? []).includes(tag.id))
+                  .map((tag) => (
+                    <AutocompleteItem key={tag.id} textValue={tag.name}>
+                      <span className="flex items-center gap-2">
+                        <span
+                          aria-hidden
+                          className="h-2.5 w-2.5 shrink-0 rounded-full"
+                          style={{ backgroundColor: tag.color }}
+                        />
+                        {tag.name}
+                      </span>
+                    </AutocompleteItem>
+                  ))}
+              </Autocomplete>
+
+              {(form.tag_ids ?? []).length > 0 ? (
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {tagOptions
+                    .filter((tag) => (form.tag_ids ?? []).includes(tag.id))
+                    .map((tag) => (
+                      <Chip
+                        key={tag.id}
+                        size="sm"
+                        variant="flat"
+                        className="h-6 px-2 text-tiny"
+                        style={{ backgroundColor: `${tag.color}15`, color: tag.color }}
+                        onClose={() =>
+                          patch(
+                            'tag_ids',
+                            (form.tag_ids ?? []).filter((id) => id !== tag.id),
+                          )
+                        }
+                      >
+                        {tag.name}
+                      </Chip>
+                    ))}
+                </div>
+              ) : null}
             </div>
-          ) : null}
+          </div>
 
           {vocabError ? (
             <p className="rounded-medium border border-danger/20 bg-danger/10 px-3 py-2 text-tiny text-danger">
@@ -873,7 +1088,13 @@ export function MonitorForm({ monitor, onSaved, onCancel, onVocabChanged, defaul
           <div className="sm:col-span-2">
             <Input
               label={t(meta.targetLabelKey)}
-              placeholder={meta.placeholderKey ? t(meta.placeholderKey) : undefined}
+              placeholder={
+                isMiddlewareType(form.type)
+                  ? middlewareTargetPlaceholder(form.type, middlewareDraft.transport)
+                  : meta.placeholderKey
+                    ? t(meta.placeholderKey)
+                    : undefined
+              }
               variant="bordered"
               value={form.target}
               onValueChange={(v) => patch('target', v)}
@@ -884,29 +1105,129 @@ export function MonitorForm({ monitor, onSaved, onCancel, onVocabChanged, defaul
           </div>
         ) : null}
 
-        {isProbeMonitorType(form.type) ? (
-          <div className="sm:col-span-2">
-            <Select
-              items={probeSourceOptions}
-              label={t('form.probeSource')}
-              variant="bordered"
-              selectedKeys={selectedSource ? [selectedSource] : agentOnly || !backendSource ? [] : [backendSource]}
-              isRequired={agentOnly}
-              isLoading={!probeAgentsLoaded}
-              description={!probeAgentsLoaded ? t('form.sourcesLoading') : selectedSource && !sourceAvailable
-                ? t('form.sourceUnavailable', { name: sourceAgent?.name ?? selectedSource })
-                : t(agentOnly ? 'form.agentOnlySourceHint' : backendSource === 'server' ? 'form.serverProbeHint' : 'form.probeSourceHint')}
-              onChange={(event) => {
-                const id = event.target.value;
-                if (agentOnly && id === backendSource) return;
-                if (!probeSourceOptions.some(option => option.key === id && !option.disabled)) return;
-                patchOptions({ check_source: id === backendSource && backendSource ? { type: backendSource } : { type: 'agent', agent_id: id } });
-              }}
-            >
-              {(option) => <SelectItem key={option.key} isDisabled={option.disabled}>{option.label}</SelectItem>}
-            </Select>
+        {isMiddlewareType(form.type) ? (
+          <MiddlewareOptionsSection
+            type={form.type}
+            draft={middlewareDraft}
+            isEdit={isSameMiddlewareEdit}
+            hasPassword={Boolean(monitor?.hasPassword)}
+            disabled={saving}
+            errorMessage={
+              middlewareTouched && middlewareSerialized?.error
+                ? apiErrorMessage(new ApiError(middlewareSerialized.error, 400))
+                : null
+            }
+            onChange={(next) => {
+              setMiddlewareTouched(true);
+              setMiddlewareDraft(next);
+            }}
+          />
+        ) : null}
+
+        {isProbeMonitorType(form.type) && form.type !== 'http_chain' && !isMiddleware ? (
+          <div className="flex flex-col gap-3 sm:col-span-2">
+            {supportsMultiProbe ? (
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-small font-medium text-[var(--polaris-ink)]">{t('form.probeMode')}</span>
+                <Segmented<ProbeMode>
+                  value={isMultiProbe ? 'multi' : 'single'}
+                  options={[
+                    { value: 'single', label: t('form.probeModeSingle') },
+                    { value: 'multi', label: t('form.probeModeMulti') },
+                  ]}
+                  onChange={(mode) => {
+                    if (mode === 'multi') {
+                      const readyAgents = probeAgents.filter((agent) => probeSourceReadiness(agent, requiredSourceCapabilities) === 'ready');
+                      const initial: CheckNode[] = [];
+                      if (!agentOnly && backendSource) initial.push({ type: backendSource });
+                      if (selectedSource) initial.push({ type: 'agent', agent_id: selectedSource });
+                      for (const agent of readyAgents) {
+                        if (initial.length >= 2) break;
+                        initial.push({ type: 'agent', agent_id: agent.id });
+                      }
+                      setForm((current) => ({
+                        ...current,
+                        options_json: switchToMultiProbe(current.options_json, initial, multiProbe.consensus),
+                      }));
+                    } else {
+                      const firstAgent = multiProbe.sources.find((node): node is { type: 'agent'; agent_id: string } => node.type === 'agent');
+                      const fallback: CheckNode | undefined = !agentOnly && backendSource
+                        ? { type: backendSource }
+                        : firstAgent;
+                      setForm((current) => ({
+                        ...current,
+                        options_json: switchToSingleProbe(current.options_json, fallback),
+                      }));
+                    }
+                  }}
+                  label={t('form.probeMode')}
+                />
+              </div>
+            ) : null}
+
+            {isMultiProbe ? (
+              <MultiNodeProbeSection
+                sources={multiProbe.sources}
+                consensus={multiProbe.consensus}
+                backendSource={backendSource}
+                agentOnly={agentOnly}
+                agents={probeAgents}
+                agentRegions={agentRegions}
+                requiredCapabilities={requiredSourceCapabilities}
+                loading={!probeAgentsLoaded}
+                errorText={multiProbe.sources.length < 2 ? t('form.multiNodesMinError') : multiProbeError ? apiErrorMessage(multiProbeError) : null}
+                onChangeSources={(check_sources) =>
+                  setForm((current) => ({
+                    ...current,
+                    options_json: updateMultiProbeOptions(current.options_json, { check_sources }),
+                  }))
+                }
+                onChangeConsensus={(check_consensus) =>
+                  setForm((current) => ({
+                    ...current,
+                    options_json: updateMultiProbeOptions(current.options_json, { check_consensus }),
+                  }))
+                }
+              />
+            ) : (
+              <Select
+                items={probeSourceOptions}
+                label={t('form.probeSource')}
+                variant="bordered"
+                selectedKeys={selectedSource ? [selectedSource] : agentOnly || !backendSource ? [] : [backendSource]}
+                isRequired={agentOnly}
+                isLoading={!probeAgentsLoaded}
+                description={!probeAgentsLoaded ? t('form.sourcesLoading') : selectedSource && !sourceAvailable
+                  ? t('form.sourceUnavailable', { name: sourceAgent?.name ?? selectedSource })
+                  : t(agentOnly ? 'form.agentOnlySourceHint' : backendSource === 'server' ? 'form.serverProbeHint' : 'form.probeSourceHint')}
+                onChange={(event) => {
+                  const id = event.target.value;
+                  if (agentOnly && id === backendSource) return;
+                  if (!probeSourceOptions.some(option => option.key === id && !option.disabled)) return;
+                  patchOptions({ check_source: id === backendSource && backendSource ? { type: backendSource } : { type: 'agent', agent_id: id } });
+                }}
+              >
+                {(option) => <SelectItem key={option.key} isDisabled={option.disabled}>{option.label}</SelectItem>}
+              </Select>
+            )}
             {probeAgentsError ? <div className="flex items-center gap-2 text-tiny text-danger"><span>{t('form.sourcesFailed')}</span><Button size="sm" variant="light" onPress={reloadProbeSources}>{t('form.retrySources')}</Button></div> : null}
           </div>
+        ) : null}
+
+        {form.type === 'http_chain' ? (
+          <HttpChainEditor
+            draft={httpChainDraft}
+            disabled={saving}
+            errorMessage={
+              httpChainTouched && httpChainSerialized?.error
+                ? apiErrorMessage(new ApiError(httpChainSerialized.error, 400))
+                : null
+            }
+            onChange={(next) => {
+              setHttpChainTouched(true);
+              setHttpChainDraft(next);
+            }}
+          />
         ) : null}
 
         {form.type === 'push' ? (
@@ -1379,6 +1700,15 @@ export function MonitorForm({ monitor, onSaved, onCancel, onVocabChanged, defaul
 
       <NotificationPolicyControl enabled={options.notificationEnabled !== false} ids={options.notificationChannelIds ?? []} onChange={(notificationEnabled, notificationChannelIds) => patchOptions({ notificationEnabled, notificationChannelIds })} context={{ monitorType: form.type, groupId: form.group_id }} disabled={saving} onValidityChange={setNotificationValid} />
 
+      <MonitorAlertPolicySection
+        monitorId={monitor?.id}
+        monitorType={form.type}
+        options={options}
+        disabled={saving}
+        onPatch={(fields) => setForm((f) => ({ ...f, options_json: patchMonitorAlertOptions(f.options_json, fields) }))}
+        onValidityChange={setAlertPolicyValid}
+      />
+
       {monitor ? (
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-medium border border-divider bg-default-50 px-3 py-2.5">
           <Switch
@@ -1435,6 +1765,9 @@ export function MonitorForm({ monitor, onSaved, onCancel, onVocabChanged, defaul
       */}
       <div className="-mx-6 border-t border-[var(--polaris-line)] bg-[var(--polaris-card)]">
       <MonitorCheckFeedback pending={testing} result={result} error={error} onDismiss={() => { setResult(null); setError(null); }} />
+      {isMultiProbe ? (
+        <p className="px-6 pt-3 text-tiny text-default-500">{t('form.multiTestUnsupported')}</p>
+      ) : null}
       <div className="flex flex-wrap items-center justify-end gap-2 px-6 py-4">
         {onCancel ? (
           <Button variant="light" onPress={onCancel} className="mr-auto">
@@ -1442,27 +1775,19 @@ export function MonitorForm({ monitor, onSaved, onCancel, onVocabChanged, defaul
           </Button>
         ) : null}
 
-        {/*
-          Hidden for agent sources: the check endpoint has no way to reach an
-          agent synchronously - it would have to enqueue a job and wait for the
-          next poll - so it only ever answered "result not available yet". A
-          button that cannot do what its label says is worse than no button.
-
-          Also hidden for `agent` and `push` monitor *types*. Neither has an
-          active probe: `runCheck` (src/lib/check/run.ts) refuses both outright and
-          answers DOWN with `latencyMs: 0`. Printing that as the answer to "Run a
-          test" is a false failure - it reported a red 0ms for a monitor that was
-          healthy and simply never checked. An agent monitor's health comes from
-          its daemon's reports and a push monitor's from its heartbeat; neither
-          can be provoked from this drawer.
-
-          Agent 探测来源隐藏测试按钮：检查端点不能同步触达 Agent，只能排队并等待下一次
-          轮询，因此只会答“结果尚不可用”，无法履行按钮的含义。Agent 和 Push 监控类型
-          也隐藏：二者没有主动探测，`runCheck` 会直接拒绝并返回 DOWN、latencyMs: 0；
-          把它作为测试结果会给健康但不主动检查的监控项显示错误的红色 0ms。
-          Agent 健康来自守护进程上报，Push 来自心跳，均不能从抽屉触发。
-        */}
-        {selectedSource || form.type === 'agent' || form.type === 'push' ? null : (
+        {isMultiProbe ? (
+          <Tooltip content={t('form.multiTestUnsupported')}>
+            <span className="inline-flex">
+              <Button
+                variant="flat"
+                startContent={<FlaskConical size={15} />}
+                isDisabled
+              >
+                {t('action.test')}
+              </Button>
+            </span>
+          </Tooltip>
+        ) : selectedSource || form.type === 'agent' || form.type === 'push' ? null : (
           <Button
             variant="flat"
             startContent={

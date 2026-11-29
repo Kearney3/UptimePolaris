@@ -14,7 +14,7 @@ export function parseAiModelPage(protocol: AiProtocol, value: unknown): { models
   for (const value of rows) {
     if (!value || typeof value !== 'object' || Array.isArray(value)) continue;
     const row = value as Record<string, unknown>;
-    if (protocol === 'gemini' && Array.isArray(row.supportedGenerationMethods) && !row.supportedGenerationMethods.includes('generateContent')) continue;
+    if (protocol === 'gemini' && Array.isArray(row.supportedGenerationMethods) && !row.supportedGenerationMethods.some(method => method === 'generateContent' || method === 'embedContent')) continue;
     const raw = protocol === 'gemini' ? row.name : row.id;
     if (typeof raw !== 'string') continue;
     const id = (protocol === 'gemini' ? raw.replace(/^models\//, '') : raw).trim();

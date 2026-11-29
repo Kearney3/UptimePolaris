@@ -9,6 +9,7 @@ import { useTranslations } from 'use-intl';
 import { normalizeDomain, type DomainPage, type PageKind, type PresentationConfig } from '../../../../shared/presentation';
 import { PUBLIC_PAGE_PATHS } from '../../../../shared/public-page-paths';
 import { IconTile } from '../components/IconTile';
+import { StatusBadgeEmbed } from '../components/StatusBadgeEmbed';
 import { AutoSaveStatus, useAutoSave } from '../useAutoSave';
 import { updatePresentation, usePresentation } from './presentation-api';
 
@@ -154,6 +155,7 @@ export function PresentationPanel() {
         </p>
       ) : null}
       <AutoSaveStatus {...save} />
+      <StatusBadgeEmbed showFeeds linkPath="/" />
     </div>
   );
 }

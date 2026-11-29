@@ -259,6 +259,10 @@ try {
     body: JSON.stringify({ name: 'Push fixture', type: 'push' }),
   });
   assert.equal(pushFixture.status, 201);
+  const firstPush = await request(`/api/public/push/${pushFixture.body.id}`, {
+    method: 'POST', headers: { authorization: `Bearer ${pushFixture.body.push_token}` },
+  });
+  assert.equal(firstPush.status, 200);
   const publicMonitors = await request('/api/public/monitors');
   const publicCards = publicMonitors.body.monitorGroups.flatMap((group) => group.monitorList ?? []);
   const publicSource = publicCards.find((monitor) => monitor.name === 'LAN fixture');

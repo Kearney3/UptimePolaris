@@ -1,6 +1,6 @@
 import clsx from 'clsx';
 
-import { Activity, Cpu, Globe, Network, RadioTower, ShieldCheck, Webhook } from 'lucide-react';
+import { Activity, Boxes, Cpu, Database, Globe, HardDrive, Inbox, Mail, Network, Radio, RadioTower, ShieldCheck, Webhook, Workflow, Zap } from 'lucide-react';
 import { useState } from 'react';
 import type { Tone } from '../../types/tone';
 import type { GlyphSize } from '../ui/GlyphTile';
@@ -22,6 +22,7 @@ export type GlyphType = import('../../../../shared/backend-capabilities').Monito
 
 const TYPE_GLYPH: Record<GlyphType, typeof Globe> = {
   http: Globe,
+  http_chain: Workflow,
   tcp: Network,
   udp: RadioTower,
   icmp: Activity,
@@ -30,6 +31,13 @@ const TYPE_GLYPH: Record<GlyphType, typeof Globe> = {
   websocket: RadioTower,
   push: Webhook,
   agent: Cpu,
+  redis: Zap,
+  postgres: Database,
+  mysql: HardDrive,
+  grpc: Boxes,
+  smtp: Mail,
+  imap: Inbox,
+  mqtt: Radio,
 };
 
 /**

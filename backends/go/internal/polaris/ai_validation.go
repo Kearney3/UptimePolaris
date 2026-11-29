@@ -196,6 +196,17 @@ func aiModelInput(b Object, create bool) (Object, error) {
 		input["request"] = defaultAIRequest()
 	}
 	interval, timeout := integer(input, "intervalSec"), integer(input, "timeoutMs")
+	for _, key := range []string{"inputPricePerMillion", "outputPricePerMillion"} {
+		if value, present := b[key]; present {
+			if value != nil {
+				n, ok := aiStrictNumber(value)
+				if !ok || n < 0 || n > 1000000 {
+					return nil, failure("invalid_ai_pricing", 400)
+				}
+			}
+			input[key] = value
+		}
+	}
 	if interval < 60 || interval > 86400 || timeout < 1000 || timeout > 60000 || timeout >= interval*1000 {
 		return nil, failure("invalid_request", 400)
 	}

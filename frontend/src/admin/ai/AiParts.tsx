@@ -1,3 +1,5 @@
+import { AiCheckBadges } from '@/components/ai/AiBadges';
+import { effectiveCheckType, effectiveStream, formatTpsValue, formatTtftMs } from '@/components/ai/performance';
 import { Segmented } from '@/components/ui/Segmented';
 import { StatusDot } from '@/components/ui/StatusDot';
 import { Select } from '@/components/ui/MotionOverlays';
@@ -129,9 +131,13 @@ export function ProtocolChip({ protocol }: { protocol: AiProtocol }) {
 /** One manual check result, labelled so it is not mistaken for the scheduled state. / 单次手动检查结果，带标签以免与定时状态混淆。 */
 export function ManualResult({ result, label, className }: { result: AiManualResult; label: string; className?: string }) {
   const t = useTranslations('admin.ai');
+  const ai = useTranslations('ai');
   const format = useFormatter();
   const ok = result.outcome === 'ok';
   const soft = result.outcome === 'models_endpoint_unsupported';
+  const ttft = formatTtftMs(result.ttftMs);
+  const tps = formatTpsValue(result.tps);
+  const hasTokens = result.inputTokens != null || result.outputTokens != null;
   return (
     <p className={clsx('flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[12px] text-[var(--polaris-ink-3)]', className)}>
       <span className="text-[var(--polaris-ink-4)]">{label}</span>
@@ -139,10 +145,20 @@ export function ManualResult({ result, label, className }: { result: AiManualRes
         <StatusDot tone={ok ? 'up' : soft ? 'warn' : 'down'} size={6} />
         {t(`outcomes.${result.outcome}`)}
       </span>
+      {result.kind === 'model' ? <AiCheckBadges checkType={effectiveCheckType(result)} stream={effectiveStream(result)} /> : null}
       <time dateTime={new Date(result.checkedAt * 1000).toISOString()}>
         {format.dateTime(new Date(result.checkedAt * 1000), { hour: '2-digit', minute: '2-digit', second: '2-digit' })}
       </time>
       <span className="polaris-num">{Math.round(result.latencyMs)} ms</span>
+      {ttft ? <span className="polaris-num">{ai('metricTtft', { value: ttft })}</span> : null}
+      {tps ? <span className="polaris-num">{ai('metricTps', { value: tps })}</span> : null}
+      {hasTokens ? (
+        <span className="polaris-num">
+          {result.outputTokens != null
+            ? ai('metricTokensPair', { input: result.inputTokens ?? 0, output: result.outputTokens })
+            : ai('metricTokensInput', { input: result.inputTokens ?? 0 })}
+        </span>
+      ) : null}
       {result.statusCode ? <span className="polaris-num">HTTP {result.statusCode}</span> : null}
     </p>
   );

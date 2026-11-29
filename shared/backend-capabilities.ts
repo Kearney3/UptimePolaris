@@ -1,4 +1,5 @@
-export const MONITOR_TYPES = ['http', 'tcp', 'udp', 'icmp', 'dns', 'tls', 'websocket', 'push', 'agent'] as const;
+import { MIDDLEWARE_TYPES } from './middleware';
+export const MONITOR_TYPES = ['http', 'http_chain', 'tcp', 'udp', 'icmp', 'dns', 'tls', 'websocket', 'push', 'agent', ...MIDDLEWARE_TYPES] as const;
 export type MonitorType = typeof MONITOR_TYPES[number];
 export type BackendProbeSource = 'worker' | 'server';
 
@@ -22,3 +23,6 @@ export interface BackendCapabilities {
 export function isProbeMonitorType(type: string): boolean {
   return type !== 'push' && type !== 'agent' && (MONITOR_TYPES as readonly string[]).includes(type);
 }
+
+export const WORKER_MONITOR_TYPES: MonitorType[] = ['http', 'http_chain', 'tcp', 'udp', 'icmp', 'push', 'agent'];
+export const WORKER_NATIVE_TYPES: MonitorType[] = ['http', 'http_chain', 'tcp'];

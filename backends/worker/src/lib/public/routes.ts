@@ -35,6 +35,7 @@ import { buildPublicConfig, buildPublicMonitorPayload, publicGroupName } from '.
 import { getProbeSourceState, staleProbeReading } from './probe-source';
 import { publicAgentLive, publicMessage, publicTarget } from './redaction';
 import { pushRoutes } from './push';
+import { monitorProbeDetail, multiProbeOptions } from '../monitor/consensus';
 
 publicRoutes.get('/api/public/status', async (c) => {
   const monitors = await pageMonitors(c.env, c.req.raw);
@@ -99,11 +100,10 @@ publicRoutes.get('/api/public/status', async (c) => {
 publicRoutes.get('/api/public/status/detail', async (c) => {
   const id = c.req.query('id');
   if (!id) return c.json({ error: 'id required' }, 400);
-  const db = getDB(c.env);
-  const visible = await db.queryOne(`SELECT id FROM monitors WHERE id=${db.type === 'postgres' ? '$1' : '?'} AND is_public=1`, [id]);
+  const visible = (await pageMonitors(c.env, c.req.raw)).find(monitor => monitor.id === id);
   if (!visible) return c.json({ error: 'not_found' }, 404);
   const history = await loadUptime(c.env, [id]);
-  return c.json({ id, days: history.get(id) ?? [] });
+  return c.json({ id, days: history.get(id) ?? [], ...await monitorProbeDetail(c.env, visible, Math.floor(Date.now()/1000), true) });
 });
 
 publicRoutes.route('/api/public/push', pushRoutes);
@@ -289,11 +289,7 @@ publicRoutes.get('/api/public/monitors/:numId', async (c) => {
   const numId = Number.parseInt(c.req.param('numId'), 10);
   if (!Number.isFinite(numId)) return c.json({ error: 'not found' }, 404);
 
-  const db = getDB(c.env);
-  const row = await db.queryOne<Pick<Monitor, 'id' | 'name' | 'type' | 'target' | 'group_id' | 'active' | 'interval_sec' | 'timeout_ms'>>(
-    monitorSQL[db.type].publicDetail,
-    [numId],
-  );
+  const row = (await pageMonitors(c.env, c.req.raw)).find(monitor => monitor.num_id === numId);
   if (!row) return c.json({ error: 'not found' }, 404);
 
   const live = await loadLive(c.env);
@@ -302,7 +298,8 @@ publicRoutes.get('/api/public/monitors/:numId', async (c) => {
   const ring = await loadHeartbeats(c.env, [row.id], live);
   const now = Math.floor(Date.now() / 1000);
   const detailHistory = await queryMonitorHistory(c.env, row.id, live[row.id]?.recent_checks?.[0] ?? now - 86400, now);
-  const sourceAvailable = isActiveProbeType(row.type)
+  const probeDetail = await monitorProbeDetail(c.env, row, now, true);
+  const sourceAvailable = multiProbeOptions(row) ? probeDetail.probe_nodes.some(node => node.available) && !staleProbeReading(row, live[row.id], now) : isActiveProbeType(row.type) || row.type === 'http_chain'
     ? !staleProbeReading(row, live[row.id], now)
     : live[row.id]?.source_available !== false;
 
@@ -314,9 +311,9 @@ publicRoutes.get('/api/public/monitors/:numId', async (c) => {
     target: publicTarget(row.target, row.type),
     group_id: row.group_id,
     active: row.active,
-    st: sourceAvailable ? live[row.id]?.st ?? 0 : null,
+    st: sourceAvailable ? live[row.id]?.st ?? 0 : multiProbeOptions(row) ? 4 : null,
     msg: sourceAvailable ? publicMessage(row.type, live[row.id]?.st, live[row.id]?.msg ?? '') : 'source unavailable',
-    v: sourceAvailable ? live[row.id]?.v ?? 0 : null,
+    v: sourceAvailable ? live[row.id]?.v ?? (multiProbeOptions(row) ? null : 0) : null,
     source_available: sourceAvailable,
     uptime: !sourceAvailable || !days.length ? null : Math.round(overallAvailability(days) * 10000) / 100,
     days: days.slice(-90),
@@ -324,5 +321,6 @@ publicRoutes.get('/api/public/monitors/:numId', async (c) => {
     history: detailHistory.points,
     history_status: detailHistory.status,
     history_sampled: detailHistory.sampled,
+    ...probeDetail,
   });
 });

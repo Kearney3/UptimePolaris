@@ -7,6 +7,7 @@ import type { TrendPoint } from '@/components/charts/TrendChart';
 import { usePageConfig } from '@/components/context/PageConfigContext';
 import { AvailabilityRail } from '@/components/monitor/AvailabilityRail';
 import { MonitorGlyph } from '@/components/monitor/MonitorGlyph';
+import { MultiNodeProbeCard } from '@/components/monitor/MultiNodeProbeCard';
 import { HeartbeatRail } from '@/components/status-page/HeartbeatRail';
 import {
   STATUS_DOT,
@@ -32,6 +33,8 @@ import { useLocation, useNavigate } from 'react-router';
 import useSWR from 'swr';
 import { useFormatter, useLocale, useTranslations } from 'use-intl';
 import type { DayStat, HistoryStatus } from '../../../../shared/contracts';
+import type { CheckConsensus, ProbeNodeDetail } from '../../../../shared/monitor-consensus';
+import { isMiddlewareType } from '../../../../shared/middleware';
 
 /** Lazy-load machine details and the latency chart only when the current monitor can display them. / 仅在当前监控项可显示机器详情和延迟图表时延迟加载。 */
 const TrendChart = lazy(() =>
@@ -175,7 +178,15 @@ function ProbeDetail({ monitor, heartbeats, uptime24h }: { monitor: Monitor; hea
   const status = monitorStatus(monitor, heartbeats);
   const ratio = monitor.sourceAvailable === false ? null : uptime24h;
 
-  const { data: longRange, error: historyError, mutate: reloadHistory } = useSWR<{ days?: DayStat[]; uptime?: number; history?: { t: number; up: number; ms: number | null }[]; history_status?: HistoryStatus; history_sampled?: boolean }>(
+  const { data: longRange, error: historyError, mutate: reloadHistory } = useSWR<{
+    days?: DayStat[];
+    uptime?: number;
+    history?: { t: number; up: number; ms: number | null }[];
+    history_status?: HistoryStatus;
+    history_sampled?: boolean;
+    check_consensus?: CheckConsensus | null;
+    probe_nodes?: ProbeNodeDetail[];
+  }>(
     `/api/public/monitors/${monitor.id}`,
     (url: string) => requestJson<{ days: DayStat[] }>(url),
     { revalidateOnFocus: false, refreshInterval: 60_000, shouldRetryOnError: isRetryableApiError, errorRetryCount: 2 },
@@ -227,6 +238,17 @@ function ProbeDetail({ monitor, heartbeats, uptime24h }: { monitor: Monitor; hea
                 <span className={clsx('h-2 w-2 rounded-full', STATUS_DOT[status], status === 'down' && 'polaris-halo')} />
                 <span className={clsx('font-medium', STATUS_INK[status])}>{t(STATUS_KEY[status])}</span>
               </span>
+              {monitor.type === 'http_chain' ? (
+                <>
+                  <span className="text-[var(--polaris-ink-4)]">·</span>
+                  <span>{t('detail.httpChainType')}</span>
+                </>
+              ) : isMiddlewareType(monitor.type) ? (
+                <>
+                  <span className="text-[var(--polaris-ink-4)]">·</span>
+                  <span>{t(`detail.middlewareType.${monitor.type}`)}</span>
+                </>
+              ) : null}
               {monitor.url ? (
                 <>
                   <span className="text-[var(--polaris-ink-4)]">·</span>
@@ -362,6 +384,10 @@ function ProbeDetail({ monitor, heartbeats, uptime24h }: { monitor: Monitor; hea
           </div>
         )}
       </section> : null}
+
+      {longRange?.probe_nodes && longRange.probe_nodes.length > 0 ? (
+        <MultiNodeProbeCard consensus={longRange.check_consensus ?? null} nodes={longRange.probe_nodes} />
+      ) : null}
 
       {/* Recent checks and the 90-day record. / 近期检查和 90 天记录。 */}
       <div className="mt-5 grid grid-cols-1 gap-5 lg:grid-cols-2">

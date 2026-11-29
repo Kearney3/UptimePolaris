@@ -40,7 +40,13 @@ func defaultAIRequest() Object {
 }
 func aiRequest(value any) (Object, error) {
 	r := object(value)
-	if r == nil || !knownFields(r, []string{"prompt", "maxOutputTokens", "expectedText", "body"}) {
+	if r == nil {
+		return nil, failure("invalid_ai_request", 400)
+	}
+	if err := aiCheckError(r, ""); err != nil {
+		return nil, err
+	}
+	if !knownFields(r, []string{"prompt", "maxOutputTokens", "expectedText", "body", "checkType", "stream", "embeddings", "tool", "jsonSchema"}) {
 		return nil, failure("invalid_ai_request", 400)
 	}
 	prompt, promptOK := r["prompt"].(string)
@@ -61,6 +67,11 @@ func aiRequest(value any) (Object, error) {
 		}
 	}
 	result := Object{"prompt": prompt, "maxOutputTokens": int(tokens), "expectedText": expected}
+	for _, key := range []string{"checkType", "stream", "embeddings", "tool", "jsonSchema"} {
+		if value, present := r[key]; present {
+			result[key] = value
+		}
+	}
 	if raw, present := r["body"]; present {
 		body := object(raw)
 		if body == nil || len(encode(body)) > 65536 || !validAIBodyDepth(body, 0) {

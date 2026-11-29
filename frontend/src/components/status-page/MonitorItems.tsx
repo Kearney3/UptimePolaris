@@ -11,6 +11,7 @@ import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { Link, useLocation } from 'react-router';
 import { useTranslations } from 'use-intl';
 import { HeartbeatRail } from './HeartbeatRail';
+import { isMiddlewareType } from '../../../../shared/middleware';
 import {
   STATUS_INK,
   STATUS_KEY,
@@ -134,6 +135,19 @@ function MetaLine({ monitor, heartbeats, status }: { monitor: Monitor; heartbeat
   const reading = readingText(monitor, heartbeats);
   const checked = monitor.type === 'push' ? monitor.pushLastReceivedAt : lastCheckAt(heartbeats);
   const parts: React.ReactNode[] = [];
+  if (monitor.type === 'http_chain') {
+    parts.push(
+      <span key="type" className="text-[var(--polaris-ink-4)]">
+        {t('detail.httpChainType')}
+      </span>,
+    );
+  } else if (isMiddlewareType(monitor.type)) {
+    parts.push(
+      <span key="type" className="text-[var(--polaris-ink-4)]">
+        {t(`detail.middlewareType.${monitor.type}`)}
+      </span>,
+    );
+  }
   if (reading && status !== 'down' && presentation?.showLatency !== false) parts.push(<span key="reading" className="polaris-num">{reading}</span>);
   if (presentation?.showExpiry !== false) for (const badge of monitor.expiryBadges ?? []) parts.push(<ExpiryTag key={badge.kind} badge={badge} />);
   if (monitor.dns && monitor.dns.ts > 0 && monitor.dns.st !== 1) {
@@ -147,6 +161,12 @@ function MetaLine({ monitor, heartbeats, status }: { monitor: Monitor; heartbeat
     parts.push(
       <span key="source" className="text-[var(--polaris-ink-3)]">
         {t('common.form.sourceUnavailableBadge')}
+      </span>,
+    );
+  } else if (monitor.source === 'multi') {
+    parts.push(
+      <span key="source" className="text-[var(--polaris-ink-4)]">
+        {t('detail.multiProbeBadge')}
       </span>,
     );
   } else if (monitor.source === 'agent' && (monitor.sourceName || monitor.sourceId)) {

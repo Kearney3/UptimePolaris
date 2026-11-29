@@ -4,6 +4,7 @@ import { Plus, X } from 'lucide-react';
 import { useRef, useState } from 'react';
 import { useTranslations } from 'use-intl';
 import { parseAiBody, parseAiHeaders } from '../../../../shared/ai-request';
+import { EXAMPLE_JSON_SCHEMA, EXAMPLE_TOOL_DESCRIPTION, EXAMPLE_TOOL_NAME, EXAMPLE_TOOL_PARAMETERS, parseAiSchemaJson } from './model-form';
 
 interface HeaderRow { key: number; name: string; value: string }
 
@@ -77,5 +78,140 @@ export function RequestBodyEditor({ value, onChange, disabled }: { value: string
         <Button type="button" size="sm" variant="light" isDisabled={disabled} onPress={() => onChange('{}')}>{t('clearBody')}</Button>
       </div>
     </div>
+  );
+}
+
+export function JsonSchemaEditor({
+  name,
+  label,
+  hint,
+  value,
+  onChange,
+  onFillExample,
+  disabled,
+}: {
+  name: string;
+  label: string;
+  hint: string;
+  value: string;
+  onChange: (value: string) => void;
+  onFillExample: () => void;
+  disabled: boolean;
+}) {
+  const t = useTranslations('admin.ai');
+  const parsed = parseAiSchemaJson(value);
+  const invalid = value.trim().length > 0 && parsed === null;
+  return (
+    <div className="flex flex-col gap-2">
+      <Textarea
+        name={name}
+        label={label}
+        description={hint}
+        value={value}
+        onValueChange={onChange}
+        isRequired
+        minRows={6}
+        maxRows={18}
+        isDisabled={disabled}
+        spellCheck="false"
+        isInvalid={invalid}
+        errorMessage={t('invalidJsonSchema')}
+        classNames={{ input: 'font-mono text-[13px] leading-6' }}
+      />
+      <div className="flex flex-wrap gap-2">
+        <Button type="button" size="sm" variant="light" isDisabled={disabled} onPress={onFillExample}>
+          {t('fillExample')}
+        </Button>
+        <Button
+          type="button"
+          size="sm"
+          variant="light"
+          isDisabled={disabled || !parsed}
+          onPress={() => {
+            if (parsed) onChange(JSON.stringify(parsed, null, 2));
+          }}
+        >
+          {t('formatJson')}
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+export function ToolCallEditor({
+  name,
+  description,
+  parameters,
+  onNameChange,
+  onDescriptionChange,
+  onParametersChange,
+  disabled,
+}: {
+  name: string;
+  description: string;
+  parameters: string;
+  onNameChange: (value: string) => void;
+  onDescriptionChange: (value: string) => void;
+  onParametersChange: (value: string) => void;
+  disabled: boolean;
+}) {
+  const t = useTranslations('admin.ai');
+  const nameInvalid = name.trim().length > 0 && !/^[A-Za-z_][A-Za-z0-9_-]{0,63}$/.test(name.trim());
+  return (
+    <div className="flex flex-col gap-3">
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+        <Input
+          name="toolName"
+          label={t('toolName')}
+          description={t('toolNameHint')}
+          value={name}
+          onValueChange={onNameChange}
+          isRequired
+          maxLength={64}
+          isDisabled={disabled}
+          spellCheck="false"
+          autoComplete="off"
+          isInvalid={nameInvalid}
+          errorMessage={t('toolNameHint')}
+          classNames={{ input: 'font-mono text-[13px]' }}
+        />
+        <Input
+          name="toolDescription"
+          label={t('toolDescription')}
+          value={description}
+          onValueChange={onDescriptionChange}
+          maxLength={1000}
+          isDisabled={disabled}
+        />
+      </div>
+      <JsonSchemaEditor
+        name="toolParameters"
+        label={t('toolParameters')}
+        hint={t('toolParametersHint')}
+        value={parameters}
+        onChange={onParametersChange}
+        onFillExample={() => {
+          if (!name.trim()) onNameChange(EXAMPLE_TOOL_NAME);
+          if (!description.trim()) onDescriptionChange(EXAMPLE_TOOL_DESCRIPTION);
+          onParametersChange(JSON.stringify(EXAMPLE_TOOL_PARAMETERS, null, 2));
+        }}
+        disabled={disabled}
+      />
+    </div>
+  );
+}
+
+export function StructuredSchemaEditor({ value, onChange, disabled }: { value: string; onChange: (value: string) => void; disabled: boolean }) {
+  const t = useTranslations('admin.ai');
+  return (
+    <JsonSchemaEditor
+      name="jsonSchema"
+      label={t('jsonSchemaLabel')}
+      hint={t('jsonSchemaHint')}
+      value={value}
+      onChange={onChange}
+      onFillExample={() => onChange(JSON.stringify(EXAMPLE_JSON_SCHEMA, null, 2))}
+      disabled={disabled}
+    />
   );
 }

@@ -217,7 +217,40 @@
     "dnsWarn": "名前解決に警告",
     "dnsDown": "名前解決に失敗",
     "dnsNoRecords": "リゾルバーからレコードが返されませんでした。",
-    "dnsRecordsPending": "今回のチェックでは応答が保存されていません。次のチェック後に表示されます。"
+    "dnsRecordsPending": "今回のチェックでは応答が保存されていません。次のチェック後に表示されます。",
+    "multiProbeBadge": "マルチノードプローブ",
+    "multiProbeTitle": "マルチノード監視と地域別レイテンシ",
+    "multiProbeValidNodes": "有効 {count}",
+    "multiProbeUnreachableNodes": "未接続 {count}",
+    "multiProbeNodeUnreachable": "未接続",
+    "multiProbeChartTitle": "ノード別レイテンシ比較",
+    "multiProbeChartHint": "ノードカードをクリックして表示を切り替え",
+    "multiProbeNoHistory": "ノード別のレイテンシ履歴はまだありません",
+    "multiProbeServer": "プライマリサーバー",
+    "multiProbeWorker": "Worker ノード",
+    "consensusMajority": "過半数合意",
+    "consensusAllDown": "全ノード異常判定",
+    "consensusAnyDown": "いずれか異常判定",
+    "probeReason": {
+      "agent_missing": "ノード削除済み",
+      "agent_disabled": "ノード無効",
+      "probe_disabled": "プローブ無効",
+      "capability_missing": "プロトコル非対応",
+      "agent_offline": "ノードオフライン",
+      "no_sample": "初回サンプル待ち",
+      "sample_expired": "サンプル期限切れ",
+      "monitor_paused": "監視一時停止中"
+    },
+    "httpChainType": "HTTP チェーン",
+    "middlewareType": {
+      "redis": "Redis",
+      "postgres": "PostgreSQL",
+      "mysql": "MySQL",
+      "grpc": "gRPC",
+      "smtp": "SMTP",
+      "imap": "IMAP",
+      "mqtt": "MQTT"
+    }
   },
   "common": {
     "list": {
@@ -268,7 +301,9 @@
   "statusPage": {
     "unavailablePages": "一部のステータスページを利用できません：<strong>{pages}</strong>",
     "poweredBy": "<project>{projectName}</project> を利用しています",
-    "poweredByWithCredits": "<project>{projectName}</project> を利用しています"
+    "poweredByWithCredits": "<project>{projectName}</project> を利用しています",
+    "rssFeed": "RSS",
+    "atomFeed": "Atom"
   },
   "presentation": {
     "refreshFailed": "更新できませんでした。最後に取得したデータを表示しています。",
@@ -474,7 +509,11 @@
       "invalid_response": "無効な応答",
       "unexpected_status": "想定外の HTTP ステータス",
       "models_endpoint_unsupported": "モデル一覧に非対応",
-      "response_mismatch": "応答が一致しません"
+      "response_mismatch": "応答が一致しません",
+      "stream_interrupted": "ストリーム中断",
+      "invalid_embedding": "無効な埋め込み",
+      "invalid_tool_call": "無効なツール呼び出し",
+      "schema_mismatch": "スキーマ不一致"
     },
     "freshness": {
       "never_checked": "初回確認待ち",
@@ -520,7 +559,28 @@
     "utcNote": "UTC の日付で集計",
     "noChecks": "確認なし",
     "today": "今日",
-    "latencyTrend": "平均所要時間の推移"
+    "latencyTrend": "平均所要時間の推移",
+    "checkTypes": {
+      "chat": "チャット",
+      "embeddings": "埋め込み",
+      "tool_calling": "ツール呼び出し",
+      "json_schema": "JSON Schema"
+    },
+    "sseBadge": "SSE",
+    "metricTtft": "TTFT {value} ms",
+    "metricTps": "{value} tok/s",
+    "metricTokensPair": "{input} / {output} tok",
+    "metricTokensInput": "{input} tok",
+    "avgTtft": "平均 TTFT",
+    "avgTps": "平均速度",
+    "ttftTrend": "TTFT 推移",
+    "backToList": "AI モデル一覧へ戻る",
+    "modelNotFound": "AI モデルが見つからないか非公開です",
+    "viewDetails": "詳細を見る",
+    "latestCheck": "最新の確認",
+    "latestLatency": "最新レイテンシ",
+    "latestTtft": "最新 TTFT",
+    "latestTps": "最新速度"
   },
   "subscriptions": {
     "websites": "登録サイト",
@@ -563,5 +623,24 @@
     "availabilityShort": "ソース {hours} 時間",
     "railLabel": "受信した直近 {count} 件の観測",
     "railEmpty": "受信した観測はまだありません"
+  },
+  "incidents": {
+    "activeTitle": "進行中のインシデント",
+    "resolvedTitle": "最近解決したインシデント",
+    "affectedMonitors": "対象",
+    "showTimeline": "タイムラインを表示（{n} 件）",
+    "hideTimeline": "タイムラインを閉じる",
+    "status": {
+      "investigating": "調査中",
+      "identified": "原因特定",
+      "monitoring": "経過観察",
+      "resolved": "解決済み"
+    },
+    "impact": {
+      "none": "影響なし",
+      "minor": "軽微",
+      "major": "重大",
+      "critical": "深刻な障害"
+    }
   }
 }

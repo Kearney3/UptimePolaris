@@ -27,12 +27,13 @@ import (
 )
 
 type CheckResult struct {
-	Status     int      `json:"status"`
-	LatencyMs  float64  `json:"latencyMs"`
-	StatusCode int      `json:"statusCode"`
-	Message    string   `json:"message"`
-	DaysLeft   *float64 `json:"daysLeft,omitempty"`
-	Records    []string `json:"records,omitempty"`
+	Steps      []chainStepResult `json:"steps,omitempty"`
+	Status     int               `json:"status"`
+	LatencyMs  float64           `json:"latencyMs"`
+	StatusCode int               `json:"statusCode"`
+	Message    string            `json:"message"`
+	DaysLeft   *float64          `json:"daysLeft,omitempty"`
+	Records    []string          `json:"records,omitempty"`
 }
 
 func options(m Object) Object {
@@ -82,6 +83,10 @@ func (a *App) probe(ctx context.Context, m Object) CheckResult {
 	result := CheckResult{Status: 1}
 	var err error
 	switch str(m, "type") {
+	case "redis", "postgres", "mysql", "grpc", "smtp", "imap", "mqtt":
+		err = a.middleware.probe(ctx, m, o)
+	case "http_chain":
+		return probeHTTPChain(ctx, m, o, a.chainClient)
 	case "http":
 		result, err = probeHTTP(ctx, m, o)
 	case "tcp", "udp":

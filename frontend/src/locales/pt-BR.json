@@ -217,7 +217,40 @@
     "dnsWarn": "Aviso de DNS",
     "dnsDown": "Falha na resolução",
     "dnsNoRecords": "O resolvedor não retornou registros.",
-    "dnsRecordsPending": "Nenhuma resposta foi salva nesta verificação. Os resultados aparecerão após a próxima verificação."
+    "dnsRecordsPending": "Nenhuma resposta foi salva nesta verificação. Os resultados aparecerão após a próxima verificação.",
+    "multiProbeBadge": "Sondagem multinó",
+    "multiProbeTitle": "Sondagem multinó e latência regional",
+    "multiProbeValidNodes": "{count} ativos",
+    "multiProbeUnreachableNodes": "{count} inacessíveis",
+    "multiProbeNodeUnreachable": "Inacessível",
+    "multiProbeChartTitle": "Latência por nó",
+    "multiProbeChartHint": "Clique em um nó para alternar sua linha",
+    "multiProbeNoHistory": "Ainda não há histórico de latência por nó",
+    "multiProbeServer": "Servidor principal",
+    "multiProbeWorker": "Nó Worker",
+    "consensusMajority": "Consenso por maioria",
+    "consensusAllDown": "Consenso todos fora",
+    "consensusAnyDown": "Consenso qualquer fora",
+    "probeReason": {
+      "agent_missing": "Nó removido",
+      "agent_disabled": "Nó desativado",
+      "probe_disabled": "Sondagem desativada",
+      "capability_missing": "Protocolo não suportado",
+      "agent_offline": "Nó offline",
+      "no_sample": "Aguardando primeira amostra",
+      "sample_expired": "Amostra expirada",
+      "monitor_paused": "Monitor pausado"
+    },
+    "httpChainType": "Cadeia HTTP",
+    "middlewareType": {
+      "redis": "Redis",
+      "postgres": "PostgreSQL",
+      "mysql": "MySQL",
+      "grpc": "gRPC",
+      "smtp": "SMTP",
+      "imap": "IMAP",
+      "mqtt": "MQTT"
+    }
   },
   "common": {
     "list": {
@@ -268,7 +301,9 @@
   "statusPage": {
     "unavailablePages": "Algumas páginas de status estão indisponíveis: <strong>{pages}</strong>",
     "poweredBy": "Desenvolvido com <project>{projectName}</project>",
-    "poweredByWithCredits": "Desenvolvido com <project>{projectName}</project>"
+    "poweredByWithCredits": "Desenvolvido com <project>{projectName}</project>",
+    "rssFeed": "RSS",
+    "atomFeed": "Atom"
   },
   "presentation": {
     "refreshFailed": "Não foi possível atualizar. Exibindo os últimos dados disponíveis.",
@@ -474,7 +509,11 @@
       "invalid_response": "Resposta inválida",
       "unexpected_status": "Status HTTP inesperado",
       "models_endpoint_unsupported": "Listagem de modelos não suportada",
-      "response_mismatch": "Resposta não corresponde"
+      "response_mismatch": "Resposta não corresponde",
+      "stream_interrupted": "Fluxo interrompido",
+      "invalid_embedding": "Embedding inválido",
+      "invalid_tool_call": "Chamada de ferramenta inválida",
+      "schema_mismatch": "Esquema incompatível"
     },
     "freshness": {
       "never_checked": "Aguardando primeira verificação",
@@ -520,7 +559,28 @@
     "utcNote": "Dias em UTC",
     "noChecks": "Sem verificações",
     "today": "Hoje",
-    "latencyTrend": "Latência média"
+    "latencyTrend": "Latência média",
+    "checkTypes": {
+      "chat": "Chat",
+      "embeddings": "Embeddings",
+      "tool_calling": "Chamada de ferramenta",
+      "json_schema": "JSON Schema"
+    },
+    "sseBadge": "SSE",
+    "metricTtft": "TTFT {value} ms",
+    "metricTps": "{value} tok/s",
+    "metricTokensPair": "{input} / {output} tok",
+    "metricTokensInput": "{input} tok",
+    "avgTtft": "TTFT médio",
+    "avgTps": "Velocidade média",
+    "ttftTrend": "Tendência de TTFT",
+    "backToList": "Voltar para modelos de IA",
+    "modelNotFound": "Modelo de IA não encontrado ou não público",
+    "viewDetails": "Ver detalhes",
+    "latestCheck": "Última verificação",
+    "latestLatency": "Última latência",
+    "latestTtft": "Último TTFT",
+    "latestTps": "Última velocidade"
   },
   "subscriptions": {
     "websites": "Sites acompanhados",
@@ -563,5 +623,24 @@
     "availabilityShort": "Fonte {hours} h",
     "railLabel": "Últimas {count} observações recebidas",
     "railEmpty": "Nenhuma observação recebida"
+  },
+  "incidents": {
+    "activeTitle": "Incidentes em andamento",
+    "resolvedTitle": "Incidentes resolvidos recentemente",
+    "affectedMonitors": "Afetados",
+    "showTimeline": "Ver linha do tempo ({n})",
+    "hideTimeline": "Ocultar linha do tempo",
+    "status": {
+      "investigating": "Investigando",
+      "identified": "Identificado",
+      "monitoring": "Monitorando",
+      "resolved": "Resolvido"
+    },
+    "impact": {
+      "none": "Sem impacto",
+      "minor": "Menor",
+      "major": "Maior",
+      "critical": "Crítico"
+    }
   }
 }

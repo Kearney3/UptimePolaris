@@ -27,6 +27,7 @@ export function canUseProbeType(type: MonitorType, agents: ProbeAgentSource[]): 
  */
 export const TYPE_LABEL: Record<MonitorType, string> = {
   http: 'HTTP',
+  http_chain: 'HTTP Chain',
   tcp: 'TCP',
   udp: 'UDP',
   icmp: 'ICMP',
@@ -35,6 +36,13 @@ export const TYPE_LABEL: Record<MonitorType, string> = {
   websocket: 'WebSocket',
   push: 'PUSH',
   agent: 'AGENT',
+  redis: 'Redis',
+  postgres: 'PostgreSQL',
+  mysql: 'MySQL',
+  grpc: 'gRPC',
+  smtp: 'SMTP',
+  imap: 'IMAP',
+  mqtt: 'MQTT',
 };
 
 /**

@@ -62,6 +62,9 @@ func (a *App) aiHistory(ctx context.Context, id string, days int) (Object, error
 		for _, key := range []string{"checkedAt", "outcome", "latencyMs", "statusCode", "revision", "channelRevision", "runId"} {
 			point[key] = reading.addons[key]
 		}
+		for key, value := range aiPerformance(reading.addons) {
+			point[key] = value
+		}
 		points = append(points, point)
 	}
 	return Object{"modelId": id, "days": daily, "points": points, "detailStatus": "ready", "sampled": false}, nil
@@ -83,7 +86,7 @@ func aiHistoryRange(r *http.Request) (int, error) {
 	return n, nil
 }
 func publicAIModel(view Object) Object {
-	return Object{"id": view["id"], "name": view["name"], "channel": Object{"id": view["channelId"], "name": view["channelName"]}, "intervalSec": view["intervalSec"], "live": view["live"], "recent": view["recent"]}
+	return Object{"id": view["id"], "name": view["name"], "channel": Object{"id": view["channelId"], "name": view["channelName"]}, "intervalSec": view["intervalSec"], "checkType": view["checkType"], "stream": view["stream"], "live": view["live"], "recent": view["recent"]}
 }
 func (a *App) aiPublicPage(r *http.Request) error {
 	kind, enabled, configured, _, err := a.pageContext(r)

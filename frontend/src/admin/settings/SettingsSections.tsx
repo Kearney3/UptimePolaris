@@ -1,5 +1,6 @@
 import { settingsApi } from '@/admin/settings/api';
 import { CheckQueuePanel } from './CheckQueuePanel';
+import { PrometheusMetricsCard } from './PrometheusMetricsCard';
 import { useBackendCapabilities } from '@/api/backend';
 import { ApiError } from '@/api/errors';
 import { useApiErrorMessage } from '@/api/useApiErrorMessage';
@@ -471,7 +472,17 @@ export function SettingsSections({
                   </div>
                   )}
 
-                  {group === 'system' ? <><SystemFacts t={t} /><CheckQueuePanel /></> : null}
+                  {group === 'system' ? (
+                    <>
+                      <SystemFacts t={t} />
+                      <PrometheusMetricsCard
+                        enabled={values['metrics.enabled'] === true}
+                        tokenConfigured={values['metrics.tokenConfigured'] === true}
+                        onSyncValues={(nextValues) => setValues((prev) => ({ ...prev, ...nextValues }))}
+                      />
+                      <CheckQueuePanel />
+                    </>
+                  ) : null}
                   {group === 'site' ? <MotionPreferenceControl /> : null}
 
                   {/*

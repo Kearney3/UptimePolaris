@@ -131,5 +131,25 @@ export const POSTGRES_MIGRATIONS: readonly { name: string; sql: string }[] = [
   {
     "name": "0036_agent_containers.postgres.sql",
     "sql": "ALTER TABLE machine_live ADD COLUMN IF NOT EXISTS containers_json TEXT;\n"
+  },
+  {
+    "name": "0037_monitor_consensus.postgres.sql",
+    "sql": "ALTER TABLE agent_probe_jobs DROP CONSTRAINT IF EXISTS agent_probe_jobs_monitor_id_scheduled_at_key;\nCREATE UNIQUE INDEX IF NOT EXISTS idx_agent_probe_jobs_node_slot ON agent_probe_jobs(monitor_id,agent_id,scheduled_at);\nCREATE TABLE IF NOT EXISTS monitor_probe_samples (\n  monitor_id TEXT NOT NULL REFERENCES monitors(id) ON DELETE CASCADE,\n  node_id TEXT NOT NULL,\n  scheduled_at BIGINT NOT NULL,\n  source_version TEXT NOT NULL,\n  observed_at BIGINT NOT NULL,\n  status INTEGER NOT NULL CHECK (status IN (0,1,2)),\n  latency_ms DOUBLE PRECISION NOT NULL,\n  PRIMARY KEY (monitor_id,node_id,scheduled_at)\n);\nCREATE INDEX IF NOT EXISTS idx_monitor_probe_samples_time ON monitor_probe_samples(observed_at);\n"
+  },
+  {
+    "name": "0038_ai_checks.postgres.sql",
+    "sql": "ALTER TABLE ai_models ADD COLUMN input_price_per_million DOUBLE PRECISION CHECK (input_price_per_million BETWEEN 0 AND 1000000);\nALTER TABLE ai_models ADD COLUMN output_price_per_million DOUBLE PRECISION CHECK (output_price_per_million BETWEEN 0 AND 1000000);\n"
+  },
+  {
+    "name": "0039_http_chain.postgres.sql",
+    "sql": "ALTER TABLE monitors DROP CONSTRAINT monitors_type_check;\nALTER TABLE monitors ADD CONSTRAINT monitors_type_check CHECK (type IN ('http','http_chain','tcp','udp','icmp','push','agent'));\n"
+  },
+  {
+    "name": "0040_status_operations.postgres.sql",
+    "sql": "CREATE TABLE IF NOT EXISTS incidents (\n  id TEXT PRIMARY KEY,\n  title TEXT NOT NULL,\n  status TEXT NOT NULL CHECK(status IN ('investigating','identified','monitoring','resolved')),\n  impact TEXT NOT NULL CHECK(impact IN ('none','minor','major','critical')),\n  is_public INTEGER NOT NULL DEFAULT 0 CHECK(is_public IN (0,1)),\n  monitor_ids TEXT NOT NULL DEFAULT '[]',\n  created_at BIGINT NOT NULL,\n  updated_at BIGINT NOT NULL,\n  resolved_at BIGINT\n);\nCREATE INDEX IF NOT EXISTS idx_incidents_public_updated ON incidents(is_public,updated_at DESC,id);\nCREATE TABLE IF NOT EXISTS incident_updates (\n  id TEXT PRIMARY KEY,\n  incident_id TEXT NOT NULL REFERENCES incidents(id) ON DELETE CASCADE,\n  status TEXT NOT NULL CHECK(status IN ('investigating','identified','monitoring','resolved')),\n  message TEXT NOT NULL,\n  created_at BIGINT NOT NULL\n);\nCREATE INDEX IF NOT EXISTS idx_incident_updates_timeline ON incident_updates(incident_id,created_at,id);\n"
+  },
+  {
+    "name": "0041_middleware.postgres.sql",
+    "sql": "ALTER TABLE monitors DROP CONSTRAINT IF EXISTS monitors_type_check;\nALTER TABLE monitors ADD CONSTRAINT monitors_type_check CHECK (type IN ('http','http_chain','tcp','udp','icmp','push','agent','dns','tls','websocket','redis','postgres','mysql','grpc','smtp','imap','mqtt'));\n"
   }
 ];

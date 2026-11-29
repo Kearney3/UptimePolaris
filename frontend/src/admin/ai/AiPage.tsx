@@ -1,6 +1,8 @@
 import { ApiError } from '@/api/errors';
 import { useApiErrorMessage } from '@/api/useApiErrorMessage';
+import { AiCheckBadges } from '@/components/ai/AiBadges';
 import { AiHistory } from '@/components/ai/AiHistory';
+import { effectiveCheckType, effectiveStream } from '@/components/ai/performance';
 import { Drawer, Modal } from '@/components/ui/MotionOverlays';
 import { toast } from '@/components/ui/toast';
 import { Button, DrawerBody, DrawerContent, DrawerHeader, ModalBody, ModalContent, ModalFooter, ModalHeader, Skeleton } from '@heroui/react';
@@ -416,7 +418,10 @@ export function AiPage() {
         <Drawer isOpen placement="right" size="2xl" onClose={() => setHistoryId(null)} scrollBehavior="inside" classNames={{ base: 'bg-[var(--polaris-canvas)]' }}>
           <DrawerContent>
             <DrawerHeader className="flex flex-col gap-0.5 border-b border-[var(--polaris-line)] pr-12">
-              <span className="truncate text-[15px] font-semibold">{historyModel.name}</span>
+              <span className="flex min-w-0 items-center gap-2 text-[15px] font-semibold">
+                <span className="truncate">{historyModel.name}</span>
+                <AiCheckBadges checkType={effectiveCheckType(historyModel)} stream={effectiveStream(historyModel)} />
+              </span>
               <span className="flex min-w-0 items-center gap-1.5 text-[12px] font-normal text-[var(--polaris-ink-3)]">
                 {historyChannel ? <span className="truncate">{historyChannel.name}</span> : null}
                 {historyChannel ? <span aria-hidden="true">·</span> : null}

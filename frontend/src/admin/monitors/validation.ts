@@ -1,5 +1,9 @@
 import type { MonitorType } from './types';
 import { hasNonCanonicalHttpIPv4, isMonitorHostname } from '../../../../shared/monitor-hostname';
+import { MONITOR_ALERT_FIELDS, monitorAlertOptionsError } from '../../../../shared/monitor-alerts';
+import { isMiddlewareType, normalizeMiddlewareTarget } from '../../../../shared/middleware';
+
+const AGENT_OPTION_KEYS = new Set(['alerts', 'notificationChannelIds', 'notificationEnabled', ...MONITOR_ALERT_FIELDS]);
 
 /** 提交前检查 Agent 告警选项的字段和数值范围。 / Validate Agent alert fields and numeric ranges before submission. */
 export function validateAgentOptions(json: string): boolean {
@@ -7,7 +11,8 @@ export function validateAgentOptions(json: string): boolean {
   try { options = JSON.parse(json); } catch { return false; }
   if (!options || typeof options !== 'object' || Array.isArray(options)) return false;
   const root = options as Record<string, unknown>;
-  if (Object.keys(root).some((key) => key !== 'alerts' && key !== 'notificationChannelIds')) return false;
+  if (Object.keys(root).some((key) => !AGENT_OPTION_KEYS.has(key))) return false;
+  if (monitorAlertOptionsError(root) !== null) return false;
   if (root.alerts === undefined) return true;
   if (!root.alerts || typeof root.alerts !== 'object' || Array.isArray(root.alerts)) return false;
   const alerts = root.alerts as Record<string, unknown>;
@@ -50,10 +55,19 @@ export function isIpAddress(host: string): boolean {
 export function validateTarget(type: MonitorType, target: string): TargetError | null {
   const t = target.trim();
 
-  /** Passive monitors have no target. / 被动监控项没有目标。 */
-  if (type === 'push' || type === 'agent') return null;
+  /** Passive monitors and HTTP chains validate their own targets. / 被动监控项与 HTTP 链路不校验顶层目标。 */
+  if (type === 'push' || type === 'agent' || type === 'http_chain') return null;
 
   if (!t) return 'required';
+  if (isMiddlewareType(type)) {
+    if (normalizeMiddlewareTarget(type, t) !== null) return null;
+    const portMatch = t.startsWith('[') ? /^\[[^\]]+\]:([0-9]+)$/.exec(t) : /^[^:]+:([0-9]+)$/.exec(t);
+    if (portMatch) {
+      const port = Number(portMatch[1]);
+      if (!Number.isInteger(port) || port < 1 || port > 65535) return 'bad_port';
+    }
+    return 'no_hostname';
+  }
   if (type === 'icmp' || type === 'dns') return isPlausibleHostname(t.replace(/^\[|\]$/g, '')) ? null : 'no_hostname';
 
   if (type === 'websocket') {
@@ -90,7 +104,7 @@ export function validateTarget(type: MonitorType, target: string): TargetError |
 
 /** Host used by add-ons, or null for passive monitors and invalid targets. / 附加项使用的主机名；被动监控或无效目标返回 null。 */
 export function hostOfTarget(type: MonitorType, target: string): string | null {
-  if (type === 'push' || type === 'agent') return null;
+  if (type === 'push' || type === 'agent' || type === 'http_chain' || isMiddlewareType(type)) return null;
 
   const t = target.trim();
   if (!t) return null;

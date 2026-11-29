@@ -16,7 +16,7 @@ import { bytesToBase64, readBoundedBody } from '../http/binary';
 import { invalidateConfig } from '../monitor/store';
 import { invalidatePublicCache } from '../public/cache';
 import { clearSiteIcon, MAX_ICON_BYTES, readSiteIcon, validateIconUpload, writeSiteIcon } from './site-icon';
-import { clearSetting, readAll, SETTING_KEYS, SPECS, writeSettings } from './store';
+import { clearSetting, readAll, settingsView, SETTING_KEYS, SPECS, writeSettings } from './store';
 import { loadUsage } from './usage';
 
 settingsRoutes.post('/api/admin/database-migration/:action', async (c) => {
@@ -49,9 +49,9 @@ settingsRoutes.get('/api/admin/settings', async (c) => {
   const stored = new Set(snapshot.stored);
 
   return c.json({
-    values: snapshot.values,
+    values: settingsView(snapshot.values),
     invalid: snapshot.invalid,
-    specs: SETTING_KEYS.map((key) => ({
+    specs: [...SETTING_KEYS].sort().map((key) => ({
       key,
       default: SPECS[key].default,
       stored: stored.has(key),
@@ -97,7 +97,7 @@ settingsRoutes.put('/api/admin/settings', async (c) => {
     if (parsed === null) failures.push({ key, error: 'invalid_value' });
     else values[key as keyof typeof SPECS] = parsed;
   }
-  if (failures.length > 0) return c.json({ error: 'invalid_settings', failures }, 400);
+  if (failures.length > 0) return c.json({ error: 'invalid_settings', failures: failures.sort((a,b) => a.key < b.key ? -1 : a.key > b.key ? 1 : 0) }, 400);
 
   try {
     await writeSettings(c.env, values);
@@ -105,7 +105,7 @@ settingsRoutes.put('/api/admin/settings', async (c) => {
     return c.json({ error: 'database_unavailable' }, 503);
   }
 
-  return c.json({ ok: true, values: (await readAll(c.env)).values });
+  return c.json({ ok: true, values: settingsView((await readAll(c.env)).values) });
 });
 
 /** Delete the stored override so the setting inherits its declared default. / 删除已存储的覆盖值，使设置继承声明的默认值。 */

@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useFormatter, useTranslations } from 'use-intl';
 import type { AiRecentCheck } from '../../../../shared/ai-management';
+import { formatTpsValue, formatTtftMs } from './performance';
 
 /**
  * A model's last scheduled checks as segments, newest on the right - the same
@@ -36,6 +37,8 @@ export function AiRail({ checks, max = 40, height = 'h-6', className }: { checks
 
   const hovered = hover ? recent[hover.index] : undefined;
   const ok = hovered?.outcome === 'ok';
+  const hoveredTtft = formatTtftMs(hovered?.ttftMs);
+  const hoveredTps = formatTpsValue(hovered?.tps);
 
   return (
     <div
@@ -64,18 +67,23 @@ export function AiRail({ checks, max = 40, height = 'h-6', className }: { checks
       {hovered && hover && typeof document !== 'undefined'
         ? createPortal(
             <div role="tooltip" className="pointer-events-none fixed z-[80] -translate-x-1/2 -translate-y-full pb-2" style={{ left: hover.x, top: hover.y }}>
-              <div className="polaris-pop min-w-[9.5rem] max-w-[16rem] rounded-[9px] bg-[#111113] px-2.5 py-2 text-[11.5px] text-zinc-200 shadow-[0_10px_24px_-8px_rgb(0_0_0/0.5)] ring-1 ring-white/10">
-                <div className="flex items-center gap-1.5 font-medium text-white">
+              <div className="polaris-pop min-w-[9.5rem] max-w-[16rem] rounded-[9px] border border-[var(--polaris-line)] bg-[var(--polaris-card)] px-2.5 py-2 text-[11.5px] text-[var(--polaris-ink)] shadow-[var(--polaris-shadow-float)]">
+                <div className="flex items-center gap-1.5 font-medium text-[var(--polaris-ink)]">
                   <span className={clsx('h-1.5 w-1.5 rounded-full', ok ? 'bg-success' : 'bg-danger')} />
                   {t(`outcomes.${hovered.outcome}`)}
-                  <span className="polaris-num ml-auto pl-3 text-zinc-300">{Math.round(hovered.latencyMs)}ms</span>
+                  <span className="polaris-num ml-auto pl-3 text-[var(--polaris-ink-2)]">{Math.round(hovered.latencyMs)}ms</span>
                 </div>
-                <div className="polaris-num mt-1 text-zinc-400">
+                <div className="polaris-num mt-1 text-[var(--polaris-ink-3)]">
                   {format.dateTime(new Date(hovered.checkedAt * 1000), { dateStyle: 'medium', timeStyle: 'medium' })}
                   {hovered.statusCode ? ` · HTTP ${hovered.statusCode}` : ''}
                 </div>
+                {hoveredTtft || hoveredTps ? (
+                  <div className="polaris-num mt-0.5 text-[var(--polaris-ink-2)]">
+                    {[hoveredTtft ? t('metricTtft', { value: hoveredTtft }) : null, hoveredTps ? t('metricTps', { value: hoveredTps }) : null].filter(Boolean).join(' · ')}
+                  </div>
+                ) : null}
               </div>
-              <span className="absolute bottom-[3px] left-1/2 h-2 w-2 -translate-x-1/2 rotate-45 bg-[#111113]" />
+              <span className="absolute bottom-[4px] left-1/2 h-2 w-2 -translate-x-1/2 rotate-45 border-r border-b border-[var(--polaris-line)] bg-[var(--polaris-card)]" />
             </div>,
             document.body,
           )

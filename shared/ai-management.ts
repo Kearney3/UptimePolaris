@@ -1,5 +1,7 @@
 import type { AiProbeOutcome, AiProtocol } from './ai-probe';
 import type { AiRequestOptions } from './ai-request';
+import type { AiCheckError, AiPerformance } from './ai-check';
+import type { AiPricing, AiCostEstimate } from './ai-cost';
 
 export interface AiChannel {
   id: string;
@@ -29,7 +31,10 @@ export interface AiChannelDetails extends AiChannel {
   headers: Record<string, string>;
 }
 
-export interface AiModel {
+export interface AiModel extends AiPricing {
+  checkType?: AiPerformance['checkType'];
+  stream?: boolean;
+  costEstimate?: AiCostEstimate;
   id: string;
   channelId: string;
   channelName: string;
@@ -52,7 +57,7 @@ export function hasScheduledAiCheck(model: Pick<AiModel, 'live' | 'recent'>): bo
   return (model.recent?.length ?? 0) > 0 || model.live.lastAttemptAt != null && (model.live.skipReason == null || model.live.checkedAt != null);
 }
 
-export interface AiModelInput {
+export interface AiModelInput extends AiPricing {
   channelId: string;
   name: string;
   modelId: string;
@@ -63,7 +68,7 @@ export interface AiModelInput {
   request?: AiRequestOptions;
 }
 
-export type AiModelValues = Required<Omit<AiModelInput, 'request'>> & Pick<AiModelInput, 'request'>;
+export type AiModelValues = Required<Omit<AiModelInput, 'request' | keyof AiPricing>> & Pick<AiModelInput, 'request'> & AiPricing;
 
 export type AiChannelUpdate = AiChannelInput & { revision: string };
 export type AiChannelCreate = AiChannelInput & { apiKey: string };
@@ -71,7 +76,7 @@ export type AiModelUpdate = AiModelValues & { revision: string };
 export interface AiRevisionInput { revision: string }
 export interface AiModelCheckInput extends AiRevisionInput { channelRevision: string; confirmPaid: true }
 
-export interface AiManualResult {
+export interface AiManualResult extends AiPerformance {
   kind: 'channel' | 'model';
   checkedAt: number;
   revision: string;
@@ -82,6 +87,7 @@ export interface AiManualResult {
 }
 
 export type AiManagementError =
+  | AiCheckError | 'invalid_ai_pricing'
   | 'unauthorized' | 'invalid_origin' | 'invalid_request' | 'invalid_ai_url' | 'invalid_ai_model_id' | 'api_key_required' | 'not_found'
   | 'revision_conflict' | 'duplicate_channel_name' | 'duplicate_model' | 'invalid_ai_headers' | 'invalid_ai_request' | 'ai_disabled'
   | 'paid_confirmation_required' | 'ai_key_material_unavailable'
@@ -89,7 +95,7 @@ export type AiManagementError =
   | 'ai_models_unavailable';
 
 export type AiSkipReason = 'budget_exhausted' | 'source_unavailable' | 'credential_unavailable' | 'configuration_invalid' | 'channel_backoff' | 'runtime_unavailable' | null;
-export interface AiModelLive {
+export interface AiModelLive extends AiPerformance {
   checkedAt: number | null;
   outcome: AiProbeOutcome | null;
   latencyMs: number | null;
@@ -114,7 +120,7 @@ export interface AiDayStat {
   avgLatencyMs: number | null;
   exact: true;
 }
-export interface AiHistoryPoint {
+export interface AiHistoryPoint extends AiPerformance {
   checkedAt: number;
   outcome: AiProbeOutcome;
   latencyMs: number;
@@ -132,6 +138,8 @@ export interface AiModelHistory {
   sampled: boolean;
 }
 export interface PublicAiModel {
+  checkType?: AiPerformance['checkType'];
+  stream?: boolean;
   id: string;
   name: string;
   channel: { id: string; name: string };
@@ -142,7 +150,7 @@ export interface PublicAiModel {
 }
 
 /** One scheduled check in a model's status rail. / 模型状态条中的一次定时检查。 */
-export interface AiRecentCheck {
+export interface AiRecentCheck extends AiPerformance {
   checkedAt: number;
   outcome: AiProbeOutcome;
   latencyMs: number;

@@ -1,7 +1,7 @@
 import { Modal } from '@/components/ui/MotionOverlays';
 import { ModalContent } from '@heroui/react';
 import clsx from 'clsx';
-import { Activity, ArrowDown, ArrowUp, Bot, CornerDownLeft, Cpu, Globe, KeyRound, Network, Plus, RadioTower, Rss, Search, Server, Webhook } from 'lucide-react';
+import { Activity, ArrowDown, ArrowUp, Bot, Boxes, CornerDownLeft, Cpu, Database, Globe, HardDrive, Inbox, KeyRound, Mail, Megaphone, Network, Plus, Radio, RadioTower, Rss, Search, Server, Webhook, Workflow, Zap } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useNavigate } from 'react-router';
 import useSWR from 'swr';
@@ -34,6 +34,7 @@ interface Item {
 
 const TYPE_ICON: Record<MonitorType, ReactNode> = {
   http: <Globe />,
+  http_chain: <Workflow />,
   tcp: <Network />,
   udp: <RadioTower />,
   icmp: <Activity />,
@@ -42,6 +43,13 @@ const TYPE_ICON: Record<MonitorType, ReactNode> = {
   websocket: <RadioTower />,
   push: <Webhook />,
   agent: <Cpu />,
+  redis: <Zap />,
+  postgres: <Database />,
+  mysql: <HardDrive />,
+  grpc: <Boxes />,
+  smtp: <Mail />,
+  imap: <Inbox />,
+  mqtt: <Radio />,
 };
 
 /**
@@ -96,6 +104,7 @@ export function CommandPalette({ open, onClose }: { open: boolean; onClose: () =
     });
     const actions: Item[] = [
       { id: 'action:monitor', group: 'actions', label: t('action.add'), icon: <Plus />, hue: 'primary', to: '/admin?new=1' },
+      { id: 'action:incident', group: 'actions', label: t('incidents.create'), icon: <Megaphone />, hue: 'amber', to: '/admin/incidents?new=1' },
       ...(agentsEnabled ? [{ id: 'action:enroll', group: 'actions' as const, label: t('agents.enroll'), icon: <KeyRound />, hue: 'cyan' as const, to: '/admin/agents?enroll=1' }] : []),
       ...(navigation.some((entry) => entry.href === '/admin/subscriptions')
         ? [{ id: 'action:subscription', group: 'actions' as const, label: t('subscriptions.add'), icon: <Rss />, hue: 'cyan' as const, to: '/admin/subscriptions/new' }]

@@ -107,14 +107,14 @@ func openStore(ctx context.Context, databaseURL string, newPostgres bool) (*Stor
 	if pg {
 		seq = "BIGSERIAL PRIMARY KEY"
 	}
-	for _, stmt := range []string{
+	for _, stmt := range append([]string{
 		`CREATE TABLE IF NOT EXISTS polaris_documents(kind TEXT NOT NULL,id TEXT NOT NULL,data TEXT NOT NULL,updated_at BIGINT NOT NULL,PRIMARY KEY(kind,id))`,
 		`CREATE TABLE IF NOT EXISTS polaris_readings(seq ` + seq + `,monitor_id TEXT NOT NULL,ts BIGINT NOT NULL,status INTEGER NOT NULL,value DOUBLE PRECISION,code INTEGER NOT NULL,message TEXT NOT NULL,addons TEXT NOT NULL)`,
 		`CREATE INDEX IF NOT EXISTS polaris_readings_monitor_time ON polaris_readings(monitor_id,ts)`,
 		`CREATE INDEX IF NOT EXISTS polaris_readings_time ON polaris_readings(ts)`,
 		`CREATE TABLE IF NOT EXISTS polaris_leases(id TEXT PRIMARY KEY,owner TEXT NOT NULL,expires_at BIGINT NOT NULL,next_due BIGINT NOT NULL)`,
 		`CREATE TABLE IF NOT EXISTS polaris_sequences(name TEXT PRIMARY KEY,value BIGINT NOT NULL)`,
-	} {
+	}, incidentSchema...) {
 		if _, err = executor.ExecContext(ctx, stmt); err != nil {
 			if schemaTx != nil {
 				schemaTx.Rollback()
@@ -161,6 +161,10 @@ func openStore(ctx context.Context, databaseURL string, newPostgres bool) (*Stor
 		return nil, &databaseOpenError{}
 	}
 	if err = s.upgradeAICheckRevisions(ctx); err != nil {
+		db.Close()
+		return nil, &databaseOpenError{}
+	}
+	if err = s.upgradeAIPricing(ctx); err != nil {
 		db.Close()
 		return nil, &databaseOpenError{}
 	}

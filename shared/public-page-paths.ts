@@ -4,7 +4,7 @@ export const PUBLIC_PAGE_PATHS: Record<PageKind, string> = { monitor: '/', agent
 
 export function publicPathKind(pathname: string): 'agent' | 'ai' | null {
   const path = pathname.replace(/\/$/, '');
-  if (path === '/ai') return 'ai';
+  if (path === '/ai' || /^\/ai\/[^/]+$/.test(path)) return 'ai';
   if (path === '/servers' || /^\/server\/[^/]+$/.test(path)) return 'agent';
   return null;
 }

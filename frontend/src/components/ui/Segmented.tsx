@@ -25,13 +25,15 @@ export function Segmented<T extends string>({
   label,
   className,
   size = 'sm',
+  disabled = false,
 }: {
   value: T;
-  options: Array<{ value: T; label: string; count?: number }>;
+  options: Array<{ value: T; label: string; count?: number; disabled?: boolean }>;
   onChange: (value: T) => void;
   label: string;
   className?: string;
   size?: 'sm' | 'md';
+  disabled?: boolean;
 }) {
   const group = useId();
   return (
@@ -39,18 +41,21 @@ export function Segmented<T extends string>({
       <div
         role="group"
         aria-label={label}
-        className={clsx('inline-flex items-center gap-0.5 rounded-[9px] bg-[var(--polaris-active)] p-[3px]', className)}
+        aria-disabled={disabled || undefined}
+        className={clsx('inline-flex flex-wrap items-center gap-0.5 rounded-[9px] bg-[var(--polaris-active)] p-[3px]', className)}
       >
         {options.map((option) => {
           const active = option.value === value;
+          const optionDisabled = disabled || Boolean(option.disabled);
           return (
             <button
               key={option.value}
               type="button"
+              disabled={optionDisabled}
               aria-pressed={active}
-              onClick={() => onChange(option.value)}
+              onClick={() => !optionDisabled && onChange(option.value)}
               className={clsx(
-                'polaris-segmented-option relative rounded-[6px] font-medium whitespace-nowrap transition-colors',
+                'polaris-segmented-option relative rounded-[6px] font-medium whitespace-nowrap transition-colors disabled:cursor-not-allowed disabled:opacity-45',
                 size === 'md' ? 'h-7 px-3 text-[13px]' : 'h-6 px-2.5 text-[12px]',
                 active ? 'text-[var(--polaris-ink)]' : 'text-[var(--polaris-ink-3)] hover:text-[var(--polaris-ink)]',
               )}
@@ -60,7 +65,7 @@ export function Segmented<T extends string>({
                   aria-hidden="true"
                   initial={false}
                   layoutId="thumb"
-                  className="absolute inset-0 rounded-[6px] bg-[var(--polaris-card)] shadow-[0_1px_2px_rgb(0_0_0/0.08),0_0_0_1px_rgb(0_0_0/0.04)] dark:bg-[#2a2a2e]"
+                  className="absolute inset-0 rounded-[6px] bg-[var(--polaris-card)] shadow-[0_1px_2px_rgb(0_0_0/0.08),0_0_0_1px_rgb(0_0_0/0.04)] dark:bg-[var(--polaris-card)]"
                   transition={NAV_TRANSITION}
                 />
               ) : null}

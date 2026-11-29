@@ -1,4 +1,6 @@
+import { AiCheckBadges } from '@/components/ai/AiBadges';
 import { AiRail } from '@/components/ai/AiRail';
+import { effectiveCheckType, effectiveStream, formatTpsValue, formatTtftMs } from '@/components/ai/performance';
 import { aiLiveLabelKey, aiStatusKey } from '@/components/ai/status';
 import { GlyphTile } from '@/components/ui/GlyphTile';
 import { Dropdown } from '@/components/ui/MotionOverlays';
@@ -13,6 +15,7 @@ import { hasScheduledAiCheck, type AiChannel, type AiModel } from '../../../../s
 import { EmptyState } from '../components/ConsolePrimitives';
 import { PulseArt, SearchArt } from '../components/illustrations';
 import { ListFooter, ListFrame, ListToolbar, ManualResult, SortSelect, availabilityInk } from './AiParts';
+import { formatMonthlyCostUsd } from './model-form';
 import { aiBucket, aiTone, bucketCounts, bulkTargets, manualResult, sortModels, type AiBucket, type AiBulkOp, type AiSort, type ManualResults } from './presentation';
 
 interface ModelHandlers {
@@ -282,6 +285,11 @@ function ModelRow({
   const locked = busy !== null;
   const now = Math.floor(Date.now() / 1000);
   const nextIn = model.enabled && live.nextCheckAt > now ? live.nextCheckAt - now : null;
+  const checkType = effectiveCheckType(model);
+  const stream = effectiveStream(model);
+  const ttft = formatTtftMs(live.ttftMs);
+  const tps = formatTpsValue(live.tps);
+  const monthlyCost = formatMonthlyCostUsd(model.costEstimate?.monthlyCostUsd);
 
   useEffect(() => {
     if (focused) ref.current?.scrollIntoView({ block: 'center', behavior: 'smooth' });
@@ -309,6 +317,7 @@ function ModelRow({
               <button type="button" onClick={() => onHistory(model)} className="min-w-0 truncate text-left text-[14px] font-medium text-[var(--polaris-ink)] underline-offset-4 hover:underline">
                 {model.name}
               </button>
+              <AiCheckBadges checkType={checkType} stream={stream} />
               {model.isPublic && model.enabled ? null : (
                 <Tooltip content={t(model.isPublic ? 'pausedHiddenHint' : 'privateHint')} delay={300} closeDelay={0}>
                   <span className="inline-flex shrink-0 text-[var(--polaris-ink-4)]">
@@ -340,6 +349,8 @@ function ModelRow({
               </time>
             ) : null}
             {live.checkedAt && live.latencyMs !== null ? <span className="polaris-num">· {Math.round(live.latencyMs)} ms</span> : null}
+            {live.checkedAt && ttft ? <span className="polaris-num">· {ai('metricTtft', { value: ttft })}</span> : null}
+            {live.checkedAt && tps ? <span className="polaris-num">· {ai('metricTps', { value: tps })}</span> : null}
             {status === 'unknown' && live.outcome && live.freshness !== 'current' ? <span>· {ai('lastOutcome', { outcome: ai(`outcomes.${live.outcome}`) })}</span> : null}
             <span className="text-[var(--polaris-ink-4)]" title={nextIn !== null ? t('nextCheck', { time: format.relativeTime(new Date(live.nextCheckAt * 1000), new Date(now * 1000)) }) : undefined}>
               · {every(model.intervalSec)}
@@ -356,6 +367,11 @@ function ModelRow({
             {live.availabilityPct === null ? '—' : `${format.number(live.availabilityPct, { maximumFractionDigits: 2 })}%`}
           </span>
           <span className="block text-[11px] text-[var(--polaris-ink-4)]">{t('checksTotal', { count: live.total })}</span>
+          {monthlyCost ? (
+            <span className="polaris-num block text-[11px] text-[var(--polaris-ink-3)]" title={model.costEstimate ? t(`costBasis.${model.costEstimate.basis}`) : undefined}>
+              {t('monthlyCostShort', { cost: monthlyCost })}
+            </span>
+          ) : null}
         </div>
 
         <div className="col-start-3 row-start-1 flex items-center justify-end gap-0.5 lg:col-start-6">

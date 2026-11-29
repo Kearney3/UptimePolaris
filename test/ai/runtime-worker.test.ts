@@ -19,6 +19,7 @@ import { aiEntry,aiBackoff,recordAiObservation } from '../../shared/ai-runtime';
 import { classifyAiResponse } from '../../shared/ai-probe';
 import { probeAiModel } from '../../backends/worker/src/lib/ai/probe';
 import { aiNextCheckAt } from '../../shared/ai-runtime';
+import { aiChecksApiScenario } from './checks-api.test';
 
 export async function runtimeScenario(env: Env, db: DBAdapter) {
  const feature=await loadPresentation(env);await savePresentation(env,{...feature.config,aiEnabled:true},feature.revision);
@@ -159,6 +160,7 @@ export async function runRuntimeD1(){
       const enabledResponse=await api.fetch(new Request('https://fixture.test/api/public/ai/models'),env,{waitUntil(){}} as ExecutionContext);assert.equal(enabledResponse.status,200);assert.deepEqual(await enabledResponse.json(),{models:[]});
     }if(migration.statements.length)await binding.batch(migration.statements.map(statement=>binding.prepare(statement)));}
     await runtimeScenario(env,db);
+    await aiChecksApiScenario(env);
   }finally{await mf.dispose();}
 }
 if(process.env.AI_TEST_DRIVER!=='postgres')await runRuntimeD1();

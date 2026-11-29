@@ -693,12 +693,12 @@ function MonitorTable({
     <table className="polaris-table text-[13px]">
       <thead className="sticky top-0 z-10">
         <tr>
-          <th className="w-10 px-3"><Checkbox size="sm" aria-label={t('list.selectAllVisible')} isSelected={allSelected} isIndeterminate={!allSelected && rows.some(m => selected.has(m.id))} isDisabled={busy !== null} onValueChange={onToggleAll} /></th>
+          <th className="w-10 px-3 align-middle"><Checkbox size="sm" aria-label={t('list.selectAllVisible')} isSelected={allSelected} isIndeterminate={!allSelected && rows.some(m => selected.has(m.id))} isDisabled={busy !== null} onValueChange={onToggleAll} classNames={{ base: 'm-0 p-0', wrapper: 'mr-0' }} /></th>
           <th className="w-full min-w-[17rem] pl-4">{t('col.monitor')}</th>
-          <th className="text-right">{t('col.reading')}</th>
-          <th className="hidden text-right sm:table-cell">{t('col.uptime')}</th>
-          <th className="hidden xl:table-cell">{t('col.recent')}</th>
-          <th className="pr-4 text-right">
+          <th className="text-right whitespace-nowrap">{t('col.reading')}</th>
+          <th className="hidden text-right whitespace-nowrap sm:table-cell">{t('col.uptime')}</th>
+          <th className="hidden w-[220px] min-w-[220px] xl:table-cell">{t('col.recent')}</th>
+          <th className="pr-4 text-right whitespace-nowrap">
             <span className="sr-only">{t('col.actions')}</span>
           </th>
         </tr>
@@ -842,7 +842,7 @@ function MonitorRow({
         onOpen();
       }}
     >
-      <td className="px-3"><Checkbox size="sm" aria-label={t('list.selectOne', { name: m.name })} isSelected={selected} isDisabled={selectionDisabled} onValueChange={onToggleSelection} classNames={{ base: 'm-0' }} /></td>
+      <td className="w-10 px-3 align-middle"><Checkbox size="sm" aria-label={t('list.selectOne', { name: m.name })} isSelected={selected} isDisabled={selectionDisabled} onValueChange={onToggleSelection} classNames={{ base: 'm-0 p-0', wrapper: 'mr-0' }} /></td>
       <td className="max-w-[28rem] pl-4">
         <div className="flex min-w-0 items-center gap-3">
           <MonitorGlyph scope="admin" type={m.type} target={m.target} monitorId={m.num_id} badge={paused ? undefined : tone} />
@@ -921,7 +921,13 @@ function MonitorRow({
                   {m.check_dns === 1 && m.dns && m.dns.ts > 0 && m.dns.st !== 1 ? (
                     <span className="shrink-0 text-warning-700">DNS ✕</span>
                   ) : null}
-                  {m.source === 'agent' ? (
+                  {m.source === 'multi' ? (
+                    <span className="shrink-0 text-[var(--polaris-ink-4)]">
+                      · {t('form.multiSourceBadge')}
+                      {m.source_available === false ? ` (${t('form.sourceUnavailableBadge')})` : ''}
+                      {m.source_pending ? ` (${t('form.sourcePendingBadge')})` : ''}
+                    </span>
+                  ) : m.source === 'agent' ? (
                     <span className="shrink-0 text-[var(--polaris-ink-4)]">
                       · {m.source_name ?? m.source_id ?? 'Agent'}
                       {m.source_available === false ? ` (${t('form.sourceUnavailableBadge')})` : ''}
@@ -940,7 +946,7 @@ function MonitorRow({
           {!paused && latency.filter((v) => v !== null).length > 1 ? (
             <SparkLine values={latency} height={22} className="hidden w-20 text-[var(--polaris-chart)] md:block" />
           ) : null}
-          <div className="w-14 text-right">
+          <div className="min-w-[3.5rem] text-right">
             {paused || m.checked_at === 0 ? (
               <span className="text-[12px] text-[var(--polaris-ink-4)]">{paused ? '—' : t('list.neverChecked')}</span>
             ) : (

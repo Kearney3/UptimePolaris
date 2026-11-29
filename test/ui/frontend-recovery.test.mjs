@@ -81,7 +81,7 @@ function compile(part, name, env) {
 {
   const src=source('frontend/src/admin/monitors/MonitorForm.tsx');
   const part=extractFunction(src,'function normalizeForSubmit(');
-  const normalize=compile(part,'normalizeForSubmit',{addonsDisabled:false,selectedSource:'',backendSource:'server',isProbeMonitorType:()=>false,parseOptions:JSON.parse});
+  const normalize=compile(part,'normalizeForSubmit',{addonsDisabled:false,selectedSource:'',backendSource:'server',isProbeMonitorType:()=>false,isMiddlewareType:()=>false,parseOptions:JSON.parse});
   const tcp={type:'tcp',target:'example:1',options_json:'{"send":"PING"}'};
   const push=normalize({...tcp,type:'push'});
   assert.equal(push.target,'');assert.deepEqual(JSON.parse(push.options_json),{notificationChannelIds:[],notificationEnabled:true});assert.equal(tcp.options_json,'{"send":"PING"}');

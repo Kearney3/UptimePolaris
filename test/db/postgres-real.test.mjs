@@ -1,3 +1,4 @@
+import { testPostgresOperations } from '../operations/postgres.test';
 // 使用独占 PostgreSQL 数据库验证事务、认证、租约与业务读写。
 // Use an owned PostgreSQL database to check transactions, authentication, leases, and business data.
 
@@ -30,6 +31,9 @@ import { commandsSQL } from '../../backends/worker/src/lib/db/sql/commands.ts';
 import { defaultPresentation } from '../../shared/presentation.ts';
 import { dispatchRpc } from '../../backends/worker/src/lib/agent/report.ts';
 import { loadAgentDetail } from '../../backends/worker/src/lib/agent/detail.ts';
+import { testPostgresConsensus } from '../monitors/consensus-postgres.test';
+import { testPostgresHttpChain } from '../monitors/http-chain-postgres.test';
+import { testPostgresMiddleware } from '../monitors/middleware-postgres.test';
 
 const url = process.env.TEST_DATABASE_URL;
 const owner = process.env.UPTIME_PG_OWNER;
@@ -681,6 +685,10 @@ try {
     assert.deepEqual(observation.addons.dns.records, ['192.0.2.1']);
   });
   console.log('PASS Postgres Agent probes: capability dispatch, lease claims, addon validation, result CAS and persisted readings');
+  await testPostgresConsensus(db, url);
+  await testPostgresHttpChain(db, url);
+  await testPostgresMiddleware(db, url);
+  await testPostgresOperations(db, url);
   console.log('PASS isolated Postgres: full migrations/auth schema, DB scope lifetimes, rollback, atomic tick/outbox, BIGINT string, and lease fencing');
 } finally {
   try {

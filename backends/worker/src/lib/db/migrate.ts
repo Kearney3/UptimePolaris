@@ -45,6 +45,10 @@ const EXPECTED_PG_MIGRATIONS = [
   '0034_subscriptions.postgres.sql',
   '0035_agent_hardware.postgres.sql',
   '0036_agent_containers.postgres.sql',
+  '0037_monitor_consensus.postgres.sql',
+  '0038_ai_checks.postgres.sql',
+  '0039_http_chain.postgres.sql',
+  '0040_status_operations.postgres.sql',
 ] as const;
 
 export interface MigrateProbeResult {
@@ -86,6 +90,10 @@ export async function probeSchema(
   );
   const columns = new Set(schema.map((row) => `${row.table_name}.${row.column_name}`));
   const required = [
+    ...['id','title','status','impact','is_public','monitor_ids','created_at','updated_at','resolved_at'].map(column => `incidents.${column}`),
+    ...['id','incident_id','status','message','created_at'].map(column => `incident_updates.${column}`),
+    ...['input_price_per_million', 'output_price_per_million'].map(column => `ai_models.${column}`),
+    ...['monitor_id', 'node_id', 'scheduled_at', 'source_version', 'observed_at', 'status', 'latency_ms'].map(column => `monitor_probe_samples.${column}`),
     ...['agent_id', 'desired_json', 'desired_revision', 'reported_json', 'applied_revision', 'last_error', 'updated_at'].map((column) => `agent_runtime_configs.${column}`),
     ...['id', 'name', 'token', 'active', 'is_public', 'group_id', 'options_json', 'created_at', 'updated_at'].map(column => `agents.${column}`),
     ...['agent_id', 'is_public'].map(column => `monitors.${column}`),

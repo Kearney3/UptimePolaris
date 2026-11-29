@@ -8,6 +8,7 @@ import { parseOptions } from '../../types';
 import { getDB } from '../db/factory';
 import { pollCommands, submitCommandResult } from './commands';
 import { agentIsOnline, agentStaleAfterSec } from './liveness';
+import type { MultiProbeOptions } from '../../../../../shared/monitor-consensus';
 
 const MAX_JOBS_PER_POLL = 4;
 const MAX_ATTEMPTS = 3;
@@ -153,6 +154,11 @@ export function monitorProbeSource(monitor: Monitor): ProbeSource {
     : requiresAgentProbe(monitor.type) ? { type: 'agent', agent_id: '' } : { type: 'worker' };
 }
 
+export function monitorProbeSources(monitor: Pick<Monitor, 'type' | 'options_json'>): ProbeSource[] {
+  const options = parseOptions<MultiProbeOptions>(monitor.options_json);
+  return options.check_sources as ProbeSource[] ?? [monitorProbeSource(monitor as Monitor)];
+}
+
 export async function supportsProbeAgent(env: Env, agentId: string, type: ActiveProbeType, addons: ProbeAddonSelection = {}): Promise<boolean> {
   const db = getDB(env);
   const live = await db.queryOne<{ version: string | null; probe_capabilities: string | null }>(
@@ -205,19 +211,20 @@ export async function scheduleAgentProbeJobs(env: Env, monitors: Monitor[], now:
   const writes: { sql: string; params: unknown[] }[] = [];
   for (const monitor of monitors) {
     if (!monitor.active || !isActiveProbeType(monitor.type)) continue;
-    const source = monitorProbeSource(monitor);
-    if (source.type !== 'agent' || !probeAgentAvailable(agents, source, monitor.type, now, { ssl: Boolean(monitor.check_ssl), domain: Boolean(monitor.check_domain), dns: Boolean(monitor.check_dns) })) continue;
-    // 同一监控和时间槽只调度一次；版本用于识别配置变更后的旧结果。
-    // Schedule each monitor and time slot once; the version identifies results from older configurations.
-    const scheduledAt = Math.floor(now / monitor.interval_sec) * monitor.interval_sec;
-    const version = await sourceVersion(monitor, source);
-    const runId = `${monitor.id}:${scheduledAt}:${version}`;
-    const sql = db.type === 'postgres'
-      ? `INSERT INTO agent_probe_jobs (run_id, monitor_id, agent_id, target, probe_type, method, options_json, expected_status, keyword, timeout_ms, interval_sec, scheduled_at, source_version,check_ssl,check_domain,check_dns,warn_days)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17) ON CONFLICT (monitor_id, scheduled_at) DO NOTHING`
-      : `INSERT OR IGNORE INTO agent_probe_jobs (run_id, monitor_id, agent_id, target, probe_type, method, options_json, expected_status, keyword, timeout_ms, interval_sec, scheduled_at, source_version,check_ssl,check_domain,check_dns,warn_days)
-         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`;
-    writes.push({ sql, params: [runId, monitor.id, source.agent_id, monitor.target, monitor.type, monitor.method, monitor.options_json, monitor.expected_status, monitor.keyword, monitor.timeout_ms, monitor.interval_sec, scheduledAt, version,monitor.check_ssl,monitor.check_domain,monitor.check_dns,monitor.warn_days] });
+    for (const source of monitorProbeSources(monitor)) {
+      if (source.type !== 'agent' || !probeAgentAvailable(agents, source, monitor.type, now, { ssl: Boolean(monitor.check_ssl), domain: Boolean(monitor.check_domain), dns: Boolean(monitor.check_dns) })) continue;
+      // 同一监控和时间槽只调度一次；版本用于识别配置变更后的旧结果。
+      // Schedule each monitor and time slot once; the version identifies results from older configurations.
+      const scheduledAt = Math.floor(now / monitor.interval_sec) * monitor.interval_sec;
+      const version = await sourceVersion(monitor, source);
+      const runId = `${monitor.id}:${scheduledAt}:${version}`;
+      const sql = db.type === 'postgres'
+        ? `INSERT INTO agent_probe_jobs (run_id, monitor_id, agent_id, target, probe_type, method, options_json, expected_status, keyword, timeout_ms, interval_sec, scheduled_at, source_version,check_ssl,check_domain,check_dns,warn_days)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17) ON CONFLICT (monitor_id, agent_id, scheduled_at) DO NOTHING`
+        : `INSERT OR IGNORE INTO agent_probe_jobs (run_id, monitor_id, agent_id, target, probe_type, method, options_json, expected_status, keyword, timeout_ms, interval_sec, scheduled_at, source_version,check_ssl,check_domain,check_dns,warn_days)
+           VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`;
+      writes.push({ sql, params: [runId, monitor.id, source.agent_id, monitor.target, monitor.type, monitor.method, monitor.options_json, monitor.expected_status, monitor.keyword, monitor.timeout_ms, monitor.interval_sec, scheduledAt, version,monitor.check_ssl,monitor.check_domain,monitor.check_dns,monitor.warn_days] });
+    }
   }
   if (writes.length) await db.commit(writes);
 }
@@ -251,8 +258,8 @@ export async function pollAgentProbeJobs(env: Env, agent: Agent, now: number): P
         : "UPDATE agent_probe_jobs SET state='expired' WHERE run_id=? AND state IN ('pending','leased')", [runId]);
       continue;
     }
-    const currentSource = monitorProbeSource(snapshot);
-    if (currentSource.type !== 'agent' || currentSource.agent_id !== agent.id ||
+    const currentSource = monitorProbeSources(snapshot).find(source => source.type === 'agent' && source.agent_id === agent.id);
+    if (!currentSource ||
         await sourceVersion(snapshot, currentSource) !== row.source_version) {
       await db.execute(db.type === 'postgres'
         ? "UPDATE agent_probe_jobs SET state='expired' WHERE run_id=$1 AND state IN ('pending','leased')"
@@ -282,6 +289,8 @@ export async function pollAgentProbeJobs(env: Env, agent: Agent, now: number): P
     if (!job) continue;
     const options = parseOptions<Record<string, unknown>>(String(job.options_json));
     delete options.check_source;
+    delete options.check_sources;
+    delete options.check_consensus;
     jobs.push({
       addons,
       run_id: runId,
@@ -326,8 +335,8 @@ export async function submitAgentProbeResult(
     [job.monitor_id],
   );
   if (!monitor || !isActiveProbeType(monitor.type) || monitor.type !== job.probe_type || monitor.target !== job.target) return 'stale';
-  const source = monitorProbeSource(monitor);
-  if (source.type !== 'agent' || source.agent_id !== agent.id || await sourceVersion(monitor, source) !== job.source_version) return 'stale';
+  const source = monitorProbeSources(monitor).find(source => source.type === 'agent' && source.agent_id === agent.id);
+  if (!source || await sourceVersion(monitor, source) !== job.source_version) return 'stale';
   const observedAt = Number(input.observed_at);
   if (observedAt < Number(job.scheduled_at) - 30 || observedAt > now + 15 || observedAt < now - Math.ceil(Number(job.timeout_ms) / 1000) - 120) return 'invalid';
   const addons = parseProbeAddons(input.addons, JSON.parse(String(job.requested_addons_json)), agent.id, Number(job.scheduled_at), now);
@@ -371,6 +380,7 @@ export async function latestAgentProbeObservation(env: Env, monitor: Monitor, af
 
 export async function pruneAgentProbeJobs(env: Env, now: number): Promise<void> {
   const db = getDB(env);
+  await db.execute(`DELETE FROM monitor_probe_samples WHERE observed_at < ${db.type === 'postgres' ? '$1' : '?'}`, [now - 86400]);
   await db.execute(db.type === 'postgres'
     ? `DELETE FROM agent_probe_jobs WHERE
          (state='expired' AND scheduled_at < $1 - 3600) OR
@@ -426,7 +436,7 @@ export async function agentProbeSourceAvailable(env: Env, source: ProbeSource, t
   return agentIsOnline(row?.reported_at, now, threshold) === true;
 }
 
-async function sourceVersion(monitor: Monitor, source: ProbeSource): Promise<string> {
+export async function sourceVersion(monitor: Monitor, source: ProbeSource): Promise<string> {
   const input = [monitor.type, monitor.target, monitor.method, monitor.expected_status, monitor.keyword ?? '', monitor.timeout_ms, monitor.interval_sec, monitor.options_json, monitor.check_ssl, monitor.check_domain, monitor.check_dns, monitor.warn_days, source.type, source.type === 'agent' ? source.agent_id : 'worker'].join('\u001f');
   const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(input));
   return [...new Uint8Array(digest)].map((part) => part.toString(16).padStart(2, '0')).join('');

@@ -1,4 +1,6 @@
 import type { DayStat } from '../../../../shared/contracts';
+import type { HttpChainStepResult } from '../../../../shared/http-chain';
+import type { CheckConsensus, ProbeNodeDetail } from '../../../../shared/monitor-consensus';
 import type { PushCredentials } from '../../../../shared/push-monitor';
 
 /** Active network checks and passive readings. / 主动网络检查与被动上报。 */
@@ -86,13 +88,15 @@ export interface Monitor {
    check_dns: number;
   /** Type-specific options, stored as a JSON string by the Worker. / 类型专用选项，由 Worker 存为 JSON 字符串。 */
   options_json: string;
+  /** True when a middleware monitor has a stored password (never returned in options_json). / 中间件监控已保存密码时为 true（密码明文不会返回）。 */
+  hasPassword?: boolean;
   /** For type='push' only. / 仅用于 type='push'。 */
   push_token?: string | null;
   agent_id: string | null;
   is_public: number;
   created_at: number;
   updated_at: number;
-  source?: 'worker' | 'server' | 'agent';
+  source?: 'worker' | 'server' | 'agent' | 'multi';
   source_id?: string;
   source_name?: string | null;
   source_available?: boolean;
@@ -100,6 +104,18 @@ export interface Monitor {
   source_pending?: boolean;
   /** Unix seconds of the last completed agent observation, when there is one. / 最近一次完成的 Agent 观测时间，以 Unix 秒数表示；可能不存在。 */
   source_last_observed_at?: number | null;
+}
+
+export interface MonitorDetailResponse {
+  monitor: Monitor;
+  live: {
+    st: 0 | 1 | 2 | 4 | null;
+    msg?: string;
+    v?: number;
+    checked_at?: number;
+  } | null;
+  check_consensus: CheckConsensus | null;
+  probe_nodes: ProbeNodeDetail[];
 }
 
 export interface ProbeAgentSource {
@@ -148,6 +164,7 @@ export interface CheckResult {
   statusCode: number;
   message: string;
   daysLeft?: number;
+  steps?: HttpChainStepResult[];
 }
 
 /** Saved-check response; status includes retry policy and add-ons, while primary is the raw transport result. / 保存的检查响应；status 包含重试策略和附加项，primary 为原始传输结果。 */

@@ -5,10 +5,46 @@ import { liveStateSQL } from '../db/sql/live-state';
 import { monitorSQL } from '../db/sql/monitors';
 import { invalidateConfig, invalidateLive } from './store';
 import { visibilityRevisionWrite } from '../public/cache';
+import { monitorAlertParent } from './alerts';
+import { monitorAlertParentError } from '../../../../../shared/monitor-alerts';
 
 const CHECK_FIELDS = ['active', 'name', 'type', 'target', 'method', 'expected_status', 'keyword', 'timeout_ms', 'interval_sec', 'warn_days', 'check_ssl', 'check_domain', 'check_dns', 'options_json', 'group_id', 'agent_id', 'is_public', 'updated_at'] as const;
 
 export class MonitorChanged extends Error {}
+export class MonitorAlertParentInvalid extends Error {}
+
+export async function commitMonitorConfiguration(db: DBAdapter, id: string, optionsJson: string, now: number,
+  writes: { sql: string; params: unknown[] }[]): Promise<number[]> {
+  const parent = monitorAlertParent({ options_json: optionsJson });
+  if (parent === undefined) return db.commit(writes);
+  const snapshot = async (reader: DBAdapter): Promise<Monitor[]> => {
+    const monitors = await reader.query<Monitor>(monitorSQL[reader.type].listAll);
+    const parents = new Map(monitors.map(m => [m.id, monitorAlertParent(m)]));
+    const error = monitorAlertParentError(id, parent, parents);
+    if (error) throw new MonitorAlertParentInvalid(error);
+    const ids = new Set([id]);
+    for (let ancestor: string | undefined = parent; ancestor !== undefined; ancestor = parents.get(ancestor)) ids.add(ancestor);
+    return monitors.filter(m => ids.has(m.id));
+  };
+  if (db.type === 'postgres') {
+    return db.transaction(async tx => {
+      await tx.execute('LOCK TABLE monitors IN SHARE ROW EXCLUSIVE MODE');
+      await snapshot(tx);
+      const changes: number[] = [];
+      for (const write of writes) changes.push((await tx.execute(write.sql, write.params)).rowsAffected);
+      return changes;
+    });
+  }
+  const monitors = await snapshot(db);
+  try {
+    const changes = await db.commit([monitorSnapshotGuard(monitors, now), ...writes]);
+    return changes.slice(1);
+  } catch (error) {
+    if (!String(error).includes('NOT NULL constraint failed: live_state.json')) throw error;
+    await snapshot(db);
+    throw new MonitorChanged();
+  }
+}
 export async function monitorQueueVersion(monitor: Monitor): Promise<string> {
   const input=JSON.stringify(CHECK_FIELDS.map(field=>monitor[field]??null));
   const digest=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(input));
@@ -81,6 +117,7 @@ export async function deleteMonitor(env: Env, id: string): Promise<{ numId: numb
   const sql = monitorSQL[db.type];
   const changes = await db.commit([
     { sql: sql.delete, params: [id] },
+    { sql: sql.clearAlertParent, params: [Math.floor(Date.now() / 1000), id] },
     visibilityRevisionWrite(Math.floor(Date.now() / 1000), db.type === 'postgres'),
     { sql: sql.deleteUptime, params: [id] },
     { sql: sql.deleteEvents, params: [id] },

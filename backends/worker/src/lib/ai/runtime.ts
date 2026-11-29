@@ -14,6 +14,7 @@ import { readAll } from '../settings/store';
 import { decryptAiCredential, decryptAiHeaders } from './credentials';
 import { probeAiModel } from './probe';
 import { AiStore, aiStorageError, type ChannelRow } from './store';
+import { aiPerformance } from '../../../../../shared/ai-check';
 
 export interface AiTickOptions { versions?:Map<string,{revision:string;channelRevision:string}>; ids?:Set<string>; batch?:TickWriteBatch; onProcessed?:(id:string)=>void; beforeCheck?:(model:AiModel)=>boolean }
 export async function runAiTick(env: Env, now: number, owner: string, ensureOwned: () => Promise<void>, budget: ExternalRequestBudget,options:AiTickOptions={}): Promise<void> {
@@ -76,7 +77,7 @@ async function run(env: Env, now: number, owner: string, ensureOwned: () => Prom
       try { result = await probeAiModel({ protocol: channel.protocol, baseUrl: channel.base_url, headers, apiKey, model: model.modelId, request: model.request, timeoutMs: model.timeoutMs }, budget); }
       catch (error) { if (error instanceof ExternalBudgetExceeded) { skip(entry, model, 'budget_exhausted'); continue; } throw error; }
       if (result.outcome === 'invalid_config') { skip(entry, model, 'configuration_invalid', now+model.intervalSec); continue; }
-      const point: AiHistoryPoint = { checkedAt: Math.floor(Date.now()/1000), outcome: result.outcome, latencyMs: result.latencyMs, statusCode: result.statusCode,
+      const point: AiHistoryPoint = { ...aiPerformance(result), checkedAt: Math.floor(Date.now()/1000), outcome: result.outcome, latencyMs: result.latencyMs, statusCode: result.statusCode,
         revision: model.live.revision, channelRevision: channel.check_revision, runId: crypto.randomUUID() };
       if (entry.checkedAt > point.checkedAt) continue;
       const day = recordAiObservation(entry, point, model.intervalSec, required);
@@ -120,7 +121,7 @@ async function run(env: Env, now: number, owner: string, ensureOwned: () => Prom
   const publish=()=>{
   const writer = new AnalyticsWriter(env);
   for (const { model, point } of points) {
-    try { writer.write({ indexes: [`ai:${model.id}`], blobs: [point.outcome, point.runId, 'ai_model', point.revision, point.channelRevision], doubles: [point.latencyMs, point.outcome === 'ok' ? 1 : 0, point.statusCode, point.checkedAt] }); }
+    try { writer.write({ indexes: [`ai:${model.id}`], blobs: [point.outcome, point.runId, 'ai_model', point.revision, point.channelRevision, JSON.stringify(aiPerformance(point))], doubles: [point.latencyMs, point.outcome === 'ok' ? 1 : 0, point.statusCode, point.checkedAt] }); }
     catch { console.warn(JSON.stringify({ event: 'ai_history_write_failed' })); }
   }
   };

@@ -533,6 +533,12 @@ html.polaris-console.dark * {
   text-align: left;
   white-space: nowrap;
 }
+.polaris-table thead th.text-right {
+  text-align: right;
+}
+.polaris-table thead th.text-center {
+  text-align: center;
+}
 .polaris-table tbody td {
   padding: 10px 12px;
   border-bottom: 1px solid var(--polaris-line-soft);

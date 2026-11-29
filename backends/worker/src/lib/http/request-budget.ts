@@ -33,12 +33,14 @@ export async function budgetedFetch(
   input: string | URL,
   init: RequestInit = {},
   budget?: ExternalRequestBudget,
+  guard?: { validateUrl(url: URL): Promise<void>; response?(response: Response): void },
 ): Promise<Response> {
   let url = new URL(input);
   let method = init.method ?? 'GET';
   let body = init.body;
   let headers = new Headers(init.headers);
   for (let redirects = 0; ; redirects++) {
+    await guard?.validateUrl(url);
     budget?.reserve();
     let response: Response;
     try {
@@ -47,6 +49,7 @@ export async function budgetedFetch(
       if (redirects > 0) throw new Error('redirect request failed');
       throw error;
     }
+    guard?.response?.(response);
     if (![301, 302, 303, 307, 308].includes(response.status)) return response;
     const location = response.headers.get('location');
     if (!location) return response;
@@ -54,7 +57,9 @@ export async function budgetedFetch(
       await response.body?.cancel().catch(() => {});
       throw new Error('redirect limit exceeded');
     }
-    const next = new URL(location, url);
+    let next: URL;
+    try { next = new URL(location, url); }
+    catch { await response.body?.cancel().catch(() => {}); throw new Error('invalid redirect URL'); }
     if (next.protocol !== 'http:' && next.protocol !== 'https:') {
       await response.body?.cancel().catch(() => {});
       throw new Error('unsupported redirect protocol');

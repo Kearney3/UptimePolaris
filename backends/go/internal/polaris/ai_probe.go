@@ -38,45 +38,27 @@ func aiAuthHeaders(req *http.Request, config aiProbeConfig) {
 	}
 }
 
-func aiModelRequest(config aiProbeConfig) (string, Object) {
-	options := config.Request
-	if options == nil {
-		options = defaultAIRequest()
-	}
-	prompt, maxTokens := str(options, "prompt"), integer(options, "maxOutputTokens")
-	messages := []Object{{"role": "user", "content": prompt}}
-	body := func(defaults, controlled Object) Object {
-		return mergeAIBody(mergeAIBody(defaults, object(options["body"])), controlled)
-	}
-	switch config.Protocol {
-	case "openai_responses":
-		return "responses", body(Object{"input": prompt}, Object{"model": config.Model, "max_output_tokens": maxTokens, "stream": false, "store": false})
-	case "anthropic":
-		return "messages", body(Object{"messages": messages}, Object{"model": config.Model, "max_tokens": maxTokens, "stream": false})
-	case "gemini":
-		return "models/" + url.PathEscape(config.Model) + ":generateContent", body(Object{"contents": []Object{{"role": "user", "parts": []Object{{"text": prompt}}}}}, Object{"generationConfig": Object{"maxOutputTokens": maxTokens}})
-	default:
-		payload := body(Object{"messages": messages}, Object{"model": config.Model, "max_tokens": maxTokens, "stream": false})
-		if _, present := object(options["body"])["max_completion_tokens"]; present {
-			delete(payload, "max_tokens")
-			payload["max_completion_tokens"] = maxTokens
-		}
-		return "chat/completions", payload
-	}
-}
-
 type aiProbeResult struct {
-	Outcome       string  `json:"outcome"`
-	StatusCode    int     `json:"statusCode"`
-	LatencyMS     float64 `json:"latencyMs"`
-	RetryAfterSec int64   `json:"retryAfterSec,omitempty"`
+	Outcome       string   `json:"outcome"`
+	StatusCode    int      `json:"statusCode"`
+	LatencyMS     float64  `json:"latencyMs"`
+	RetryAfterSec int64    `json:"retryAfterSec,omitempty"`
+	TTFTMS        *float64 `json:"ttftMs"`
+	TPS           *float64 `json:"tps"`
+	InputTokens   *float64 `json:"inputTokens"`
+	OutputTokens  *float64 `json:"outputTokens"`
+	CheckType     string   `json:"checkType"`
+	Stream        bool     `json:"stream"`
 }
 
 func probeAIModel(ctx context.Context, config aiProbeConfig, client *http.Client) aiProbeResult {
 	start := time.Now()
 	var retryAfter int64
+	metrics := aiProbeResult{CheckType: aiCheckType(config.Request), Stream: config.Request["stream"] == true}
 	result := func(outcome string, status int) aiProbeResult {
-		return aiProbeResult{Outcome: outcome, StatusCode: status, LatencyMS: elapsed(start), RetryAfterSec: retryAfter}
+		r := metrics
+		r.Outcome, r.StatusCode, r.LatencyMS, r.RetryAfterSec = outcome, status, elapsed(start), retryAfter
+		return r
 	}
 	if config.Headers == nil {
 		config.Headers = Object{}
@@ -95,11 +77,17 @@ func probeAIModel(ctx context.Context, config aiProbeConfig, client *http.Client
 	if _, err := aiRequest(config.Request); err != nil {
 		return result("invalid_config", 0)
 	}
+	if err := aiCheckError(config.Request, config.Protocol); err != nil {
+		return result("invalid_config", 0)
+	}
 	path, payload := aiModelRequest(config)
 	target.RawPath = strings.TrimSuffix(target.EscapedPath(), "/") + "/" + path
 	target.Path, err = url.PathUnescape(target.RawPath)
 	if err != nil {
 		return result("invalid_config", 0)
+	}
+	if config.Protocol == "gemini" && metrics.Stream {
+		target.RawQuery = "alt=sse"
 	}
 	ctx, cancel := context.WithTimeout(ctx, time.Duration(config.TimeoutMS)*time.Millisecond)
 	defer cancel()
@@ -140,7 +128,18 @@ func probeAIModel(ctx context.Context, config aiProbeConfig, client *http.Client
 	if response.StatusCode == 401 || response.StatusCode == 403 || response.StatusCode == 404 || response.StatusCode >= 500 {
 		return result(classifyAIResponse(response.StatusCode, nil, config.Protocol), response.StatusCode)
 	}
-	data, err := io.ReadAll(io.LimitReader(response.Body, 65537))
+	if metrics.Stream && response.StatusCode >= 200 && response.StatusCode < 300 {
+		if !strings.EqualFold(strings.TrimSpace(strings.Split(response.Header.Get("Content-Type"), ";")[0]), "text/event-stream") {
+			return result("stream_interrupted", response.StatusCode)
+		}
+		metrics = readAIStream(response.Body, config.Protocol, config.Request, start)
+		return result(metrics.Outcome, response.StatusCode)
+	}
+	limit := int64(65536)
+	if aiCheckType(config.Request) == "embeddings" && response.StatusCode >= 200 && response.StatusCode < 300 {
+		limit = 2 * 1024 * 1024
+	}
+	data, err := io.ReadAll(io.LimitReader(response.Body, limit+1))
 	if response.StatusCode == 429 && (err != nil || len(data) >= 65536) {
 		return result("rate_limit_or_quota", response.StatusCode)
 	}
@@ -150,15 +149,17 @@ func probeAIModel(ctx context.Context, config aiProbeConfig, client *http.Client
 		}
 		return result("network_error", response.StatusCode)
 	}
-	if len(data) >= 65536 {
+	if int64(len(data)) >= limit {
 		return result("invalid_response", response.StatusCode)
 	}
 	var decoded Object
 	_ = json.Unmarshal(data, &decoded)
-	outcome := classifyAIResponse(response.StatusCode, decoded, config.Protocol)
-	if outcome == "ok" && str(config.Request, "expectedText") != "" && !strings.Contains(aiResponseText(decoded, config.Protocol), str(config.Request, "expectedText")) {
-		outcome = "response_mismatch"
+	metrics.InputTokens, metrics.OutputTokens = aiUsage(decoded, config.Protocol)
+	if aiCheckType(config.Request) == "embeddings" && response.StatusCode >= 200 && response.StatusCode < 300 {
+		zero := float64(0)
+		metrics.OutputTokens = &zero
 	}
+	outcome := aiCheckResponse(response.StatusCode, decoded, config.Protocol, config.Request)
 	return result(outcome, response.StatusCode)
 }
 

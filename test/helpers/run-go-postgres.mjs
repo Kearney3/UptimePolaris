@@ -24,8 +24,9 @@ try {
   port = listener.address().port;
   await new Promise((resolveClose, reject) => listener.close(error => error ? reject(error) : resolveClose()));
   const find = name => execFileSync(process.platform === 'win32' ? 'where.exe' : 'which', [process.platform === 'win32' ? `${name}.exe` : name], { encoding: 'utf8', windowsHide: true }).trim().split(/\r?\n/)[0];
-  const initdb = find('initdb');
-  pgCtl = find('pg_ctl');
+  const executable = name => join(process.env.POLARIS_TEST_POSTGRES_BIN, process.platform === 'win32' ? `${name}.exe` : name);
+  const initdb = process.env.POLARIS_TEST_POSTGRES_BIN ? executable('initdb') : find('initdb');
+  pgCtl = process.env.POLARIS_TEST_POSTGRES_BIN ? executable('pg_ctl') : find('pg_ctl');
   execFileSync(initdb, ['-D', data, '-U', 'postgres', '--auth=trust', '--no-locale', '--encoding=UTF8'], { stdio: 'inherit', windowsHide: true });
   startAttempted = true;
   // 发行版的 initdb 会把 Unix 套接字目录设为 /var/run/postgresql，CI 用户写不了那个目录，
@@ -34,7 +35,7 @@ try {
   // cannot write, so the postmaster exits at once. Keep the socket in this temporary directory and
   // listen on loopback TCP only.
   execFileSync(pgCtl, ['-D', data, '-l', join(root, 'postgres.log'), '-o', `-h 127.0.0.1 -p ${port} -c listen_addresses=127.0.0.1 -c unix_socket_directories=${root.replaceAll('\\', '/')}`, '-w', 'start'], { stdio: 'inherit', windowsHide: true, timeout: 20000 });
-  execFileSync('go', ['-C', join(workspace, 'backends/go'), 'test', './internal/polaris', './cmd/polaris', '-run', '^Test(PostgresMigrationAndRuntime|OfflineMigration|OfflineMigrationCLI|SetupDatabasePostgres)$', '-count=1', '-v'], {
+  execFileSync('go', ['-C', join(workspace, 'backends/go'), 'test', './internal/polaris', './cmd/polaris', '-run', '^Test(PostgresMigrationAndRuntime|OfflineMigration|OfflineMigrationCLI|SetupDatabasePostgres|MonitorConsensusPostgres|HTTPChainPostgres|StatusOperationsPostgres|MiddlewarePostgres)$', '-count=1', '-v'], {
     cwd: workspace, stdio: 'inherit', windowsHide: true, timeout: 180000,
     env: { ...process.env, POLARIS_TEST_POSTGRES_URL: `postgres://postgres@127.0.0.1:${port}/postgres?sslmode=disable` },
   });

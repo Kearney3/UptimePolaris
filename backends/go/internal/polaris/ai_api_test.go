@@ -503,6 +503,7 @@ func TestAIManagementPostgres(t *testing.T) {
 	s.app.config.AICredentialKeyFile = keyPath
 	runAIManagement(t, s)
 	c.AICredentialKeyFile = keyPath
+	runAIChecksAPI(t, s)
 	c.DataDir = t.TempDir()
 	s2 := openTestServer(t, c)
 	aiMultiInstance(t, s, s2)

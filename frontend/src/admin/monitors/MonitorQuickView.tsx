@@ -4,21 +4,31 @@ import { AvailabilityRail } from '@/components/monitor/AvailabilityRail';
 import { useLocale } from '@/i18n/IntlProvider';
 import { Button, DrawerBody, DrawerContent, DrawerFooter, DrawerHeader } from '@heroui/react';
 import clsx from 'clsx';
-import { ArrowUpRight, CalendarClock, Loader2, Pause, Pencil, Play, ShieldCheck } from 'lucide-react';
+import { ArrowUpRight, CalendarClock, Loader2, Pause, Pencil, Play, Server, ShieldCheck } from 'lucide-react';
 import { useMemo } from 'react';
 import { Link } from 'react-router';
+import useSWR from 'swr';
 import { useTranslations } from 'use-intl';
+import type { CheckConsensus, ProbeNodeDetail, ProbeUnavailableReason } from '../../../../shared/monitor-consensus';
 import { MonitorGlyph } from '../../components/monitor/MonitorGlyph';
+import { StatusDot } from '../../components/ui/StatusDot';
 import { useTimeAgo } from '../../hooks/useTimeAgo';
 import type { Tone } from '../../types/tone';
+import { CountryFlag, countryOf, placeOf } from '../components/CountryFlag';
 import { KeyValueList } from '../components/ConsolePrimitives';
+import { StatusBadgeEmbed } from '../components/StatusBadgeEmbed';
 import { EventList } from '../components/EventList';
 import { joinEvents } from '../components/event-presentation';
 import { formatAvailability, formatClock, formatMs, formatPercent } from '../format';
-import { useEvents } from '../useConsoleData';
+import { useEvents, useOverview } from '../useConsoleData';
+import { formatRepeatDurationParts, hasCustomAlertPolicy, type MonitorAlertOptions } from './alert-policy';
+import { monitorsApi } from './api';
+import { parseHttpChainSummary } from './http-chain';
+import { parseMiddlewareSummary, supportsMiddlewareAuth } from './middleware';
+import { isMiddlewareType } from '../../../../shared/middleware';
 import { CheckRail, StatusPill, TypeBadge } from './MonitorIndicators';
 import { seriesStats } from './insights';
-import { tagKey } from './options';
+import { parseOptions, tagKey } from './options';
 import { TYPE_LABEL, readingLabel, toneForStatus } from './presentation';
 import type { AddonReading, OverviewMonitor } from './types';
 
@@ -82,7 +92,36 @@ function QuickViewBody({
   const { locale } = useLocale();
   const ago = useTimeAgo();
   const events = useEvents(50);
+  const overview = useOverview();
+  const isMulti = m.source === 'multi';
+  const multiDetail = useSWR(
+    isMulti ? ['monitor-detail', m.id] : null,
+    () => monitorsApi.getMonitor(m.id),
+    { refreshInterval: 30_000, revalidateOnFocus: false },
+  );
   const paused = m.active === 0;
+  const alertOptions = useMemo(() => parseOptions<MonitorAlertOptions>(m.options_json), [m.options_json]);
+  const httpChainSummary = useMemo(
+    () => (m.type === 'http_chain' ? parseHttpChainSummary(m.options_json) : null),
+    [m.type, m.options_json],
+  );
+  const middlewareSummary = useMemo(
+    () => (isMiddlewareType(m.type) ? parseMiddlewareSummary(m.type, m.options_json, m.hasPassword) : null),
+    [m.type, m.options_json, m.hasPassword],
+  );
+  const showAlertPolicy = hasCustomAlertPolicy(alertOptions);
+  const parentMonitorName = useMemo(() => {
+    const parentId = alertOptions.alert_parent_monitor_id?.trim();
+    if (!parentId) return null;
+    return overview.data?.monitors.find((row) => row.id === parentId)?.name ?? parentId;
+  }, [alertOptions.alert_parent_monitor_id, overview.data?.monitors]);
+  const repeatLabel = useMemo(() => {
+    const sec = alertOptions.alert_repeat_interval_sec;
+    if (!sec || sec <= 0) return null;
+    const { unit, n } = formatRepeatDurationParts(sec);
+    const key = unit === 'days' ? 'quick.repeatDays' : unit === 'hours' ? 'quick.repeatHours' : unit === 'minutes' ? 'quick.repeatMinutes' : 'quick.repeatSeconds';
+    return t(key, { n });
+  }, [alertOptions.alert_repeat_interval_sec, t]);
   const isPush = m.type === 'push';
   const reportedAt = isPush ? m.push_last_received_at ?? 0 : m.checked_at;
   const awaitingFirstReport = (m.type === 'agent' || m.type === 'push') && (reportedAt === 0 || m.st === 4);
@@ -182,6 +221,127 @@ function QuickViewBody({
           ))}
         </div>
 
+        {isMulti ? (
+          <MultiProbeStatusSection
+            loading={multiDetail.isLoading && !multiDetail.data}
+            consensus={multiDetail.data?.check_consensus ?? null}
+            nodes={multiDetail.data?.probe_nodes ?? []}
+          />
+        ) : null}
+
+        {httpChainSummary ? (
+          <section className="polaris-card p-4">
+            <div className="mb-3 flex flex-wrap items-center gap-2">
+              <h3 className="text-[13.5px] font-semibold">{t('quick.httpChainTitle')}</h3>
+              <span className="polaris-num inline-flex h-5 items-center rounded-full border border-[var(--polaris-line)] bg-[var(--polaris-well)] px-2 text-[11px] font-medium text-[var(--polaris-ink-2)]">
+                {t('quick.httpChainSteps', { count: httpChainSummary.steps.length })}
+              </span>
+            </div>
+            <ol className="flex flex-col gap-1.5">
+              {httpChainSummary.steps.map((step) => (
+                <li
+                  key={step.index}
+                  className="polaris-well flex items-center gap-2 rounded-lg px-3 py-2 text-[12px]"
+                >
+                  <span className="polaris-num shrink-0 font-mono text-[11px] text-[var(--polaris-ink-4)]">
+                    #{step.index + 1}
+                  </span>
+                  <span className="shrink-0 rounded bg-[var(--polaris-active)] px-1.5 py-0.5 font-mono text-[10.5px] font-semibold text-[var(--polaris-ink-2)]">
+                    {step.method}
+                  </span>
+                  <span className="min-w-0 flex-1 truncate text-[var(--polaris-ink)]" title={step.url}>
+                    {step.name ? (
+                      <>
+                        <span className="font-medium">{step.name}</span>
+                        {step.url ? (
+                          <span className="ml-1.5 font-mono text-[11px] text-[var(--polaris-ink-3)]">
+                            {step.url.replace(/^https?:\/\//, '')}
+                          </span>
+                        ) : null}
+                      </>
+                    ) : (
+                      <span className="font-mono text-[11.5px]">{step.url.replace(/^https?:\/\//, '') || '—'}</span>
+                    )}
+                  </span>
+                </li>
+              ))}
+            </ol>
+            {httpChainSummary.stepTimeoutMs !== undefined || httpChainSummary.maxLatencyMs !== undefined ? (
+              <div className="polaris-num mt-2.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-[11.5px] text-[var(--polaris-ink-3)]">
+                {httpChainSummary.stepTimeoutMs !== undefined ? (
+                  <span>
+                    {t('quick.httpChainStepTimeout')}: {formatMs(httpChainSummary.stepTimeoutMs)}
+                  </span>
+                ) : null}
+                {httpChainSummary.maxLatencyMs !== undefined ? (
+                  <span>
+                    {t('quick.httpChainMaxLatency')}: {formatMs(httpChainSummary.maxLatencyMs)}
+                  </span>
+                ) : null}
+              </div>
+            ) : null}
+          </section>
+        ) : null}
+
+        {middlewareSummary && isMiddlewareType(m.type) ? (
+          <section className="polaris-card p-4">
+            <div className="mb-3 flex flex-wrap items-center gap-2">
+              <h3 className="text-[13.5px] font-semibold">{t('quick.middlewareTitle')}</h3>
+              <span className="inline-flex h-5 items-center rounded-full border border-[var(--polaris-line)] bg-[var(--polaris-well)] px-2 text-[11px] font-medium text-[var(--polaris-ink-2)]">
+                {t(
+                  middlewareSummary.transport === 'tls'
+                    ? 'form.middleware.transportTls'
+                    : middlewareSummary.transport === 'starttls'
+                      ? 'form.middleware.transportStarttls'
+                      : 'form.middleware.transportPlain',
+                )}
+              </span>
+              {supportsMiddlewareAuth(m.type) ? (
+                <span className="inline-flex h-5 items-center rounded-full border border-[var(--polaris-line)] bg-[var(--polaris-well)] px-2 text-[11px] font-medium text-[var(--polaris-ink-2)]">
+                  {t(middlewareSummary.hasAuth ? 'quick.middlewareAuthConfigured' : 'quick.middlewareAuthNone')}
+                </span>
+              ) : null}
+            </div>
+            <div className="flex flex-wrap gap-x-4 gap-y-1.5 text-[12px] text-[var(--polaris-ink-3)]">
+              {middlewareSummary.serverName ? (
+                <span>
+                  {t('form.middleware.serverName')}: <code className="font-mono text-[11.5px] text-[var(--polaris-ink)]">{middlewareSummary.serverName}</code>
+                </span>
+              ) : null}
+              {middlewareSummary.user ? (
+                <span>
+                  {t('form.middleware.pgUser')}: <code className="font-mono text-[11.5px] text-[var(--polaris-ink)]">{middlewareSummary.user}</code>
+                </span>
+              ) : null}
+              {middlewareSummary.database ? (
+                <span>
+                  {t('form.middleware.pgDatabase')}: <code className="font-mono text-[11.5px] text-[var(--polaris-ink)]">{middlewareSummary.database}</code>
+                </span>
+              ) : null}
+              {middlewareSummary.service ? (
+                <span>
+                  {t('form.middleware.grpcService')}: <code className="font-mono text-[11.5px] text-[var(--polaris-ink)]">{middlewareSummary.service}</code>
+                </span>
+              ) : null}
+              {middlewareSummary.clientId ? (
+                <span>
+                  {t('form.middleware.mqttClientId')}: <code className="font-mono text-[11.5px] text-[var(--polaris-ink)]">{middlewareSummary.clientId}</code>
+                </span>
+              ) : null}
+              {middlewareSummary.username ? (
+                <span>
+                  {t('form.middleware.username')}: <code className="font-mono text-[11.5px] text-[var(--polaris-ink)]">{middlewareSummary.username}</code>
+                </span>
+              ) : null}
+              {middlewareSummary.maxLatencyMs !== undefined ? (
+                <span>
+                  {t('form.middleware.maxLatencyMs')}: {formatMs(middlewareSummary.maxLatencyMs)}
+                </span>
+              ) : null}
+            </div>
+          </section>
+        ) : null}
+
         <section className="polaris-card p-4">
           <div className="mb-3 flex items-baseline gap-2">
             <h3 className="text-[13.5px] font-semibold">{t(isPush ? 'quick.pushChecks' : 'quick.recentChecks')}</h3>
@@ -253,6 +413,15 @@ function QuickViewBody({
           )}
         </section>
 
+        {m.is_public === 1 && !awaitingFirstReport ? (
+          <StatusBadgeEmbed
+            monitorNumId={m.num_id}
+            defaultAlt={m.name}
+            linkPath={`/monitor/${m.num_id}`}
+            compact
+          />
+        ) : null}
+
         <KeyValueList
           items={[
             { label: t('form.type'), value: t(`type.${m.type}`) },
@@ -261,12 +430,26 @@ function QuickViewBody({
             { label: t('form.group'), value: groupName ?? t('quick.ungrouped') },
             ...(!isPush ? [{
               label: t('form.probeSource'),
-              value: m.source === 'agent'
-                ? `Agent · ${m.source_name ?? m.source_id ?? ''}${m.source_pending ? ` (${t('form.sourcePendingBadge')})` : m.source_available === false ? ` (${t('form.sourceUnavailableBadge')})` : ''}`
-                : t(m.source === 'server' ? 'form.serverSource' : 'form.workerSource'),
+              value: m.source === 'multi'
+                ? `${t('form.multiSourceBadge')}${m.source_pending ? ` (${t('form.sourcePendingBadge')})` : m.source_available === false ? ` (${t('form.sourceUnavailableBadge')})` : ''}`
+                : m.source === 'agent'
+                  ? `Agent · ${m.source_name ?? m.source_id ?? ''}${m.source_pending ? ` (${t('form.sourcePendingBadge')})` : m.source_available === false ? ` (${t('form.sourceUnavailableBadge')})` : ''}`
+                  : t(m.source === 'server' ? 'form.serverSource' : 'form.workerSource'),
             }] : []),
-            ...(m.source === 'agent' && m.source_last_observed_at
+            ...((m.source === 'agent' || m.source === 'multi') && m.source_last_observed_at
               ? [{ label: t('quick.lastProbe'), value: formatClock(m.source_last_observed_at, locale) }]
+              : []),
+            ...(showAlertPolicy && alertOptions.alert_fail_threshold !== undefined
+              ? [{ label: t('quick.alertFailThreshold'), value: t('quick.alertTimes', { n: alertOptions.alert_fail_threshold }) }]
+              : []),
+            ...(showAlertPolicy && alertOptions.alert_recovery_threshold !== undefined
+              ? [{ label: t('quick.alertRecoveryThreshold'), value: t('quick.alertTimes', { n: alertOptions.alert_recovery_threshold }) }]
+              : []),
+            ...(showAlertPolicy && repeatLabel
+              ? [{ label: t('quick.alertRepeatInterval'), value: repeatLabel }]
+              : []),
+            ...(showAlertPolicy && parentMonitorName
+              ? [{ label: t('quick.alertParent'), value: parentMonitorName }]
               : []),
             {
               label: t('quick.created'),
@@ -358,5 +541,134 @@ function AddonCard({
         ) : null}
       </div>
     </div>
+  );
+}
+
+const QUICK_CONSENSUS_KEY: Record<CheckConsensus, string> = {
+  majority: 'form.consensusMajority',
+  all_down: 'form.consensusAllDown',
+  any_down: 'form.consensusAnyDown',
+};
+
+const QUICK_REASON_KEY: Record<ProbeUnavailableReason, string> = {
+  agent_missing: 'quick.multiProbeReason.agent_missing',
+  agent_disabled: 'quick.multiProbeReason.agent_disabled',
+  probe_disabled: 'quick.multiProbeReason.probe_disabled',
+  capability_missing: 'quick.multiProbeReason.capability_missing',
+  agent_offline: 'quick.multiProbeReason.agent_offline',
+  no_sample: 'quick.multiProbeReason.no_sample',
+  sample_expired: 'quick.multiProbeReason.sample_expired',
+  monitor_paused: 'quick.multiProbeReason.monitor_paused',
+};
+
+function MultiProbeStatusSection({
+  loading,
+  consensus,
+  nodes,
+}: {
+  loading: boolean;
+  consensus: CheckConsensus | null;
+  nodes: ProbeNodeDetail[];
+}) {
+  const t = useTranslations('admin');
+  const availableCount = nodes.filter((node) => node.available).length;
+
+  return (
+    <section className="polaris-card p-4">
+      <div className="mb-3 flex flex-wrap items-center gap-2">
+        <h3 className="text-[13.5px] font-semibold">{t('quick.multiProbeTitle')}</h3>
+        {consensus ? (
+          <span className="inline-flex h-5 items-center rounded-full border border-[var(--polaris-line)] bg-[var(--polaris-well)] px-2 text-[11px] font-medium text-[var(--polaris-ink-2)]">
+            {t(QUICK_CONSENSUS_KEY[consensus])}
+          </span>
+        ) : null}
+        {nodes.length > 0 ? (
+          <span className="polaris-num ml-auto text-[12px] text-[var(--polaris-ink-3)]">
+            {t('quick.multiProbeSummary', { available: availableCount, total: nodes.length })}
+          </span>
+        ) : null}
+      </div>
+
+      {loading ? (
+        <p className="flex items-center gap-2 py-2 text-[12.5px] text-[var(--polaris-ink-4)]">
+          <Loader2 size={14} className="animate-spin" />
+          {t('quick.multiProbeLoading')}
+        </p>
+      ) : nodes.length === 0 ? (
+        <p className="py-2 text-[12.5px] text-[var(--polaris-ink-4)]">{t('list.noHistory')}</p>
+      ) : (
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+          {nodes.map((node) => {
+            const unreachable = !node.available || node.reason !== null;
+            const tone: Tone = unreachable
+              ? 'idle'
+              : node.status === 1
+                ? 'up'
+                : node.status === 2
+                  ? 'warn'
+                  : node.status === 4
+                    ? 'pending'
+                    : 'down';
+            const statusText = unreachable
+              ? t('quick.multiProbeUnreachable')
+              : t(`status.${node.status === 1 ? 'up' : node.status === 2 ? 'warn' : node.status === 4 ? 'pending' : 'down'}`);
+            const country = node.country ?? countryOf(node.region);
+            const place = placeOf(node.region) ?? node.region;
+            const isLocal = node.node_id === 'server' || node.node_id === 'worker';
+            const displayName = node.node_id === 'server'
+              ? (node.name || t('form.serverSource'))
+              : node.node_id === 'worker'
+                ? (node.name || t('form.workerSource'))
+                : (node.name || node.node_id);
+
+            return (
+              <div key={node.node_id} className="polaris-well flex flex-col gap-1 rounded-[10px] px-3 py-2.5">
+                <div className="flex items-center gap-2">
+                  {isLocal ? (
+                    <span className="inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-[var(--polaris-active)] text-[var(--polaris-ink-3)]">
+                      <Server size={11} />
+                    </span>
+                  ) : (
+                    <CountryFlag code={country} size={15} />
+                  )}
+                  <span className="min-w-0 flex-1 truncate text-[12.5px] font-medium text-[var(--polaris-ink)]">
+                    {displayName}
+                  </span>
+                  <span className="polaris-num shrink-0 text-[12.5px] font-semibold text-[var(--polaris-ink)]">
+                    {!unreachable && node.status !== 0 && node.latency_ms !== null && Number.isFinite(node.latency_ms)
+                      ? formatMs(node.latency_ms)
+                      : '—'}
+                  </span>
+                </div>
+                <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11.5px]">
+                  <span
+                    className={clsx(
+                      'inline-flex items-center gap-1 font-medium',
+                      tone === 'down'
+                        ? 'text-danger-600'
+                        : tone === 'warn'
+                          ? 'text-warning-700'
+                          : tone === 'pending'
+                            ? 'text-orange-700 dark:text-orange-400'
+                            : tone === 'up'
+                              ? 'text-success-700'
+                              : 'text-[var(--polaris-ink-4)]',
+                    )}
+                  >
+                    <StatusDot tone={tone} size={5} />
+                    {statusText}
+                  </span>
+                  {node.reason ? (
+                    <span className="truncate text-[var(--polaris-ink-4)]">{t(QUICK_REASON_KEY[node.reason])}</span>
+                  ) : place ? (
+                    <span className="truncate text-[var(--polaris-ink-3)]">{place}</span>
+                  ) : null}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </section>
   );
 }

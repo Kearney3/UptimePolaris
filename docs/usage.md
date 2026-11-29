@@ -8,11 +8,14 @@
 
 - [添加监控与参数边界](#添加监控与参数边界)
 - [监控类型](#监控类型)
+- [多节点联合拨测与共识判定](#多节点联合拨测与共识判定)
+- [单监控告警策略](#单监控告警策略)
 - [附加检查（SSL、域名到期、DNS）](#附加检查ssl域名到期dns)
 - [Push 被动上报](#push-被动上报)
 - [Agent 主机与代理探测](#agent-主机与代理探测)
 - [分组、标签与通知范围](#分组标签与通知范围)
 - [公开页面、域名与维护窗口](#公开页面域名与维护窗口)
+- [状态页运营与外部对接](#状态页运营与外部对接)
 - [账号、站点图标与安全](#账号站点图标与安全)
 - [状态定义与公开数据脱敏](#状态定义与公开数据脱敏)
 
@@ -22,7 +25,7 @@
 
 - **Worker 范围**：检查间隔 `60–86400` 秒，超时 `1000–60000` 毫秒。
 - **Go 范围**：检查间隔 `5–86400` 秒，超时 `100–120000` 毫秒。
-- 站点设置中的默认间隔和超时仅预填新建表单；“失败确认次数”在运行时对全部监控生效。
+- 站点设置中的默认间隔和超时仅预填新建表单；“失败确认次数”作为全局默认值在运行时生效，可在单监控告警策略中按需覆盖。
 - 暂停监控会停止探测并从公开页隐藏；删除监控会清除历史与事件，但不影响关联 Agent。
 
 ## 监控类型
@@ -51,9 +54,55 @@
 - **TLS**：目标为 `host:port`，可配置 SNI 与证书到期预警天数。
 - **WebSocket**：目标为 `ws://` 或 `wss://` URL，可配置请求头、发送消息与预期回复。
 
+### HTTP 多步骤链路（`http_chain`）
+
+Worker 与 Go 后端均原生支持，适合检查“先登录取令牌、再调业务接口”等连续流程。
+
+- 支持按顺序编排 **2–5 步** HTTP 请求（`GET`、`POST`、`PUT`、`PATCH`、`DELETE`、`HEAD`），每步可单独设置预期状态码（如 `200-299`、`2xx` 或单个状态码）与关键词断言。
+- **变量提取与传递**：可从前一步响应的 JSON 点分路径或响应头提取值，并在后续步骤的 URL、请求头或请求体中通过 `{{变量名}}` 引用。提取的变量仅在当次探测内存中生效，不会落盘持久化；若变量标记为敏感值或属于认证请求头，在错误详情与测试输出中会自动脱敏。
+- 支持配置单步超时（`100–60000` ms）与总延迟上限，并在编辑界面手动执行分步测试，直接预览每一步的状态码、耗时与提示信息。
+- 该类型由后端主节点执行，不支持指定 Agent 探测来源，也不支持挂载 SSL、域名或 DNS 附加检查。
+
+### Go 原生中间件协议
+
+仅 **Go 后端**原生支持以下 7 种协议探针（**Cloudflare Workers 部署不支持**，也不支持通过 Agent 代理或挂载 SSL/域名/DNS 附加检查）。目标可直接填写主机名（自动使用对应默认端口）或 `host:port`：
+
+| 协议 | 默认端口（明文） | 默认端口（TLS / STARTTLS） | 可选配置 |
+| --- | --- | --- | --- |
+| **Redis** | `6379` | TLS `6379` | 用户名、密码、TLS、SNI |
+| **PostgreSQL** | `5432` | TLS `5432` | 用户名、数据库名、TLS、SNI |
+| **MySQL** | `3306` | TLS `3306` | TLS、SNI |
+| **gRPC Health Check** | `50051` | TLS `443` | 服务名（留空查默认服务）、TLS、SNI |
+| **SMTP** | `25` | STARTTLS `587` / TLS `465` | TLS 或 STARTTLS（二选一）、SNI |
+| **IMAP** | `143` | STARTTLS `143` / TLS `993` | TLS 或 STARTTLS（二选一）、SNI |
+| **MQTT** | `1883` | TLS `8883` | Client ID、用户名、密码（设密码须填用户名）、TLS、SNI |
+
+说明：支持自定义 SNI（服务器名）与延迟预警上限；密码保存后不再回显，公开接口与报错消息中均自动脱敏。
+
 ### AI 模型
 
 AI 渠道与模型在独立的 **AI 监控** 页面管理，详见 [AI 模型监控](ai-monitoring.md)。
+
+## 多节点联合拨测与共识判定
+
+主动探测监控（HTTP、TCP、UDP、ICMP）支持从单一检查来源切换为**多节点联合拨测**：
+
+- **节点范围**：可绑定 **2–8 个**探测节点，支持将后端主节点与多台在线 Agent 混合编排（Worker 下的 UDP 与 ICMP 仅能选择具备对应能力的 Agent）。
+- **共识策略**：
+  - **多数派**：超过半数有效节点判定失败时标记故障；
+  - **全挂**：全部有效节点均失败才标记故障；
+  - **任一挂**：只要有任一有效节点失败即标记故障。
+- **失联隔离**：系统自动区分“目标故障”与“Agent 节点失联”。离线、停用或样本过期的 Agent 不参与本轮共识计票；若全部节点均不可用，监控保持待定（`PENDING`），不会误报为目标故障。
+- **多节点详情**：监控详情页按节点与地区展示各探测点状态及延迟对比曲线。
+
+## 单监控告警策略
+
+每条监控可在编辑抽屉的 **告警策略** 区域单独微调触发与通知行为（留空时沿用默认设置）：
+
+- **连续失败报警次数**：`1–10` 次。留空时主动探测继承站点设置中的全局失败确认次数，Push 与 Agent 主机默认为 `1` 次。
+- **连续成功恢复次数**：`1–10` 次。留空默认为 `1` 次，适合为易抖动服务增加恢复确认。
+- **持续故障重复提醒**：默认关闭；开启后可选择 15 分钟、30 分钟、1 小时、6 小时、24 小时或自定义秒数（`1–604800` 秒，最长 7 天），在监控持续故障期间按固定间隔重复发送提醒。
+- **父监控依赖**：可指定同系统内另一条监控作为上游父监控（自动排除自身及会形成环路的后代监控）。当父监控处于故障状态时，自动抑制当前监控告警以防止级联告警风暴；父监控恢复后，若当前监控仍处于故障状态则会补发告警。
 
 ## 附加检查（SSL、域名到期、DNS）
 
@@ -106,6 +155,49 @@ curl --fail-with-body -X POST \
 - **机器公开页**：支持搜索、筛选、地图视图、2–4 台机器对比与历史导出；可在列表控制单台机器是否公开展示。主题安装与自定义见[主题指南](themes.md)。
 - **维护窗口**：在 **设置 → 维护** 开启手动维护或配置 UTC 计划维护（单次或每周，可跨午夜）。进入维护后公开页切换为维护页，监控探测与 Agent 上报照常运行，自动通知暂缓。
 
+## 状态页运营与外部对接
+
+### SVG 状态徽章
+
+可直接嵌入 README、文档或运维看板，支持全局与单监控两种地址（`:numId` 为监控公开数字 ID）：
+
+- 全局状态：`https://status.example.com/api/public/badge/status.svg`
+- 单监控状态：`https://status.example.com/api/public/badge/monitors/:numId.svg`
+
+可选查询参数：
+- `metric`：`status`（默认，显示当前状态）或 `uptime`（显示可用率百分比）；
+- `style`：`flat`（默认圆角）或 `flat-square`（直角）；
+- `label`：自定义左侧标签文字（最多 80 字符）。
+
+### Prometheus 指标导出（`/metrics`）
+
+在后台 **设置** 中开启 Prometheus 指标导出（`metrics.enabled`）并设置只读 Bearer Token（`metrics.token`，16–256 位可见 ASCII 字符；管理 Token 也可读取）。开启后可从 `GET /metrics` 拉取监控状态/延迟/可用率（`polaris_monitor_*`）、在线 Agent 资源（`polaris_agent_*`）与 AI 模型状态/延迟/可用率（`polaris_ai_model_*`）指标。
+
+Prometheus `scrape_configs` 示例：
+
+```yaml
+scrape_configs:
+  - job_name: uptime-polaris
+    scheme: https
+    metrics_path: /metrics
+    authorization:
+      type: Bearer
+      credentials: "<你的只读 Metrics Token>"
+    static_configs:
+      - targets: ["status.example.com"]
+```
+
+### 人工事件公告（Incidents）
+
+在后台 **事件公告** 中可手动发布故障或维护通报，选择状态（排查中 `investigating`、已定位 `identified`、观察中 `monitoring`、已恢复 `resolved`）与影响级别（`none`、`minor`、`major`、`critical`），关联受影响监控并控制是否公开展示。处理过程中可不断追加时间线更新，公开公告会自动展示在状态页顶部。
+
+### 公开 RSS / Atom 订阅源
+
+用户或自动化工具可通过以下地址订阅公开事件公告与时间线进展：
+
+- RSS 2.0：`https://status.example.com/api/public/feed.rss`
+- Atom：`https://status.example.com/api/public/feed.atom`
+
 ## 账号、站点图标与安全
 
 - **站点图标**：在 **设置 → 站点** 可直接上传图标（最大 256 KB），优先级高于配置项中的图标路径。
@@ -126,11 +218,14 @@ After [deployment and setup](deployment.md#english), manage monitors at `/admin`
 
 - [Creating monitors and limits](#creating-monitors-and-limits)
 - [Monitor types](#monitor-types)
+- [Multi-node probing and consensus](#multi-node-probing-and-consensus)
+- [Per-monitor alert policy](#per-monitor-alert-policy)
 - [Add-on checks (SSL, domain expiry, DNS)](#add-on-checks-ssl-domain-expiry-dns)
 - [Push monitoring](#push-monitoring)
 - [Agent hosts and probe sources](#agent-hosts-and-probe-sources)
 - [Groups, tags, and alert scope](#groups-tags-and-alert-scope)
 - [Public pages, domains, and maintenance](#public-pages-domains-and-maintenance)
+- [Status page operations and integrations](#status-page-operations-and-integrations)
 - [Account, site icon, and security](#account-site-icon-and-security)
 - [Status rules and data redaction](#status-rules-and-data-redaction)
 
@@ -140,7 +235,7 @@ Create monitors under `/admin`, then wait for the next cycle or click **Check no
 
 - **Worker**: interval `60–86400` s, timeout `1000–60000` ms.
 - **Go**: interval `5–86400` s, timeout `100–120000` ms.
-- Default interval and timeout prefill new forms only; failure confirmation retries apply across all monitors at runtime.
+- Default interval and timeout prefill new forms only; failure confirmation retries serve as the runtime default and can be overridden per monitor.
 - Pausing stops checks and hides the monitor publicly; deleting permanently clears history and events without removing linked Agents.
 
 ### Monitor types
@@ -169,9 +264,51 @@ Available on Go only:
 - **TLS**: `host:port` target with optional SNI and expiry threshold.
 - **WebSocket**: `ws://` or `wss://` URL with optional headers, send payload, and expected reply.
 
+#### HTTP multi-step chain (`http_chain`)
+
+Supported natively on both Worker and Go for multi-request flows such as obtaining a token and calling a follow-up endpoint.
+
+- Runs **2–5 sequential HTTP steps** (`GET`, `POST`, `PUT`, `PATCH`, `DELETE`, `HEAD`), each with its own expected status (`200-299`, `2xx`, or a single code) and optional keyword assertion.
+- **Variable extraction**: extract values from a previous step's JSON dot-path or response header and reference them with `{{var}}` in later URLs, headers, or bodies. Extracted values exist in memory for that single run only, are never persisted, and sensitive variables or auth headers are automatically redacted from errors and test previews.
+- Supports per-step timeout (`100–60000` ms), total latency warning ceiling, and manual step-by-step test previews in the form.
+- Runs on the primary backend node only; Agent probe sources and SSL/domain/DNS add-ons are not supported.
+
+#### Go-native middleware protocols
+
+Available on the **Go backend only** (**not supported on Cloudflare Workers**, and not available via Agent probing or with SSL/domain/DNS add-ons). Enter a hostname (using the default port) or `host:port`:
+
+| Protocol | Default plain port | Default TLS / STARTTLS port | Optional settings |
+| --- | --- | --- | --- |
+| **Redis** | `6379` | TLS `6379` | Username, password, TLS, SNI |
+| **PostgreSQL** | `5432` | TLS `5432` | User, database, TLS, SNI |
+| **MySQL** | `3306` | TLS `3306` | TLS, SNI |
+| **gRPC Health Check** | `50051` | TLS `443` | Service name (blank for default), TLS, SNI |
+| **SMTP** | `25` | STARTTLS `587` / TLS `465` | TLS or STARTTLS (mutually exclusive), SNI |
+| **IMAP** | `143` | STARTTLS `143` / TLS `993` | TLS or STARTTLS (mutually exclusive), SNI |
+| **MQTT** | `1883` | TLS `8883` | Client ID, username, password (requires username), TLS, SNI |
+
+Custom SNI (`serverName`) and latency warning thresholds are supported. Saved passwords are never echoed back and are automatically redacted from public endpoints and error messages.
+
 #### AI models
 
 Managed on the dedicated **AI monitoring** page; see [AI monitoring](ai-monitoring.md#english).
+
+### Multi-node probing and consensus
+
+Active network monitors (HTTP, TCP, UDP, ICMP) can bind **2–8 probe nodes** (mixing the primary backend node and online Agents; UDP/ICMP on Worker require capable Agents):
+
+- **Consensus strategies**: **Majority** (over half of valid nodes fail), **All down** (every valid node fails), or **Any down** (at least one valid node fails).
+- **Agent-offline isolation**: offline, disabled, or expired Agents are excluded from voting. If all nodes are unavailable, the monitor stays `PENDING` instead of firing a false outage alert.
+- Monitor detail pages show per-node and per-region status alongside latency comparison charts.
+
+### Per-monitor alert policy
+
+Each monitor can override alert behavior under **Alert rules** in the editor (leave blank to use defaults):
+
+- **Consecutive failures to alert**: `1–10` (active probes inherit global retries when blank; Push and Agent default to `1`).
+- **Consecutive successes to recover**: `1–10` (defaults to `1`).
+- **Ongoing outage reminder**: off by default; supports 15m / 30m / 1h / 6h / 24h presets or custom seconds (`1–604800`, up to 7 days) to resend alerts while a monitor stays down.
+- **Parent monitor dependency**: select an upstream monitor (automatically excluding itself and cycle-forming descendants). Alerts are suppressed while the parent is down to prevent alert storms, and re-sent if the child is still down after the parent recovers.
 
 ### Add-on checks (SSL, domain expiry, DNS)
 
@@ -213,6 +350,46 @@ Agent machines and host monitors stay private until their first report. Push mon
 - Configure DNS and backend domain bindings before mapping hostnames (host only, no scheme/port/path) in Presentation settings (domain mappings take effect once the machine or AI page is enabled). Admin sessions are per domain.
 - Public machine pages support search, filters, map view, 2–4 machine comparison, and CSV export. See [Themes](themes.md#english) for customization.
 - Enable manual or UTC `once`/`weekly` maintenance schedules under **Settings → Maintenance**. Public routes display the maintenance page while checks, Agent reports, and `/admin` continue and automatic alerts pause.
+
+### Status page operations and integrations
+
+#### SVG status badges
+
+Embeddable badges for READMEs and dashboards (`:numId` is the monitor's public numeric ID):
+
+- Global status: `https://status.example.com/api/public/badge/status.svg`
+- Single monitor: `https://status.example.com/api/public/badge/monitors/:numId.svg`
+
+Optional query parameters: `metric=status|uptime` (default `status`), `style=flat|flat-square` (default `flat`), and `label=<text>` (up to 80 characters).
+
+#### Prometheus metrics (`/metrics`)
+
+Enable `metrics.enabled` under **Settings** and configure a read-only Bearer token (`metrics.token`, 16–256 printable ASCII characters; the admin token is also accepted). `GET /metrics` exports monitor status/latency/uptime (`polaris_monitor_*`), online Agent resources (`polaris_agent_*`), and AI model status/latency/uptime (`polaris_ai_model_*`).
+
+Example `scrape_configs`:
+
+```yaml
+scrape_configs:
+  - job_name: uptime-polaris
+    scheme: https
+    metrics_path: /metrics
+    authorization:
+      type: Bearer
+      credentials: "<your-readonly-metrics-token>"
+    static_configs:
+      - targets: ["status.example.com"]
+```
+
+#### Manual incidents
+
+Publish and manage incidents under `/admin` with status (`investigating`, `identified`, `monitoring`, `resolved`), impact (`none`, `minor`, `major`, `critical`), affected monitors, visibility, and timeline updates. Public incidents appear on the status page.
+
+#### Public RSS and Atom feeds
+
+Subscribe to public incidents and timeline updates via:
+
+- RSS 2.0: `https://status.example.com/api/public/feed.rss`
+- Atom: `https://status.example.com/api/public/feed.atom`
 
 ### Account, site icon, and security
 

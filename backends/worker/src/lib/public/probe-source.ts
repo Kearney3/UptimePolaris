@@ -1,10 +1,11 @@
 import { parseOptions, type AgentMachineOptions, type LiveEntry, type Monitor, type ProbeSource } from '../../types';
 import { agentIsOnline, agentStaleAfterSec } from '../agent/liveness';
 import { isActiveProbeType, requiresAgentProbe, requiredProbeCapabilities } from '../../../../../shared/probe-capabilities';
+import type { MultiProbeOptions } from '../../../../../shared/monitor-consensus';
 
 /** 状态页展示的探测来源、可用性和最近观测时间。 / Probe source, availability, and latest observation shown on the status page. */
 export interface ProbeSourceState {
-  source: 'worker' | 'agent';
+  source: 'worker' | 'agent' | 'multi';
   source_id?: string;
   source_name: string | null;
   source_available: boolean;
@@ -19,11 +20,17 @@ export function getProbeSourceState(
   agents: Map<string, Record<string, unknown>>,
   now: number,
 ): ProbeSourceState {
+  const nodes = parseOptions<MultiProbeOptions>(monitor.options_json).check_sources;
+  if (nodes) {
+    const available = nodes.some(node => getProbeSourceState({ ...monitor, options_json: JSON.stringify({ check_source: node }) }, entry, agents, now).source_available);
+    return { source: 'multi', source_name: null, source_available: available,
+      source_pending: !available, source_last_observed_at: entry?.ts ?? null };
+  }
   const selection = parseOptions<{ check_source?: ProbeSource }>(monitor.options_json).check_source;
   if (selection?.type !== 'agent') return {
     source: requiresAgentProbe(monitor.type) ? 'agent' : 'worker',
     source_name: null,
-    source_available: requiresAgentProbe(monitor.type) ? false : isActiveProbeType(monitor.type)
+    source_available: requiresAgentProbe(monitor.type) ? false : isActiveProbeType(monitor.type) || monitor.type === 'http_chain'
       ? publicProbeAvailable(entry, monitor, now)
       : entry?.source_available !== false,
     source_pending: false,

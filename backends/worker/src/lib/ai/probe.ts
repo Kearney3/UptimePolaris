@@ -2,7 +2,11 @@ import { classifyAiResponse, isAiProtocol, validAiModelId, type AiProbeOutcome, 
 import { ExternalBudgetExceeded, isWorkerCapacityError, type ExternalRequestBudget } from '../http/request-budget';
 import { isTimeoutAbort, readCapped } from '../util';
 import { aiBaseUrl } from './validation';
-import { DEFAULT_AI_REQUEST, mergeAiBody, parseAiHeaders, parseAiRequest, type AiRequestOptions } from '../../../../../shared/ai-request';
+import { DEFAULT_AI_REQUEST, parseAiHeaders, parseAiRequest, type AiRequestOptions } from '../../../../../shared/ai-request';
+import { aiCheckError, aiPerformance, type AiPerformance } from '../../../../../shared/ai-check';
+import { aiCheckResponse, aiUsage } from '../../../../../shared/ai-response';
+import { AiSseDecoder, AiStream } from '../../../../../shared/ai-stream';
+import { modelRequest } from './request';
 import { AI_MODELS_MAX_BYTES, AI_MODELS_MAX_COUNT, AI_MODELS_MAX_PAGES, parseAiModelPage } from '../../../../../shared/ai-model-list';
 import type { AiRemoteModel } from '../../../../../shared/ai-management';
 
@@ -22,26 +26,7 @@ function authHeaders(protocol: AiProtocol, apiKey: string): Record<string, strin
   return { authorization: `Bearer ${apiKey}` };
 }
 
-function modelRequest(config: AiProbeConfig): { path: string; body: unknown } {
-  const { prompt, maxOutputTokens } = config.request ?? DEFAULT_AI_REQUEST;
-  const messages = [{ role: 'user', content: prompt }];
-  const body = (defaults: Record<string, unknown>, controlled: Record<string, unknown>) => mergeAiBody(mergeAiBody(defaults, config.request?.body ?? {}), controlled);
-  switch (config.protocol) {
-    case 'openai_responses': return { path: 'responses', body: body({ input: prompt }, { model: config.model, max_output_tokens: maxOutputTokens, stream: false, store: false }) };
-    case 'anthropic': return { path: 'messages', body: body({ messages }, { model: config.model, max_tokens: maxOutputTokens, stream: false }) };
-    case 'gemini': return { path: `models/${encodeURIComponent(config.model)}:generateContent`, body: body({ contents: [{ role: 'user', parts: [{ text: prompt }] }] }, { generationConfig: { maxOutputTokens } }) };
-    case 'openai': {
-      const payload = body({ messages }, { model: config.model, max_tokens: maxOutputTokens, stream: false });
-      if (Object.hasOwn(config.request?.body ?? {}, 'max_completion_tokens')) {
-        delete payload.max_tokens;
-        payload.max_completion_tokens = maxOutputTokens;
-      }
-      return { path: 'chat/completions', body: payload };
-    }
-  }
-}
-
-export interface AiProbeResult {
+export interface AiProbeResult extends AiPerformance {
   outcome: AiProbeOutcome;
   statusCode: number;
   latencyMs: number;
@@ -50,17 +35,20 @@ export interface AiProbeResult {
 
 export async function probeAiModel(config: AiProbeConfig, budget?: ExternalRequestBudget): Promise<AiProbeResult> {
   const start = Date.now();
+  const options = config.request ?? DEFAULT_AI_REQUEST;
+  let metrics = aiPerformance(options);
   let retryAfterSec = 0;
-  const result = (outcome: AiProbeOutcome, statusCode = 0): AiProbeResult => ({ outcome, statusCode, latencyMs: Date.now() - start, ...(retryAfterSec ? { retryAfterSec } : {}) });
+  const result = (outcome: AiProbeOutcome, statusCode = 0): AiProbeResult => ({ ...metrics, outcome, statusCode, latencyMs: Date.now() - start, ...(retryAfterSec ? { retryAfterSec } : {}) });
   let target: URL;
   let request: ReturnType<typeof modelRequest>;
   try {
     target = aiBaseUrl(config.baseUrl);
-    if (!parseAiHeaders(config.headers ?? {}) || !parseAiRequest(config.request ?? DEFAULT_AI_REQUEST)) return result('invalid_config');
+    if (!parseAiHeaders(config.headers ?? {}) || !parseAiRequest(options) || aiCheckError({ ...options }, config.protocol)) return result('invalid_config');
     if (!['http:', 'https:'].includes(target.protocol) || target.username || target.password || target.search || target.hash ||
         !isAiProtocol(config.protocol) || !config.apiKey.trim() || !validAiModelId(config.protocol, config.model) || !Number.isInteger(config.timeoutMs) || config.timeoutMs <= 0) return result('invalid_config');
     request = modelRequest(config);
     target.pathname = `${target.pathname}${target.pathname.endsWith('/') ? '' : '/'}${request.path}`;
+    if (request.sse) target.searchParams.set('alt', 'sse');
   } catch {
     return result('invalid_config');
   }
@@ -81,13 +69,36 @@ export async function probeAiModel(config: AiProbeConfig, budget?: ExternalReque
       await response.body?.cancel().catch(() => {});
       return result(classifyAiResponse(response.status,null),response.status);
     }
-    const read = await readCapped(response, 65536);
+    if (options.stream && response.ok) {
+      const stream = new AiStream(config.protocol, options), reader = response.body?.getReader();
+      if (!reader || (response.headers.get('content-type') ?? '').split(';')[0].trim().toLowerCase() !== 'text/event-stream') {
+        await reader?.cancel().catch(() => {}); return result('stream_interrupted', response.status);
+      }
+      const decoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: false }), sse = new AiSseDecoder((event, data) => stream.event(event, data, Date.now() - start));
+      let bytes = 0;
+      try {
+        while (!stream.done && !stream.failed) {
+          const chunk = await reader.read();
+          if (chunk.done) { sse.push(decoder.decode()); break; }
+          const remaining = 2 * 1024 * 1024 - bytes;
+          bytes += chunk.value.byteLength;
+          sse.push(decoder.decode(chunk.value.subarray(0, remaining), { stream: true }));
+          if (!stream.done && bytes > 2 * 1024 * 1024) { stream.failed = true; break; }
+        }
+      } catch { stream.failed = true; }
+      finally { await reader.cancel().catch(() => {}); reader.releaseLock(); }
+      const parsed = stream.result(); metrics = aiPerformance(parsed);
+      return result(parsed.outcome, response.status);
+    }
+    const read = await readCapped(response, options.checkType === 'embeddings' && response.ok ? 2 * 1024 * 1024 : 65536);
     if (response.status === 429 && (read.error || read.truncated)) return result('rate_limit_or_quota',response.status);
     if (read.error) return result(isTimeoutAbort(read.error) ? 'timeout' : 'network_error', response.status);
     if (read.truncated) return result('invalid_response', response.status);
     let body: unknown;
     try { body = JSON.parse(read.body); } catch { body = null; }
-    return result(classifyAiResponse(response.status, body, config.protocol, config.request?.expectedText), response.status);
+    metrics = { ...metrics, ...aiUsage(body, config.protocol) };
+    if (options.checkType === 'embeddings' && response.ok) metrics.outputTokens = 0;
+    return result(aiCheckResponse(response.status, body, config.protocol, options), response.status);
   } catch (error) {
     if (error instanceof ExternalBudgetExceeded) throw error;
     if (isWorkerCapacityError(error)) throw new ExternalBudgetExceeded();

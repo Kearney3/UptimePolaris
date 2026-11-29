@@ -2,6 +2,7 @@ import { navFor } from './layout/nav';
 
 export const ADMIN_PAGE_LOADERS = {
   monitors: () => import('./monitors/MonitorsPage').then((module) => ({ default: module.MonitorsPage })),
+  incidents: () => import('./incidents/IncidentsPage').then((module) => ({ default: module.IncidentsPage })),
   agents: () => import('./agents/AgentsPage').then((module) => ({ default: module.AgentsPage })),
   ai: () => import('./ai/AiPage').then((module) => ({ default: module.AiPage })),
   subscriptions: () => import('./subscriptions/SubscriptionsPage').then(module => ({ default: module.SubscriptionsPage })),
@@ -13,6 +14,7 @@ export const ADMIN_PAGE_LOADERS = {
 
 const PAGE_BY_HREF: Record<string, keyof typeof ADMIN_PAGE_LOADERS> = {
   '/admin': 'monitors',
+  '/admin/incidents': 'incidents',
   '/admin/agents': 'agents',
   '/admin/ai': 'ai',
   '/admin/subscriptions': 'subscriptions',

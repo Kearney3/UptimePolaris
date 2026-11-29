@@ -1,4 +1,5 @@
 import type { AiDayStat, AiHistoryPoint, AiModel, AiModelLive, AiRecentCheck, AiSkipReason } from './ai-management';
+import { aiPerformance } from './ai-check';
 
 export interface AiRuntimeEntry extends AiHistoryPoint {
   recent: AiRecentCheck[];
@@ -31,7 +32,7 @@ export function aiEntry(model: Pick<AiModel, 'revision'>, channelRevision: strin
 }
 export function aiLive(model: Pick<AiModel, 'revision' | 'enabled' | 'intervalSec'>, channelRevision: string, previous: AiRuntimeEntry | undefined, now: number, available = true): AiModelLive {
   const entry = aiEntry(model, channelRevision, previous), changed = Boolean(previous && (previous.revision !== model.revision || previous.channelRevision !== channelRevision));
-  return { checkedAt: entry.checkedAt || null, outcome: entry.checkedAt ? entry.outcome : null, latencyMs: entry.checkedAt ? entry.latencyMs : null,
+  return { ...aiPerformance(entry), checkedAt: entry.checkedAt || null, outcome: entry.checkedAt ? entry.outcome : null, latencyMs: entry.checkedAt ? entry.latencyMs : null,
     statusCode: entry.statusCode, revision: model.revision, channelRevision, runId: entry.runId || null, nextCheckAt: entry.nextCheckAt,
     lastAttemptAt: entry.lastAttemptAt || null, skipReason: available ? entry.skipReason : 'runtime_unavailable',
     freshness: !model.enabled ? 'paused' : changed ? 'configuration_changed' : !entry.checkedAt ? 'never_checked' : now > entry.checkedAt + model.intervalSec * 2 ? 'stale' : 'current',
@@ -43,7 +44,7 @@ export function recordAiObservation(entry: AiRuntimeEntry, point: AiHistoryPoint
   const closed = entry.day && entry.day.date !== date ? aiDay(entry.day) : null;
   if (!entry.day || entry.day.date !== date) entry.day = { date, total: 0, ok: 0, latencyTotalMs: 0 };
   Object.assign(entry, point, { lastAttemptAt: point.checkedAt, nextCheckAt: point.checkedAt + intervalSec, skipReason: null });
-  entry.recent = [...(entry.recent ?? []), { checkedAt: point.checkedAt, outcome: point.outcome, latencyMs: point.latencyMs, statusCode: point.statusCode }].slice(-60);
+  entry.recent = [...(entry.recent ?? []), { ...aiPerformance(point), checkedAt: point.checkedAt, outcome: point.outcome, latencyMs: point.latencyMs, statusCode: point.statusCode }].slice(-60);
   entry.total++; entry.day.total++; entry.day.latencyTotalMs += point.latencyMs;
   if (point.outcome === 'ok') { entry.ok++; entry.day.ok++; entry.consecutiveFailures = 0; entry.settled = 'up'; }
   else { entry.consecutiveFailures++; if (entry.consecutiveFailures >= Math.max(1, failuresRequired)) entry.settled = 'down'; }

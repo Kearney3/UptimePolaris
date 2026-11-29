@@ -10,7 +10,7 @@ import { SubscriptionStore } from '../subscriptions/store';
 import { ExternalRequestBudget } from '../http/request-budget';
 import { commitTickWrites } from '../jobs/tick-commit';
 import { loadQueue, queueWrite, taskKey } from './control';
-export const queueEligible = (monitor: Monitor) => Boolean(monitor.active && (monitor.type === 'http' || monitor.type === 'tcp') && monitorProbeSource(monitor).type === 'worker');
+export const queueEligible = (monitor: Monitor) => Boolean(monitor.active && (monitor.type === 'http' || monitor.type === 'http_chain' || monitor.type === 'tcp') && monitorProbeSource(monitor).type === 'worker');
 export async function enqueueDueChecks(env: Env, now: number, owner: string, ensure: () => Promise<void>, budget: ExternalRequestBudget): Promise<void> {
   let snapshot = await loadQueue(env);
   if (!snapshot.state.enabled)

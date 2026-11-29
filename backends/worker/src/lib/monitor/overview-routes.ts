@@ -1,4 +1,5 @@
 import { isActiveProbeType } from '../../../../../shared/probe-capabilities';
+import { middlewareMonitorView } from '../../../../../shared/middleware';
 /** 控制台总览与事件列表接口。 / Console overview and event list endpoints. */
 export const overviewRoutes = new Hono<{ Bindings: Env }>();
 
@@ -73,7 +74,7 @@ overviewRoutes.get('/api/overview', async (c) => {
     // st === null 表示从未检查，暂不计入任何类别。
 
     return {
-      ...m,
+      ...middlewareMonitorView(m),
       st,
       msg: entry?.msg ?? '',
       v: entry?.v ?? 0,

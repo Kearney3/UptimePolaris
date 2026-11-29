@@ -1,5 +1,8 @@
+import type { MonitorAlertOptions } from '../../../shared/monitor-alerts';
+import type { MultiProbeOptions } from '../../../shared/monitor-consensus';
+
 /** Network checks are active; Push and machine readings arrive from clients. / 网络检查主动执行；Push 和机器指标由客户端上报。 */
-export type MonitorType = import('../../../shared/probe-capabilities').ActiveProbeType | 'push' | 'agent';
+export type MonitorType = import('../../../shared/probe-capabilities').ActiveProbeType | 'http_chain' | 'push' | 'agent' | import('../../../shared/middleware').MiddlewareType;
 
 /** A configured check. `target` is interpreted per type. / 已配置的检查；`target` 的含义取决于类型。 */
 export interface Monitor {
@@ -157,7 +160,7 @@ export interface MonitorTag {
 }
 
 /** Option shapes shared by API validation and probe readers. / API 验证和探测器读取共用的选项结构。 */
-export interface HttpOptions {
+export interface HttpOptions extends MonitorAlertOptions, MultiProbeOptions {
   headers?: Record<string, string>;
   body?: string;
   auth?: { type: 'basic' | 'bearer'; username?: string; password?: string; token?: string };
@@ -168,7 +171,7 @@ export interface HttpOptions {
   maxLatencyMs?: number;
   check_source?: ProbeSource;
 }
-export interface TcpOptions {
+export interface TcpOptions extends MonitorAlertOptions, MultiProbeOptions {
   /** Bytes to write immediately after connecting, e.g. Redis PING. / 连接后立即发送的字节，例如 Redis PING。 */
   send?: string;
   /** Substring the response must contain, e.g. "SSH-2.0" or "+PONG". / 响应必须包含的子串，例如 "SSH-2.0" 或 "+PONG"。 */
@@ -183,11 +186,11 @@ export interface DnsOptions {
   /** DoH endpoint. Defaults to DEFAULT_DOH_RESOLVER. / DoH 端点，默认为 DEFAULT_DOH_RESOLVER。 */
   resolver?: string;
 }
-export interface PushOptions {
+export interface PushOptions extends MonitorAlertOptions {
   // Push uses the interval and token columns.
   // Push 使用 interval 和 token 列。
 }
-export interface AgentOptions {
+export interface AgentOptions extends MonitorAlertOptions {
   alerts?: {
     cpu?: ResourceThreshold;
     memory?: ResourceThreshold;
@@ -209,6 +212,14 @@ export interface ResourceThreshold {
 
 /** Primary options by monitor type; DNS options are a nested add-on block. / 各监控类型的主要选项；DNS 选项位于嵌套的附加配置中。 */
 export interface OptionsByType {
+  redis: import('../../../shared/middleware').MiddlewareOptions;
+  postgres: import('../../../shared/middleware').MiddlewareOptions;
+  mysql: import('../../../shared/middleware').MiddlewareOptions;
+  grpc: import('../../../shared/middleware').MiddlewareOptions;
+  smtp: import('../../../shared/middleware').MiddlewareOptions;
+  imap: import('../../../shared/middleware').MiddlewareOptions;
+  mqtt: import('../../../shared/middleware').MiddlewareOptions;
+  http_chain: import('../../../shared/http-chain').HttpChainOptions;
   http: HttpOptions;
   tcp: TcpOptions;
   push: PushOptions;
@@ -291,6 +302,8 @@ export interface DnsAddonReading {
  * 单个监控的实时状态。所有监控共用一条 D1 行；结构保持扁平且精简，降低 JSON 重写成本。
  */
 export interface LiveEntry {
+  consensus_round?: number;
+  consensus_version?: string;
   /** Overall verdict: DOWN, WARN, PENDING, or UP. / 总体结果：DOWN、WARN、PENDING 或 UP。 */
   st: Status;
   /** unix seconds of the last completed check / 最近完成检查的 Unix 秒数 */
@@ -302,13 +315,16 @@ export interface LiveEntry {
   msg: string;
   /** consecutive failures, for retry/notification logic / 连续失败次数，用于重试和通知逻辑 */
   fails: number;
+  successes?: number;
+  alert_observed_at?: number;
+  last_alert_at?: number;
   source_available?: boolean;
   /** unix seconds of the last observation the agent actually completed. / Agent 实际完成的最近观测的 Unix 秒数。 */
   source_last_observed_at?: number;
   source_run_id?: string;
   /** Last non-PENDING status, used when retrying resolves or confirms. / 最近的非 PENDING 状态，用于重试恢复或确认故障时。 */
   stable_st?: 0 | 1 | 2;
-  /** An abnormal status whose notification was held during maintenance. / 维护期间被暂缓通知的异常状态。 */
+  /** A fault notification held by maintenance or an ancestor outage. / 维护或祖先故障期间暂缓的故障通知。 */
   alert_pending?: boolean;
   /** present only when the monitor has check_ssl on / 仅在监控启用 check_ssl 时存在 */
   ssl?: AddonReading;

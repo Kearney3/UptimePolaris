@@ -1,4 +1,4 @@
-import { Activity, BellRing, Bot, Folder, Palette, Rss, Server, Settings, type LucideIcon } from 'lucide-react';
+import { Activity, BellRing, Bot, Folder, Megaphone, Palette, Rss, Server, Settings, type LucideIcon } from 'lucide-react';
 import type { Hue } from '../../types/tone';
 
 export interface NavEntry {
@@ -35,8 +35,6 @@ export interface NavEntry {
  */
 export const NAV: NavEntry[] = [
   { href: '/admin', icon: Activity, labelKey: 'nav.monitors', section: 'monitor', hue: 'primary' },
-  { href: '/admin/ai', icon: Bot, labelKey: 'nav.ai', section: 'monitor', hue: 'violet' },
-  { href: '/admin/subscriptions', icon: Rss, labelKey: 'nav.subscriptions', section: 'monitor', hue: 'cyan' },
   {
     href: '/admin/agents',
     icon: Server,
@@ -44,7 +42,10 @@ export const NAV: NavEntry[] = [
     section: 'monitor',
     hue: 'cyan',
   },
-  { href: '/admin/groups', icon: Folder, labelKey: 'nav.groups', section: 'monitor', hue: 'indigo' },
+  { href: '/admin/ai', icon: Bot, labelKey: 'nav.ai', section: 'monitor', hue: 'violet' },
+  { href: '/admin/subscriptions', icon: Rss, labelKey: 'nav.subscriptions', section: 'monitor', hue: 'cyan' },
+  { href: '/admin/incidents', icon: Megaphone, labelKey: 'nav.incidents', section: 'configure', hue: 'amber' },
+  { href: '/admin/groups', icon: Folder, labelKey: 'nav.groups', section: 'configure', hue: 'indigo' },
   { href: '/admin/notifications', icon: BellRing, labelKey: 'nav.notifications', section: 'configure', hue: 'violet' },
   { href: '/admin/themes', icon: Palette, labelKey: 'nav.themes', section: 'configure', hue: 'pink' },
   { href: '/admin/settings', icon: Settings, labelKey: 'nav.settings', section: 'configure', hue: 'default' },

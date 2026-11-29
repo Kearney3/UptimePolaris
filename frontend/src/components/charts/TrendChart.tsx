@@ -52,6 +52,7 @@ export function TrendChart({
   formatTip,
   bands = [],
   height = 220,
+  yAxisWidth = 52,
   domain,
 }: {
   data: TrendPoint[];
@@ -63,6 +64,7 @@ export function TrendChart({
   formatTip?: (t: number) => string;
   bands?: Array<{ x1: number; x2: number }>;
   height?: number;
+  yAxisWidth?: number;
   domain?: [number | 'auto' | 'dataMin', number | 'auto' | 'dataMax'];
 }) {
   const { resolvedTheme } = useTheme();
@@ -81,7 +83,7 @@ export function TrendChart({
       }}
     >
       <ResponsiveContainer width="100%" height="100%">
-        <AreaChart data={data} margin={{ top: 8, right: 4, bottom: 0, left: 0 }} aria-label={label}>
+        <AreaChart data={data} margin={{ top: 8, right: 4, bottom: 0, left: 4 }} aria-label={label}>
           <defs>
             <linearGradient id={gradient} x1="0" y1="0" x2="0" y2="1">
               <stop offset="0%" stopColor={palette.accent} stopOpacity={0.18} />
@@ -111,7 +113,7 @@ export function TrendChart({
             tickMargin={8}
           />
           <YAxis
-            width={52}
+            width={yAxisWidth}
             tickFormatter={format}
             tickLine={false}
             axisLine={false}

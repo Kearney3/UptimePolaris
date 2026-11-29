@@ -22,6 +22,8 @@ export async function testDataMigration(url) {
   local.exec("INSERT INTO agents(id,name,token,created_at,updated_at) VALUES('machine','Machine','machine-token',100,100)");
   local.exec("INSERT INTO monitors(id,num_id,name,type,target,agent_id,is_public,created_at,updated_at) VALUES('private',1,'Private monitor','agent','','machine',0,100,100)");
   local.exec("INSERT INTO machine_live(agent_id,cpu_usage,updated_at) VALUES('machine',42,100)");
+  local.exec("INSERT INTO incidents VALUES('migration-incident','Migration incident','resolved','minor',1,'[]',100,200,200)");
+  local.exec("INSERT INTO incident_updates VALUES('migration-update','migration-incident','resolved','Restored',200)");
   const avatarId = 'external-avatar:external:cloudflare-access:migration-user';
   const avatarJson = JSON.stringify({ data_url: 'data:image/png;base64,AQID', version: 'migration-avatar' });
   const liveJson = JSON.stringify({ private: { status: 'up', ts: 100 } });
@@ -57,6 +59,9 @@ export async function testDataMigration(url) {
     assert.equal((await target`SELECT cpu_usage FROM machine_live WHERE agent_id='machine'`)[0].cpu_usage, 42);
     assert.equal((await target`SELECT json FROM live_state WHERE id=${avatarId}`)[0].json, avatarJson);
     assert.equal((await target`SELECT json FROM live_state WHERE id='all'`)[0].json, liveJson);
+    assert.equal((await target`SELECT resolved_at FROM incidents WHERE id='migration-incident'`)[0].resolved_at, '200');
+    assert.equal((await target`SELECT message FROM incident_updates WHERE incident_id='migration-incident'`)[0].message, 'Restored');
+    await target`DELETE FROM incidents`;
     await target`DELETE FROM monitors`;
     await target`DELETE FROM agents`;
     await target`DELETE FROM site_icon`;

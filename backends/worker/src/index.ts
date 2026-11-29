@@ -89,6 +89,7 @@ async function handleDatabaseRequest(request: Request, env: Env, ctx: ExecutionC
 
   if (path.startsWith('/agent/')) return new Response('Not found', { status: 404 });
 
+  if (path === '/metrics') return api.fetch(request, env, ctx);
   const page = await handlePageRequest(request, env);
   if (page) return page;
   if ((request.method === 'GET' || request.method === 'HEAD') && path !== '/api' && !path.startsWith('/api/')) {

@@ -40,7 +40,7 @@ export function setupRequiredResponse(request: Request, error = 'setup_required'
   if (isSetupEndpoint(request.method, path)) return null;
   if (request.method === 'GET' || request.method === 'HEAD') {
     if (path === '/setup' || path === '/setup/' || isSetupAsset(path)) return null;
-    if (path !== '/api' && !path.startsWith('/api/')) {
+    if (path !== '/metrics' && path !== '/api' && !path.startsWith('/api/')) {
       return new Response(null, { status: 302, headers: { location: '/setup', 'cache-control': 'no-store' } });
     }
   }

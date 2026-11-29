@@ -4,6 +4,9 @@ import type { DBAdapter } from '../db/adapter';
 import { decryptAiCredential, decryptAiHeaders, encryptAiCredential } from './credentials';
 import { AiError } from './validation';
 import { aiEntry, aiLive, emptyAiRuntime, type AiRuntimeState } from '../../../../../shared/ai-runtime';
+import { aiCheckError, aiPerformance } from '../../../../../shared/ai-check';
+import { estimateAiMonthlyCost } from '../../../../../shared/ai-cost';
+import { sameAiRequest, type AiRequestOptions } from '../../../../../shared/ai-request';
 
 export interface ChannelRow {
   id: string; name: string; base_url: string; protocol: AiProtocol; credential_ciphertext: string;
@@ -16,6 +19,7 @@ interface ModelRow {
   id: string; channel_id: string; name: string; model_id: string; interval_sec: number; timeout_ms: number;
   enabled: number; is_public: number; revision: string; check_revision: string; created_at: number; updated_at: number;
   request_json: string;
+  input_price_per_million: number | null; output_price_per_million: number | null;
 }
 
 export function channelView(row: ChannelRow): AiChannel {
@@ -24,11 +28,13 @@ export function channelView(row: ChannelRow): AiChannel {
 }
 function modelView(row: ModelRow & { channel_name: string }, channelRevision: string, state: AiRuntimeState, available: boolean): AiModel {
   const probe = { revision: row.check_revision, enabled: Boolean(row.enabled), intervalSec: row.interval_sec };
+  const request: AiRequestOptions = JSON.parse(row.request_json), recent = aiEntry(probe, channelRevision, state.models[row.id]).recent.map(point => ({ ...point, ...aiPerformance(point) }));
+  const pricing = { inputPricePerMillion: row.input_price_per_million, outputPricePerMillion: row.output_price_per_million };
   return { id: row.id, channelId: row.channel_id, channelName: row.channel_name, name: row.name, modelId: row.model_id, intervalSec: row.interval_sec,
     timeoutMs: row.timeout_ms, enabled: Boolean(row.enabled), isPublic: Boolean(row.is_public), revision: row.revision,
-    createdAt: Number(row.created_at), updatedAt: Number(row.updated_at), request: JSON.parse(row.request_json),
-    live: aiLive(probe, channelRevision, state.models[row.id], Math.floor(Date.now()/1000), available),
-    recent: aiEntry(probe, channelRevision, state.models[row.id]).recent };
+    createdAt: Number(row.created_at), updatedAt: Number(row.updated_at), request, checkType: request.checkType ?? 'chat', stream: request.stream ?? false,
+    ...pricing, costEstimate: estimateAiMonthlyCost({ ...pricing, ...probe, request }, recent),
+    live: { ...aiLive(probe, channelRevision, state.models[row.id], Math.floor(Date.now()/1000), available), checkType: request.checkType ?? 'chat', stream: request.stream ?? false }, recent };
 }
 
 async function channelCheckChanged(previous: ChannelRow, input: AiChannelInput, material: string): Promise<boolean> {
@@ -93,9 +99,10 @@ export class AiStore {
   async saveChannel(input: AiChannelInput, material: string, id?: string, revision?: string): Promise<AiChannel> {
     const previous = id ? await this.channel(id) : undefined;
     if (previous && previous.revision !== revision) throw new AiError('revision_conflict', 409);
-    if (previous && input.protocol === 'gemini') {
-      const models = await this.db.query<{ model_id: string }>(this.sql('SELECT model_id FROM ai_models WHERE channel_id=?'), [previous.id]);
+    if (previous) {
+      const models = await this.db.query<{ model_id: string; request_json: string }>(this.sql('SELECT model_id,request_json FROM ai_models WHERE channel_id=?'), [previous.id]);
       if (models.some(model => !validAiModelId(input.protocol, model.model_id))) throw new AiError('invalid_ai_model_id');
+      for (const model of models) { const error = aiCheckError(JSON.parse(model.request_json), input.protocol); if (error) throw new AiError(error); }
     }
     id ??= crypto.randomUUID();
     const ciphertext = input.apiKey === undefined ? previous!.credential_ciphertext : await encryptAiCredential(input.apiKey, id, material);
@@ -121,15 +128,18 @@ export class AiStore {
     const channel = await this.channel(input.channelId);
     if (!validAiModelId(channel.protocol, input.modelId)) throw new AiError('invalid_ai_model_id');
     const request = input.request ?? previous?.request ?? { prompt: 'Reply OK.', maxOutputTokens: 64, expectedText: '' };
+    const error = aiCheckError({ ...request }, channel.protocol); if (error) throw new AiError(error);
+    const inputPrice = input.inputPricePerMillion === undefined ? previous?.inputPricePerMillion ?? null : input.inputPricePerMillion;
+    const outputPrice = input.outputPricePerMillion === undefined ? previous?.outputPricePerMillion ?? null : input.outputPricePerMillion;
     id ??= crypto.randomUUID();
     const now = Math.floor(Date.now() / 1000), next = crypto.randomUUID();
     const changed = !previous || previous.channelId !== input.channelId || previous.modelId !== input.modelId || previous.intervalSec !== input.intervalSec || previous.timeoutMs !== input.timeoutMs ||
-      previous.request.prompt !== request.prompt || previous.request.maxOutputTokens !== request.maxOutputTokens || previous.request.expectedText !== request.expectedText || JSON.stringify(previous.request.body ?? {}) !== JSON.stringify(request.body ?? {});
+      !sameAiRequest(previous.request, request);
     const checkRevision = previous && !changed ? previous.live.revision : next;
-    const params = [input.channelId, input.name, input.modelId, input.intervalSec, input.timeoutMs, Number(input.enabled), Number(input.isPublic), JSON.stringify(request), next, checkRevision, now];
+    const params = [input.channelId, input.name, input.modelId, input.intervalSec, input.timeoutMs, Number(input.enabled), Number(input.isPublic), JSON.stringify(request), inputPrice, outputPrice, next, checkRevision, now];
     const result = previous
-      ? await this.db.execute(this.sql('UPDATE ai_models SET channel_id=?,name=?,model_id=?,interval_sec=?,timeout_ms=?,enabled=?,is_public=?,request_json=?,revision=?,check_revision=?,updated_at=? WHERE id=? AND revision=?'), [...params, id, revision])
-      : await this.db.execute(this.sql('INSERT INTO ai_models(channel_id,name,model_id,interval_sec,timeout_ms,enabled,is_public,request_json,revision,check_revision,updated_at,id,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)'), [...params, id, now]);
+      ? await this.db.execute(this.sql('UPDATE ai_models SET channel_id=?,name=?,model_id=?,interval_sec=?,timeout_ms=?,enabled=?,is_public=?,request_json=?,input_price_per_million=?,output_price_per_million=?,revision=?,check_revision=?,updated_at=? WHERE id=? AND revision=?'), [...params, id, revision])
+      : await this.db.execute(this.sql('INSERT INTO ai_models(channel_id,name,model_id,interval_sec,timeout_ms,enabled,is_public,request_json,input_price_per_million,output_price_per_million,revision,check_revision,updated_at,id,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)'), [...params, id, now]);
     if (result.rowsAffected !== 1) throw new AiError('revision_conflict', 409);
     return this.model(id);
   }

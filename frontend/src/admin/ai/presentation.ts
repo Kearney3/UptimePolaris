@@ -90,6 +90,8 @@ export function modelUpdate(model: AiModel, patch: Partial<Pick<AiModel, 'enable
     timeoutMs: model.timeoutMs,
     enabled: model.enabled,
     isPublic: model.isPublic,
+    ...(model.inputPricePerMillion !== undefined ? { inputPricePerMillion: model.inputPricePerMillion } : {}),
+    ...(model.outputPricePerMillion !== undefined ? { outputPricePerMillion: model.outputPricePerMillion } : {}),
     request: model.request,
     revision: model.revision,
     ...patch,

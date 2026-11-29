@@ -60,6 +60,9 @@ Cookie 按域名隔离（跨展示域名访问 `/admin` 需分别登录）。监
 - `/api/public/monitors`、`/api/public/monitors/:numId`、`/api/public/agent/detail/:numId`
 - `/api/public/servers`、`/api/public/servers/:id`、`/api/public/theme`、`/api/public/icon`、`/api/public/monitor-icon?id=:numId`
 - `/api/public/ai/models`、`/api/public/ai/models/:id`、`/api/public/subscriptions/items`、`/api/public/subscriptions/items/:id`
+- `/api/public/badge/status.svg`、`/api/public/badge/monitors/:numId.svg`（支持 `metric=status|uptime`、`style=flat|flat-square`、`label`）
+- `/api/public/incidents`、`/api/public/feed.rss`、`/api/public/feed.atom`（公开事件公告与 RSS/Atom 订阅源）
+- `GET /metrics`（开启 `metrics.enabled` 后使用只读 `metrics.token` 或管理 Bearer Token 访问，返回 Prometheus 文本格式）
 
 ```sh
 curl --fail-with-body 'https://status.example.com/api/public/status'
@@ -190,6 +193,7 @@ Only the administrator detail endpoint returns the top-level JSON string `contai
 
 ## 通知、设置与运维
 
+- **事件公告**：`GET / POST /api/admin/incidents`、`GET / PATCH / DELETE /api/admin/incidents/:id`、`POST /api/admin/incidents/:id/updates`（追加时间线更新）。
 - **通知**：`GET / POST /api/notifications`、`PUT / DELETE /:id`、`POST /:id/test`（校验返回体 `ok` 与 `error`；不存在时 Worker 返回 200 `ok:false`，Go 返回 404）、`POST /api/notifications/resolve`、`/stats`、`/deliveries`。
 - **设置与运维**：`GET / PUT /api/admin/settings`、`DELETE /:key`、`GET /api/admin/usage`、`GET /api/admin/version`（Worker，缓存 6 小时，`?refresh=1` 1 分钟）、`POST /api/cron/tick`、`/api/cron/sync`（执行实际任务，非健康检查）。
 
@@ -211,7 +215,7 @@ Management endpoints accept a session cookie or Bearer token (`ADMIN_TOKEN` on W
 ### Public, presentation, and themes
 
 - `GET /api/capabilities` exposes runtime, probe sources, monitor types, limits, and theme support.
-- Public GET routes: `/api/public/health`, `/api/public/status`, `/api/public/status/detail`, `/api/public/config`, `/api/public/maintenance` (`no-store`), `/api/public/monitors`, `/api/public/monitors/:numId`, `/api/public/agent/detail/:numId`, `/api/public/servers`, `/api/public/servers/:id` (`404` when machine page disabled), `/api/public/theme`, `/api/public/icon`, `/api/public/monitor-icon?id=:numId`, `/api/public/ai/models`, `/api/public/ai/models/:id`, `/api/public/subscriptions/items`, `/api/public/subscriptions/items/:id`. Status codes: `0` DOWN, `1` UP, `2` WARN, `4` PENDING (`ping: null` when absent). Uncollected Agent metrics (`load.*`, `connections.*`, `process`) are `null`. Worker history carries `history_status` and `history_sampled`.
+- Public GET routes: `/api/public/health`, `/api/public/status`, `/api/public/status/detail`, `/api/public/config`, `/api/public/maintenance` (`no-store`), `/api/public/monitors`, `/api/public/monitors/:numId`, `/api/public/agent/detail/:numId`, `/api/public/servers`, `/api/public/servers/:id` (`404` when machine page disabled), `/api/public/theme`, `/api/public/icon`, `/api/public/monitor-icon?id=:numId`, `/api/public/ai/models`, `/api/public/ai/models/:id`, `/api/public/subscriptions/items`, `/api/public/subscriptions/items/:id`, `/api/public/badge/status.svg`, `/api/public/badge/monitors/:numId.svg`, `/api/public/incidents`, `/api/public/feed.rss`, `/api/public/feed.atom`. When `metrics.enabled` is on, `GET /metrics` exports Prometheus metrics with a read-only `metrics.token` (or admin) Bearer token. Status codes: `0` DOWN, `1` UP, `2` WARN, `4` PENDING (`ping: null` when absent). Uncollected Agent metrics (`load.*`, `connections.*`, `process`) are `null`. Worker history carries `history_status` and `history_sampled`.
 - Presentation & themes: `GET / PUT /api/admin/presentation` (`revision` concurrency, `409 presentation_conflict`; `headCode` ≤16 KiB, `contentHtml` ≤32 KiB); `GET /api/themes`, `POST /api/themes/install`, `GET /api/themes/:short/preview`, `GET /api/themes/:short/update-check`, `DELETE /api/themes/:short`.
 
 ### Monitors, Push, and AI
@@ -233,6 +237,7 @@ Omitted or `null` arrays leave stored readings unchanged; `[]` clears them. Exis
 
 ### Notifications, settings, ops, and errors
 
+- Incidents: `GET / POST /api/admin/incidents`, `GET / PATCH / DELETE /api/admin/incidents/:id`, `POST /api/admin/incidents/:id/updates`.
 - Notifications: `GET / POST /api/notifications`, `PUT / DELETE /:id`, `POST /:id/test` (check `ok` and `error`), `POST /api/notifications/resolve`, `/stats`, `/deliveries`.
 - Settings & ops: `GET / PUT /api/admin/settings`, `DELETE /:key`, `GET /api/admin/usage`, `GET /api/admin/version` (Worker), `POST /api/cron/tick`, `/api/cron/sync`.
 - Error codes (`{ "error": "<code>" }`): `400` bad input, `401` auth error, `403` forbidden/disabled, `404` missing/private, `405` wrong method, `409` conflict, `413`/`415` size/type, `429` rate limit, `5xx` server error.

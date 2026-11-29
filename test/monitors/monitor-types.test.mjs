@@ -926,7 +926,11 @@ const readJson = async (res) => ({ status: res.status, body: await res.json() })
   eq('the stored type changed', afterFlip.type, 'push');
   eq('and the inherited URL is cleared from the row', afterFlip.target, '');
 
+  eq('a converted Push stays hidden before its first heartbeat', (await publicDetail()).status, 404);
+  const firstPush = await readJson(await post(`/api/public/push/${secretHttp.body.id}`, {}, 'POST', { authorization: `Bearer ${toPush.body.push_token}` }));
+  eq('the converted Push accepts its first heartbeat', firstPush.status, 200);
   const publicPush = await publicDetail();
+  eq('the converted Push is public after its first heartbeat', publicPush.status, 200);
   eq('the public DTO no longer carries the old target', publicPush.body.target, '');
   const publicJson = JSON.stringify(publicPush.body);
   check('no part of the secret URL reaches the public DTO', !publicJson.includes('SECRET123'), publicJson);

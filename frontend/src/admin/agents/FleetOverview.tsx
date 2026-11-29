@@ -555,33 +555,31 @@ export function FleetInsights({ agents, onOpen }: { agents: FleetAgent[]; onOpen
     [agents],
   );
 
-  const widest = Math.max(1, ...regions.map((row) => row.total));
-
   return (
     <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
       <section className="polaris-card p-5">
         <PanelHeader icon={<Earth />} title={t('regionTitle')} description={t('regionHint')} className="mb-3" />
         <ul className="flex flex-col">
-          {regions.slice(0, 6).map((row) => (
-            <li key={row.code ?? 'unknown'} className="flex items-center gap-3 rounded-lg px-1.5 py-2">
-              <CountryFlag code={row.code} size={18} />
-              <span className="w-28 shrink-0 truncate text-[13px] text-[var(--polaris-ink)]">{row.name}</span>
-              <div className="flex h-1.5 flex-1 gap-[2px] overflow-hidden rounded-full bg-[var(--polaris-rail-empty)]">
-                {row.online > 0 ? (
-                  <span className="h-full rounded-l-full bg-[var(--polaris-rail-up)]" style={{ width: `${(row.online / widest) * 100}%` }} />
-                ) : null}
-                {row.total - row.online > 0 ? (
-                  <span
-                    className={clsx('h-full bg-default-300', row.online === 0 && 'rounded-l-full')}
-                    style={{ width: `${((row.total - row.online) / widest) * 100}%` }}
-                  />
-                ) : null}
-              </div>
-              <span className="polaris-num w-14 shrink-0 text-right text-[12px] text-[var(--polaris-ink-4)]">
-                <span className="font-semibold text-[var(--polaris-ink)]">{row.online}</span> / {row.total}
-              </span>
-            </li>
-          ))}
+          {regions.slice(0, 6).map((row) => {
+            const onlinePct = row.total > 0 ? (row.online / row.total) * 100 : 0;
+            return (
+              <li key={row.code ?? 'unknown'} className="flex items-center gap-3 rounded-lg px-1.5 py-2">
+                <CountryFlag code={row.code} size={18} />
+                <span className="w-28 shrink-0 truncate text-[13px] text-[var(--polaris-ink)]">{row.name}</span>
+                <div className="flex h-1.5 flex-1 overflow-hidden rounded-full bg-[var(--polaris-rail-empty)]">
+                  {row.online > 0 ? (
+                    <span
+                      className={clsx('h-full bg-[var(--polaris-rail-up)]', onlinePct >= 100 ? 'rounded-full' : 'rounded-l-full')}
+                      style={{ width: `${onlinePct}%` }}
+                    />
+                  ) : null}
+                </div>
+                <span className="polaris-num w-14 shrink-0 text-right text-[12px] text-[var(--polaris-ink-4)]">
+                  <span className="font-semibold text-[var(--polaris-ink)]">{row.online}</span> / {row.total}
+                </span>
+              </li>
+            );
+          })}
         </ul>
       </section>
 

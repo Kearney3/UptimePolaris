@@ -56,6 +56,8 @@ import { recordTickUsage } from '../settings/usage';
 import { commitTickWrites, TickLeaseLost, type TickWriteBatch } from './tick-commit';
 import { queueRouting } from '../queue/control';
 import { enqueueDueChecks } from '../queue/producer';
+import { loadMonitorAlertDependencies, monitorAlertPolicy, monitorParentSuppressesAlerts, settleMonitorReading, settledMonitorStatus } from '../monitor/alerts';
+import { multiProbeOptions, runConsensusRound } from '../monitor/consensus';
 
 /** Must stay at or below the 6-connection cap for simultaneous egress. / 必须不超过同时外发连接的 6 条上限。 */
 const CONCURRENCY = 6;
@@ -240,7 +242,7 @@ export async function runClaimedTick(env: Env, now: number, tickOwner: string, e
   // Cron 时间戳可能相差一秒。
   const DUE_TOLERANCE_SEC = 1;
   const due = monitors.filter((m) => {
-    if (m.type === 'push' || live[m.id]?.alert_pending && !maintenance.suppressed) return true;
+    if (multiProbeOptions(m) || m.type === 'push' || live[m.id]?.alert_pending && !maintenance.suppressed) return true;
     const last = live[m.id]?.ts ?? 0;
     return now - last >= m.interval_sec - DUE_TOLERANCE_SEC;
   });
@@ -250,11 +252,15 @@ export async function runClaimedTick(env: Env, now: number, tickOwner: string, e
    * Runs even when `due` is empty. / Agent 观测经 WebSocket 到达，在此并入实时状态和本分钟历史；`due` 为空也执行。
    */
   const agentDue = due.filter((m) => m.type === 'agent');
-  const candidateProbes = due.filter((m) => m.type !== 'agent').sort((a, b) => (live[a.id]?.ts ?? 0) - (live[b.id]?.ts ?? 0));
+  const consensusResults = new Map<string, Awaited<ReturnType<typeof runConsensusRound>>>();
+  for (const monitor of due.filter(m => multiProbeOptions(m))) {
+    consensusResults.set(monitor.id, await runConsensusRound(env, monitor, live[monitor.id], now, externalBudget));
+  }
+  const candidateProbes = due.filter((m) => m.type !== 'agent' && (!consensusResults.has(m.id) || consensusResults.get(m.id)!.fresh || consensusResults.get(m.id)!.status === PENDING)).sort((a, b) => (live[a.id]?.ts ?? 0) - (live[b.id]?.ts ?? 0));
   const agentProbeResults = new Map<string, Awaited<ReturnType<typeof latestAgentProbeObservation>>>();
   const sourceAvailability = new Map<string, boolean>();
   const agentSourceMonitors = monitors.filter((monitor) =>
-    isActiveProbeType(monitor.type) && monitorProbeSource(monitor).type === 'agent');
+    !multiProbeOptions(monitor) && isActiveProbeType(monitor.type) && monitorProbeSource(monitor).type === 'agent');
   for (const monitor of agentSourceMonitors) {
     const source = monitorProbeSource(monitor);
     if (source.type !== 'agent') continue;
@@ -264,7 +270,7 @@ export async function runClaimedTick(env: Env, now: number, tickOwner: string, e
       agentProbeResults.set(monitor.id, await latestAgentProbeObservation(env, monitor, live[monitor.id]?.ts ?? 0, now, live[monitor.id]?.ssl));
     }
   }
-  const probeDue = candidateProbes.filter((monitor) => monitorProbeSource(monitor).type === 'worker' || (agentProbeResults.has(monitor.id) && agentProbeResults.get(monitor.id) !== null));
+  const probeDue = candidateProbes.filter((monitor) => multiProbeOptions(monitor) || monitorProbeSource(monitor).type === 'worker' || (agentProbeResults.has(monitor.id) && agentProbeResults.get(monitor.id) !== null));
   const unknownSources = agentSourceMonitors.filter((monitor) =>
     sourceAvailability.get(monitor.id) !== true || due.includes(monitor) && agentProbeResults.get(monitor.id) == null);
 
@@ -277,6 +283,7 @@ export async function runClaimedTick(env: Env, now: number, tickOwner: string, e
       code: 0,
       msg: 'source unavailable',
       fails: 0,
+      stable_st: settledMonitorStatus(previous),
       source_available: false,
       ...(previous?.source_last_observed_at !== undefined ? { source_last_observed_at: previous.source_last_observed_at } : {}),
       ...(previous?.source_run_id ? { source_run_id: previous.source_run_id } : {}),
@@ -320,7 +327,7 @@ export async function runClaimedTick(env: Env, now: number, tickOwner: string, e
     await ensureOwned();
     const db = getDB(env);
     const agentAlertEvents = agentAlerts.map(agentAlertEvent);
-    const alertEvents = applyMaintenanceToAlerts(monitors, live, next, agentAlertEvents, maintenance.suppressed, now);
+    const alertEvents = applyMaintenanceToAlerts(monitors, live, next, agentAlertEvents, maintenance.suppressed, now, await loadMonitorAlertDependencies(env, monitors));
     const outbox = await prepareNotificationOutbox(env, alertEvents, Math.floor(Date.now() / 1000));
     const writes = [
       { sql: liveStateSQL[db.type].merge, params: ['all', JSON.stringify(next), Math.floor(Date.now() / 1000)] },
@@ -362,6 +369,8 @@ export async function runClaimedTick(env: Env, now: number, tickOwner: string, e
    * Push is pure and takes the same downstream path. / 主检查与附加检查同批等待，保证三者属于同一分钟；Push 走相同下游路径。
    */
   const results = await mapConcurrent(probeDue, CONCURRENCY, async (m) => {
+    const consensus = consensusResults.get(m.id);
+    if (consensus) return { primary: consensus.primary, addons: {} };
     if(options.beforeCheck&&!await options.beforeCheck(m))throw new ExternalBudgetExceeded();
     /** Catch add-on failure on its own promise: `Promise.all` would reject the monitor and discard a successful primary. / 附加失败单独捕获，避免 Promise.all 丢弃已成功的主观测。 */
     const [primary, addons] = await Promise.all([
@@ -441,19 +450,17 @@ export async function runClaimedTick(env: Env, now: number, tickOwner: string, e
     ...(live[monitorId]?.source_run_id ? { source_run_id: live[monitorId]!.source_run_id } : {}),
   });
 
-  const incompleteCheckEntry = (monitorId: string, reason: unknown): LiveEntry => {
-    const previous = live[monitorId];
-    const fails = (previous?.fails ?? 0) + 1;
-    const settled = fails >= maxRetries;
+  const incompleteCheckEntry = (monitor: Monitor, reason: unknown): LiveEntry => {
+    const previous = live[monitor.id];
+    const state = settleMonitorReading(DOWN, false, previous, monitorAlertPolicy(monitor, maxRetries));
     const detail = reason instanceof Error ? reason.message : String(reason);
     return {
-      st: settled ? DOWN : previous?.st ?? PENDING,
+      ...state,
+      st: state.st === PENDING ? previous?.st ?? PENDING : state.st,
       ts: nowSec,
       v: previous?.v ?? null,
       code: previous?.code ?? 0,
       msg: `${CHECK_INCOMPLETE_PREFIX}: ${detail}`.slice(0, 512),
-      fails,
-      ...(previous?.stable_st !== undefined ? { stable_st: previous.stable_st } : {}),
     };
   };
 
@@ -478,7 +485,7 @@ export async function runClaimedTick(env: Env, now: number, tickOwner: string, e
         continue;
       }
       console.error(JSON.stringify({ monitor: m.id, event: 'check_failed', err: String(r.reason) }));
-      const entry = incompleteCheckEntry(m.id, r.reason);
+      const entry = incompleteCheckEntry(m, r.reason);
       next[m.id] = preserveAvailability(entry, live[m.id]);
       /** Nothing measured: no heartbeat or history point, but a real transition still fires. / 没有实际测量：不写心跳和历史点，但真实状态变化仍触发。 */
       const transition = transitionWrites(env, m, live[m.id], entry, {}, nowSec, maxRetries);
@@ -499,7 +506,20 @@ export async function runClaimedTick(env: Env, now: number, tickOwner: string, e
       const observation = agentProbeResults.get(m.id);
       if (observation) consumedProbeRuns.push(observation.runId);
     }
-    const { entry, heartbeat } = buildReading(primary, addons, live[m.id], nowSec, { maxRetries: m.type === 'push' ? 0 : maxRetries, recordLatency: m.type !== 'push' });
+    const pushObservedAt = m.type === 'push' ? pushHeartbeats.get(m.id)?.ts : undefined;
+    const consensus = consensusResults.get(m.id);
+    const { entry, heartbeat } = buildReading(primary, addons, live[m.id], nowSec, {
+      ...monitorAlertPolicy(m, maxRetries), recordLatency: m.type !== 'push',
+      observationFresh: primary.status === DOWN || pushObservedAt === undefined || pushObservedAt > (live[m.id]?.alert_observed_at ?? 0),
+    });
+    if (consensus) {
+      entry.consensus_round = consensus.round;
+      entry.consensus_version = consensus.version;
+      entry.source_available = consensus.valid_nodes > 0;
+      entry.v = consensus.latency_ms;
+      heartbeat.ms = consensus.latency_ms;
+    }
+    if (pushObservedAt !== undefined) entry.alert_observed_at = pushObservedAt;
     const observation = agentProbeResults.get(m.id);
     if (observation) {
       entry.source_available = true;
@@ -532,7 +552,7 @@ export async function runClaimedTick(env: Env, now: number, tickOwner: string, e
   // 将当前状态、近期历史、状态变化和发件箱作为一个写入集合提交。
   await ensureOwned();
   const db = getDB(env);
-  const alertEvents = applyMaintenanceToAlerts(monitors, live, next, notifyEvents, maintenance.suppressed, nowSec);
+  const alertEvents = applyMaintenanceToAlerts(monitors, live, next, notifyEvents, maintenance.suppressed, nowSec, await loadMonitorAlertDependencies(env, monitors));
   const outbox = await prepareNotificationOutbox(env, alertEvents, nowSec);
   const commitWrites = [
     { sql: liveStateSQL[db.type].merge, params: ['all', JSON.stringify(next), nowSec] },
@@ -583,7 +603,7 @@ export async function runClaimedTick(env: Env, now: number, tickOwner: string, e
   );
 }
 
-export function isQueueMonitor(monitor:Monitor):boolean{return (monitor.type==='http'||monitor.type==='tcp')&&monitorProbeSource(monitor).type==='worker';}
+export function isQueueMonitor(monitor:Monitor):boolean{return !multiProbeOptions(monitor)&&(monitor.type==='http'||monitor.type==='http_chain'||monitor.type==='tcp')&&monitorProbeSource(monitor).type==='worker';}
 
 export type MonitorCheckOutcome =
   | {
@@ -623,7 +643,7 @@ async function runMonitorCheckSnapshot(env: Env, monitor: Monitor): Promise<Moni
    */
   if (monitor.type === 'push') return { status: 'refused', reason: 'push' };
   if (monitor.type === 'agent') return { status: 'refused', reason: 'agent' };
-  if (monitorProbeSource(monitor).type === 'agent') return { status: 'refused', reason: 'agent_source' };
+  if (multiProbeOptions(monitor) || monitorProbeSource(monitor).type === 'agent') return { status: 'refused', reason: 'agent_source' };
 
   const budget = new ExternalRequestBudget();
   let primary: CheckResult;
@@ -658,22 +678,20 @@ async function runMonitorCheckSnapshot(env: Env, monitor: Monitor): Promise<Moni
     const prev = live[monitor.id];
     const maintenance = await alertsSuppressed(env, new Date(nowSec * 1000));
     const maxRetries = (await readAll(env)).values['monitor.defaultRetries'] as number;
-    const fails = (prev?.fails ?? 0) + 1;
-    const settled = fails >= maxRetries;
+    const state = settleMonitorReading(DOWN, false, prev, monitorAlertPolicy(monitor, maxRetries));
     const detail = error instanceof Error ? error.message : String(error);
     const entry: LiveEntry = {
-      st: settled ? DOWN : prev?.st ?? PENDING,
+      ...state,
+      st: state.st === PENDING ? prev?.st ?? PENDING : state.st,
       ts: nowSec,
       v: prev?.v ?? null,
       code: prev?.code ?? 0,
       msg: `${CHECK_INCOMPLETE_PREFIX}: ${detail}`.slice(0, 512),
-      fails,
-      ...(prev?.stable_st !== undefined ? { stable_st: prev.stable_st } : {}),
     };
     const preserved = preserveAvailability(entry, prev);
     const eventWrites = transitionWrites(env, monitor, prev, preserved, {}, nowSec, maxRetries);
     const alertEvents = eventWrites.notify;
-    const queueable = applyMaintenanceToAlerts([monitor], live, { [monitor.id]: preserved }, alertEvents, maintenance.suppressed, nowSec);
+    const queueable = applyMaintenanceToAlerts([monitor], live, { [monitor.id]: preserved }, alertEvents, maintenance.suppressed, nowSec, await loadMonitorAlertDependencies(env, [monitor]));
     const db = getDB(env);
     const outbox = await prepareNotificationOutbox(env, queueable, nowSec);
     await commitMonitorWrites(db, monitor, nowSec, [
@@ -702,12 +720,12 @@ async function runMonitorCheckSnapshot(env: Env, monitor: Monitor): Promise<Moni
   const maintenance = await alertsSuppressed(env, new Date(nowSec * 1000));
   const maxRetries = (await readAll(env)).values['monitor.defaultRetries'] as number;
 
-  const { entry, heartbeat } = buildReading(primary, addons, prev, nowSec, { maxRetries });
+  const { entry, heartbeat } = buildReading(primary, addons, prev, nowSec, monitorAlertPolicy(monitor, maxRetries));
   const preserved = preserveAvailability(entry, prev);
   const ring = new Map([[monitor.id, heartbeat]]);
   const completedDays = recordAvailability({ [monitor.id]: preserved }, ring);
   const eventWrites = transitionWrites(env, monitor, prev, preserved, addons, nowSec, maxRetries);
-  const queueable = applyMaintenanceToAlerts([monitor], live, { [monitor.id]: preserved }, eventWrites.notify, maintenance.suppressed, nowSec);
+  const queueable = applyMaintenanceToAlerts([monitor], live, { [monitor.id]: preserved }, eventWrites.notify, maintenance.suppressed, nowSec, await loadMonitorAlertDependencies(env, [monitor]));
 
   const db = getDB(env);
   const outbox = await prepareNotificationOutbox(env, queueable, nowSec);
@@ -755,7 +773,7 @@ function transitionWrites(
   maxRetries: number,
 ): { rows: { sql: string; params: unknown[] }[]; notify: NotifyEvent[] } {
   if (prev ? prev.st === next.st : next.st !== DOWN && next.st !== WARN) return { rows: [], notify: [] };
-  const message = transitionMessage(next.msg, addons, next.st, prev?.st ?? UP, { maxRetries });
+  const message = transitionMessage(next.msg, addons, next.st, prev?.st ?? UP, monitorAlertPolicy(monitor, maxRetries));
   const db = getDB(env);
   const transition = notificationTransition(prev, next);
   return {
@@ -783,26 +801,45 @@ function agentAlertEvent(alert: Awaited<ReturnType<typeof rollupAgentMetrics>>['
   return { monitorName: alert.monitor.name, monitorTarget: alert.monitor.target, monitorType: 'agent', monitorId: alert.monitor.id, eventKey: alert.phase === 'liveness' ? `${alert.prevStatus}->${alert.status}` : `resource:${alert.rule}:${alert.phase}`, status: alert.status, prevStatus: alert.prevStatus, message: alert.message, at: alert.at, groupId: alert.monitor.group_id, notificationChannelIds: monitorNotificationIds(alert.monitor.options_json), notificationEnabled: monitorNotificationEnabled(alert.monitor.options_json) };
 }
 
-function applyMaintenanceToAlerts(
+export function applyMaintenanceToAlerts(
   monitors: Monitor[],
   previous: LiveState,
   next: LiveState,
   events: NotifyEvent[],
   suppressed: boolean,
   now: number,
+  dependencies: Monitor[] = monitors,
 ): NotifyEvent[] {
   const notifications = events.filter((event) => !(previous[event.monitorId!]?.alert_pending && event.status === UP));
   const notified = new Set(notifications.map((event) => event.monitorId));
+  const byId = new Map([...dependencies, ...monitors].map(m => [m.id, m]));
+  const blocked = new Set(monitors.filter(m => monitorParentSuppressesAlerts(m, byId, previous, next)).map(m => m.id));
   for (const monitor of monitors) {
     const entry = next[monitor.id];
     if (!entry) continue;
+    if (previous[monitor.id]?.last_alert_at !== undefined) entry.last_alert_at = previous[monitor.id].last_alert_at;
     const pending = previous[monitor.id]?.alert_pending === true;
     if (entry.st === UP) {
       delete entry.alert_pending;
-    } else if (suppressed) {
+      delete entry.last_alert_at;
+      continue;
+    }
+    const canNotify = entry.st !== PENDING && entry.ts > 0 && entry.source_available !== false && monitorNotificationEnabled(monitor.options_json);
+    const interval = monitorAlertPolicy(monitor, MAX_RETRIES).repeatIntervalSec;
+    if (canNotify && entry.st !== PENDING && !notified.has(monitor.id) && !pending && interval > 0 && entry.last_alert_at !== undefined && now - entry.last_alert_at >= interval) {
+      notifications.push({
+        monitorName: monitor.name, monitorTarget: monitor.target, monitorType: monitor.type, monitorId: monitor.id,
+        status: entry.st, prevStatus: entry.st, message: entry.msg, at: now, eventKey: 'repeat',
+        statusCode: entry.code, latencyMs: entry.v, groupId: monitor.group_id,
+        notificationChannelIds: monitorNotificationIds(monitor.options_json), notificationEnabled: true,
+      });
+      notified.add(monitor.id);
+    }
+    if (suppressed || blocked.has(monitor.id)) {
       if (pending || notified.has(monitor.id)) entry.alert_pending = true;
+      continue;
     } else if (pending) {
-      if (entry.st === PENDING || entry.ts <= 0) {
+      if (entry.st === PENDING || entry.ts <= 0 || entry.source_available === false) {
         entry.alert_pending = true;
         continue;
       }
@@ -822,8 +859,9 @@ function applyMaintenanceToAlerts(
         notificationChannelIds: monitorNotificationIds(monitor.options_json), notificationEnabled: monitorNotificationEnabled(monitor.options_json),
       });
     }
+    if (canNotify && (notified.has(monitor.id) || pending)) entry.last_alert_at = now;
   }
-  return suppressed ? [] : notifications;
+  return suppressed ? [] : notifications.filter(event => event.status !== DOWN && event.status !== WARN || !blocked.has(event.monitorId!));
 }
 
 export function buildReading(
@@ -831,28 +869,20 @@ export function buildReading(
   addons: { ssl?: AddonReading; domain?: AddonReading; dns?: DnsAddonReading },
   prev: LiveEntry | undefined,
   nowSec: number,
-  opts?: { maxRetries?: number; recordLatency?: boolean },
+  opts?: { maxRetries?: number; recoveryThreshold?: number; recordLatency?: boolean; observationFresh?: boolean },
 ): { entry: LiveEntry; heartbeat: RingHeartbeat } {
   const maxRetries = opts?.maxRetries ?? MAX_RETRIES;
-  const fails = primary.status === DOWN ? (prev?.fails ?? 0) + 1 : 0;
   const hasWarning = primary.status === WARN ||
     [addons.ssl, addons.domain, addons.dns].some((addon) => addon && addon.st !== UP);
-  let st: Status;
-  if (primary.status === DOWN && fails >= maxRetries) st = DOWN;
-  else if (hasWarning) st = WARN;
-  else if (primary.status === DOWN) st = PENDING;
-  else st = UP;
+  const state = settleMonitorReading(primary.status, hasWarning, prev, { maxRetries, recoveryThreshold: opts?.recoveryThreshold ?? 1 }, opts?.observationFresh);
+  const { st } = state;
 
   const entry: LiveEntry = {
-    st,
+    ...state,
     ts: nowSec,
     v: opts?.recordLatency === false ? null : Math.round(primary.latencyMs * 100) / 100,
     code: primary.statusCode,
     msg: primary.message.slice(0, 512),
-    fails,
-    stable_st: st === PENDING
-      ? (prev?.st === PENDING ? stableStatus(prev.stable_st) ?? addonStableStatus(prev) : stableStatus(prev?.st) ?? UP)
-      : st,
     ...(addons.ssl ? { ssl: addons.ssl } : {}),
     ...(addons.domain ? { domain: addons.domain } : {}),
     ...(addons.dns ? { dns: addons.dns } : {}),

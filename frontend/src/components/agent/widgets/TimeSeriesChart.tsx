@@ -45,6 +45,8 @@ interface TimeSeriesChartProps {
   color?: 'success' | 'warning' | 'danger' | 'primary' | 'default';
   /** Plot height, px. / 绘图区高度，单位 px。 */
   height?: number;
+  /** Y-axis width in px; widen for longer units such as MB/s. / Y 轴宽度（px）；单位较长时可加宽。 */
+  yAxisWidth?: number;
   /** Lower end of the y domain. Defaults to 0. / y 轴下限，默认 0。 */
   yMin?: number;
   /**
@@ -69,6 +71,7 @@ export const TimeSeriesChart = memo(function TimeSeriesChart({
   label,
   color = 'primary',
   height = 120,
+  yAxisWidth = 44,
   yMin = 0,
   yMax = 'auto',
   formatY = defaultTick,
@@ -126,7 +129,7 @@ export const TimeSeriesChart = memo(function TimeSeriesChart({
   return (
     <div className="w-full" style={{ height }} aria-label={label} role="img">
       <ResponsiveContainer width="100%" height={height}>
-        <AreaChart data={rows} margin={{ top: 4, right: 4, left: 0, bottom: 0 }}>
+        <AreaChart data={rows} margin={{ top: 4, right: 4, left: 4, bottom: 0 }}>
           <defs>
             <linearGradient id={gradientId} x1="0" x2="0" y1="0" y2="1">
               <stop offset="10%" stopColor={`hsl(var(--heroui-${color}-500))`} stopOpacity={0.4} />
@@ -148,7 +151,7 @@ export const TimeSeriesChart = memo(function TimeSeriesChart({
           />
           <YAxis
             domain={[yMin, upper]}
-            width={44}
+            width={yAxisWidth}
             axisLine={false}
             tickLine={false}
             style={{ fontSize: 'var(--heroui-font-size-tiny)' }}

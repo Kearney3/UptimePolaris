@@ -13,6 +13,7 @@ import { getDB } from '../../backends/worker/src/lib/db/factory';
 import { runTick } from '../../backends/worker/src/lib/jobs/tick';
 import { verifyProtocolUpgrade } from './protocol-upgrade';
 import { aiOptionsScenario } from './options-worker.test';
+import { aiChecksApiScenario } from './checks-api.test';
 import type { Env } from '../../backends/worker/src/types';
 import { hasScheduledAiCheck, type AiModelLive } from '../../shared/ai-management';
 
@@ -125,7 +126,7 @@ export async function workerApiScenario(env: Env, inspect: (id: string) => Promi
     mutateInFlight = async () => { model = (await expect('PUT', modelPath, { ...model, name: 'Changed while checking' }, 200)).body.model; };
     await expect('POST', `${modelPath}/check`, { revision: model.revision, channelRevision: channel.revision, confirmPaid: true }, 409, 'revision_conflict');
     const listed = (await expect('GET', modelPath, undefined, 200)).body.model;
-    assert.deepEqual(Object.keys(listed).sort(), ['id', 'channelId', 'channelName', 'name', 'modelId', 'intervalSec', 'timeoutMs', 'enabled', 'isPublic', 'revision', 'createdAt', 'updatedAt', 'live', 'request', 'recent'].sort());
+    assert.deepEqual(Object.keys(listed).sort(), ['id', 'channelId', 'channelName', 'name', 'modelId', 'intervalSec', 'timeoutMs', 'enabled', 'isPublic', 'revision', 'createdAt', 'updatedAt', 'live', 'request', 'recent', 'checkType', 'stream', 'inputPricePerMillion', 'outputPricePerMillion', 'costEstimate'].sort());
     await expect('DELETE', modelPath, { revision: model.revision }, 200);
     await expect('GET', modelPath, undefined, 404, 'not_found');
     await expect('POST', '/api/admin/ai/models', { channelId: channel.id, name: 'Cascade', modelId: 'cascade-model' }, 201);
@@ -164,6 +165,7 @@ export async function workerApiScenario(env: Env, inspect: (id: string) => Promi
     }
     await expect('POST', '/api/admin/ai/channels', { ...input, protocol: 'unsupported' }, 400, 'invalid_request');
     await aiOptionsScenario(env);
+    await aiChecksApiScenario(env);
   } finally { globalThis.fetch = original; }
 }
 

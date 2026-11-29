@@ -13,9 +13,9 @@
 | [Go 后端说明](../backends/go/README.md) | Go 二进制、Docker、后台更新与离线迁移 |
 | [配置参考](configuration.md) | 绑定资源、环境变量与站点设置 |
 | [外部认证](external-auth.md) | 反向代理头与 Cloudflare Access 登录（Go 支持两种，Worker 仅支持 Cloudflare Access） |
-| [使用手册](usage.md) | 监控配置、Push 心跳、分组、公开页与维护模式 |
+| [使用手册](usage.md) | 监控类型、多节点拨测、单监控告警策略、公开页、徽章、事件公告与 Prometheus 指标 |
 | [Agent 手册](agents.md) | `polaris-agent`（`pa`）安装、管理、配置与卸载 |
-| [AI 模型监控](ai-monitoring.md) | 模型渠道、自定义参数、展示页与密钥管理 |
+| [AI 模型监控](ai-monitoring.md) | 模型渠道、流式与专项检查、费用估算、展示页与密钥管理 |
 | [订阅公开监控](subscriptions.md) | 订阅仓库、自定义接口描述与通知 |
 | [通知指南](notifications.md) | 通知渠道、分组范围、维护静默与重试 |
 | [主题指南](themes.md) | 主题包安装、配置、SDK 与预览 |
@@ -43,9 +43,9 @@ This documentation covers deploying, configuring, using, and operating Uptime Po
 | [Go backend](../backends/go/README.md#english) | Binary, Docker, managed updates, and offline migration |
 | [Configuration](configuration.md#english) | Bindings, environment variables, and site settings |
 | [External authentication](external-auth.md#english) | Trusted proxy headers and Cloudflare Access (both on Go; Cloudflare Access only on Worker) |
-| [Usage](usage.md#english) | Monitors, Push heartbeats, groups, public pages, and maintenance |
+| [Usage](usage.md#english) | Monitor types, multi-node probing, alert rules, public pages, badges, incidents, and Prometheus metrics |
 | [Agent](agents.md#english) | Installing, managing, configuring, and removing `polaris-agent` (`pa`) |
-| [AI monitoring](ai-monitoring.md#english) | AI channels, custom payloads, public pages, and key backup |
+| [AI monitoring](ai-monitoring.md#english) | AI channels, streaming & check modes, cost estimates, public pages, and key backup |
 | [Subscriptions](subscriptions.md#english) | Official/third-party libraries, custom descriptors, and alerts |
 | [Notifications](notifications.md#english) | Providers, routing scope, maintenance suppression, and retries |
 | [Themes](themes.md#english) | Theme packages, options, SDK, and preview |

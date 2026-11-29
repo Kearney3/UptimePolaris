@@ -9,6 +9,7 @@ import type { MonitorResponse, MonitoringData } from '@/types/monitor';
 import type { SWRConfiguration } from 'swr';
 import useSWR, { mutate } from 'swr';
 import type { PublicAiModel } from '../../../../shared/ai-management';
+import type { PublicIncident } from '@/lib/status-operations';
 
 /**
  * swr 通用 fetcher / Shared SWR fetcher
@@ -28,8 +29,16 @@ const fetcher = async <T>(url: string): Promise<T> => {
 export const SWR_KEYS = {
   MONITOR: (pageId: string) => publicApiUrl('/api/public/monitors', pageId),
   AI: (pageId: string) => publicApiUrl('/api/public/ai/models', pageId),
+  INCIDENTS: (pageId: string) => publicApiUrl('/api/public/incidents', pageId),
   CONFIG: publicConfigKey,
 };
+
+export function usePublicIncidents(enabled = true) {
+  const { pageId } = usePageConfig();
+  return useSWR<{ incidents: PublicIncident[] }>(enabled ? SWR_KEYS.INCIDENTS(pageId) : null, fetcher, {
+    revalidateOnFocus: false, revalidateOnReconnect: false, shouldRetryOnError: false,
+  });
+}
 
 export function usePublicAiModels(enabled = true) {
   const { pageId } = usePageConfig();

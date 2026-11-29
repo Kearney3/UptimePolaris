@@ -1,3 +1,6 @@
+import { WORKER_MONITOR_TYPES, WORKER_NATIVE_TYPES } from '../../../shared/backend-capabilities';
+import { incidentRoutes } from './lib/operations/incidents';
+import { operationsRoutes } from './lib/operations/routes';
 import { Hono } from 'hono';
 import { aiRoutes } from './lib/ai/routes';
 import { versionRoutes } from './lib/updates/version';
@@ -48,6 +51,8 @@ api.use('/api/*', async (c, next) => {
 // Only anonymous public GET requests use the normalized edge cache key.
 api.use('/api/*', async (c, next) => {
   if (!new URL(c.req.url).pathname.startsWith('/api/public/')) return next();
+  const outputPath = new URL(c.req.url).pathname;
+  if (outputPath.startsWith('/api/public/badge/') || outputPath.startsWith('/api/public/feed.') || outputPath === '/api/public/incidents') return next();
   const baseKey = publicCacheKey(c.req.raw);
   const key = baseKey ? publicCacheKey(c.req.raw, await publicVisibilityRevision(c.env)) : null;
   if (!key) {
@@ -106,6 +111,10 @@ api.use('/api/*', async (c, next) => {
 });
 
 api.onError((error, c) => {
+  const path = new URL(c.req.url).pathname;
+  if (path === '/metrics' || path.startsWith('/api/admin/incidents') || path.startsWith('/api/public/badge/') || path === '/api/public/incidents' || path === '/api/public/feed.rss' || path === '/api/public/feed.atom') {
+    return Response.json({ error: 'database_unavailable' }, { status: 503, headers: { 'cache-control': 'private, no-store' } });
+  }
   if (error instanceof HTTPException && error.status >= 400 && error.status < 500) {
     return Response.json({ error: error.status === 413 ? 'request_too_large' : 'invalid_request' }, { status: error.status, headers: { 'cache-control': 'private, no-store' } });
   }
@@ -120,8 +129,8 @@ api.get('/api/capabilities', (c) => c.json({
   apiVersion: 1,
   probeSource: 'worker',
   monitoring: {
-    types: ['http', 'tcp', 'udp', 'icmp', 'push', 'agent'],
-    nativeTypes: ['http', 'tcp'],
+    types: WORKER_MONITOR_TYPES,
+    nativeTypes: WORKER_NATIVE_TYPES,
     minimumIntervalSec: 60,
     minimumTimeoutMs: 1000,
     maximumTimeoutMs: 60000,
@@ -144,6 +153,9 @@ api.use('/api/*', async (c, next) => {
     '/api/auth/external',
     '/api/auth/login',
     '/api/auth/logout',
+    '/api/public/incidents',
+    '/api/public/feed.rss',
+    '/api/public/feed.atom',
     '/api/public/status',
     '/api/public/status/detail',
     '/api/public/config',
@@ -163,6 +175,7 @@ api.use('/api/*', async (c, next) => {
     '/api/public/subscriptions/items',
   ]);
   const PUBLIC_PREFIXES = [
+    '/api/public/badge/',
     '/api/public/subscriptions/',
     '/api/public/ai/models/',
     '/api/public/agent/',
@@ -204,6 +217,8 @@ api.use('/api/*', async (c, next) => {
 });
 
 /** Hono applies middleware in registration order; management routes must follow the gate. / Hono 按注册顺序执行中间件；管理路由必须位于鉴权之后。 */
+api.route('/', incidentRoutes);
+api.route('/', operationsRoutes);
 api.route('/', notifyRoutes);
 api.route('/', versionRoutes);
 api.route('/', aiRoutes);

@@ -1,9 +1,10 @@
 import { ArrowUpRight, CalendarClock, Wrench } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Outlet } from 'react-router';
 import { useTranslations } from 'use-intl';
 import { useLocale } from '@/i18n/IntlProvider';
-import type { PublicMaintenanceState as MaintenanceState } from '../../../../shared/maintenance';
+import type { PublicMaintenancePeriod, PublicMaintenanceState as MaintenanceState } from '../../../../shared/maintenance';
+import { groupScheduledMaintenance } from './maintenance-schedule';
 import { RouteLoading } from '@/routes/RouteStates';
 import { publicConfigKey } from '@/config/api';
 import { usePublicConfigResource } from '@/config/usePublicConfig';
@@ -98,15 +99,20 @@ export function PublicMaintenance() {
     return () => controller.abort();
   }, [state?.active, config?.presentation.locale, applyDefaultLocale]);
 
+  const scheduledGroups = useMemo(
+    () => groupScheduledMaintenance(state?.scheduled ?? []),
+    [state?.scheduled],
+  );
+
   if (!ready) return <RouteLoading />;
   if (state?.active) return <MaintenancePage state={state} />;
 
   return (
     <>
-      {!!state?.scheduled.length && (
+      {scheduledGroups.length > 0 && (
         <aside
           aria-label={t('scheduled')}
-          className="border-b border-amber-300 bg-amber-50 text-amber-950 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-100"
+          className="border-b border-warning/30 bg-warning/[0.08] text-warning-800 dark:text-warning-300"
         >
           <div className="mx-auto flex max-w-[1120px] items-start gap-3 px-4 py-3 sm:px-6">
             <CalendarClock
@@ -114,32 +120,59 @@ export function PublicMaintenance() {
               className="mt-0.5 shrink-0"
               aria-hidden="true"
             />
-            <div className="min-w-0 space-y-2 text-sm">
-              {state.scheduled.map((period, index) => (
-                <div key={`${period.startsAt}:${index}`}>
+            <div className="min-w-0 flex-1 space-y-2.5 text-sm">
+              {scheduledGroups.map((group, groupIndex) => (
+                <div
+                  key={`${group.title}:${groupIndex}`}
+                  className={
+                    groupIndex > 0
+                      ? 'border-t border-warning/25 pt-2.5'
+                      : undefined
+                  }
+                >
                   <p className="font-semibold">
-                    {period.title || t('scheduled')}
+                    {group.title || t('scheduled')}
                   </p>
-                  {period.description && (
-                    <p className="mt-0.5 whitespace-pre-wrap break-words">
-                      {period.description}
-                    </p>
+                  {group.sharedDescription !== null ? (
+                    <>
+                      {group.sharedDescription && (
+                        <p className="mt-0.5 whitespace-pre-wrap break-words">
+                          {group.sharedDescription}
+                        </p>
+                      )}
+                      {group.periods.length === 1 ? (
+                        <p className="mt-0.5 text-xs">
+                          <MaintenanceTimeRange period={group.periods[0]} locale={locale} />
+                        </p>
+                      ) : (
+                        <ul className="mt-1 space-y-0.5 text-xs">
+                          {group.periods.map((period, idx) => (
+                            <li key={`${period.startsAt}:${period.endsAt}:${idx}`} className="flex items-baseline gap-1.5">
+                              <span aria-hidden="true" className="opacity-60">•</span>
+                              <span>
+                                <MaintenanceTimeRange period={period} locale={locale} />
+                              </span>
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                    </>
+                  ) : (
+                    <ul className="mt-1 space-y-1.5">
+                      {group.periods.map((period, idx) => (
+                        <li key={`${period.startsAt}:${period.endsAt}:${idx}`}>
+                          <p className="text-xs font-medium opacity-85">
+                            <MaintenanceTimeRange period={period} locale={locale} />
+                          </p>
+                          {period.description.trim() && (
+                            <p className="mt-0.5 whitespace-pre-wrap break-words">
+                              {period.description.trim()}
+                            </p>
+                          )}
+                        </li>
+                      ))}
+                    </ul>
                   )}
-                  <p className="mt-0.5 text-xs">
-                    <time dateTime={period.startsAt}>
-                      {new Date(period.startsAt).toLocaleString(locale, {
-                        dateStyle: 'medium',
-                        timeStyle: 'short',
-                      })}
-                    </time>
-                    {' – '}
-                    <time dateTime={period.endsAt}>
-                      {new Date(period.endsAt).toLocaleString(locale, {
-                        dateStyle: 'medium',
-                        timeStyle: 'short',
-                      })}
-                    </time>
-                  </p>
                 </div>
               ))}
             </div>
@@ -147,6 +180,32 @@ export function PublicMaintenance() {
         </aside>
       )}
       <Outlet />
+    </>
+  );
+}
+
+function MaintenanceTimeRange({
+  period,
+  locale,
+}: {
+  period: PublicMaintenancePeriod;
+  locale: string;
+}) {
+  return (
+    <>
+      <time dateTime={period.startsAt}>
+        {new Date(period.startsAt).toLocaleString(locale, {
+          dateStyle: 'medium',
+          timeStyle: 'short',
+        })}
+      </time>
+      {' – '}
+      <time dateTime={period.endsAt}>
+        {new Date(period.endsAt).toLocaleString(locale, {
+          dateStyle: 'medium',
+          timeStyle: 'short',
+        })}
+      </time>
     </>
   );
 }

@@ -217,7 +217,40 @@
     "dnsWarn": "解析异常",
     "dnsDown": "解析失败",
     "dnsNoRecords": "解析服务器未返回记录。",
-    "dnsRecordsPending": "本次检查未保存解析结果，等待下一次检查。"
+    "dnsRecordsPending": "本次检查未保存解析结果，等待下一次检查。",
+    "multiProbeBadge": "多节点联合拨测",
+    "multiProbeTitle": "多节点探测与地区延迟",
+    "multiProbeValidNodes": "{count} 有效节点",
+    "multiProbeUnreachableNodes": "{count} 节点失联",
+    "multiProbeNodeUnreachable": "节点失联",
+    "multiProbeChartTitle": "各节点延迟对比",
+    "multiProbeChartHint": "点击节点卡片可切换曲线显隐",
+    "multiProbeNoHistory": "暂无各节点历史延迟数据",
+    "multiProbeServer": "主服务器",
+    "multiProbeWorker": "Worker 节点",
+    "consensusMajority": "多数派共识",
+    "consensusAllDown": "全挂判定",
+    "consensusAnyDown": "任一挂判定",
+    "probeReason": {
+      "agent_missing": "节点已移除",
+      "agent_disabled": "节点已停用",
+      "probe_disabled": "拨测已关闭",
+      "capability_missing": "不支持该协议",
+      "agent_offline": "节点离线",
+      "no_sample": "等待首次采样",
+      "sample_expired": "采样已过期",
+      "monitor_paused": "监控已暂停"
+    },
+    "httpChainType": "HTTP 链路",
+    "middlewareType": {
+      "redis": "Redis",
+      "postgres": "PostgreSQL",
+      "mysql": "MySQL",
+      "grpc": "gRPC",
+      "smtp": "SMTP",
+      "imap": "IMAP",
+      "mqtt": "MQTT"
+    }
   },
   "common": {
     "list": {
@@ -268,7 +301,9 @@
   "statusPage": {
     "unavailablePages": "部分状态页不可用：<strong>{pages}</strong>",
     "poweredBy": "由 <project>{projectName}</project> 提供支持",
-    "poweredByWithCredits": "由 <project>{projectName}</project> 提供支持"
+    "poweredByWithCredits": "由 <project>{projectName}</project> 提供支持",
+    "rssFeed": "RSS",
+    "atomFeed": "Atom"
   },
   "presentation": {
     "refreshFailed": "刷新失败，当前显示上次获取的数据。",
@@ -474,7 +509,11 @@
       "invalid_response": "返回结果无效",
       "unexpected_status": "HTTP 状态异常",
       "models_endpoint_unsupported": "不支持模型列表",
-      "response_mismatch": "响应不匹配"
+      "response_mismatch": "响应不匹配",
+      "stream_interrupted": "流式传输中断",
+      "invalid_embedding": "向量结果无效",
+      "invalid_tool_call": "工具调用无效",
+      "schema_mismatch": "结构化输出不匹配"
     },
     "freshness": {
       "never_checked": "等待首次检查",
@@ -520,7 +559,28 @@
     "utcNote": "按 UTC 日期统计",
     "noChecks": "无检查",
     "today": "今天",
-    "latencyTrend": "平均耗时趋势"
+    "latencyTrend": "平均耗时趋势",
+    "checkTypes": {
+      "chat": "对话",
+      "embeddings": "向量",
+      "tool_calling": "工具调用",
+      "json_schema": "JSON Schema"
+    },
+    "sseBadge": "SSE",
+    "metricTtft": "TTFT {value} ms",
+    "metricTps": "{value} tok/s",
+    "metricTokensPair": "{input} / {output} tok",
+    "metricTokensInput": "{input} tok",
+    "avgTtft": "平均 TTFT",
+    "avgTps": "平均速度",
+    "ttftTrend": "TTFT 趋势",
+    "backToList": "返回 AI 模型列表",
+    "modelNotFound": "未找到该 AI 模型或暂未公开",
+    "viewDetails": "查看详情",
+    "latestCheck": "最新检查",
+    "latestLatency": "最新延迟",
+    "latestTtft": "最新 TTFT",
+    "latestTps": "最新速度"
   },
   "subscriptions": {
     "websites": "订阅网站",
@@ -563,5 +623,24 @@
     "availabilityShort": "来源 {hours} 小时",
     "railLabel": "最近 {count} 次已接收的观测",
     "railEmpty": "暂无已接收的观测"
+  },
+  "incidents": {
+    "activeTitle": "进行中的事件",
+    "resolvedTitle": "近期已解决事件",
+    "affectedMonitors": "受影响服务",
+    "showTimeline": "展开完整时间线（{n} 条）",
+    "hideTimeline": "收起时间线",
+    "status": {
+      "investigating": "排查中",
+      "identified": "已定位",
+      "monitoring": "观察中",
+      "resolved": "已解决"
+    },
+    "impact": {
+      "none": "无影响",
+      "minor": "轻微",
+      "major": "严重",
+      "critical": "重大中断"
+    }
   }
 }

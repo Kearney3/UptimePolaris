@@ -24,7 +24,9 @@ export const presentationScope: MiddlewareHandler<{ Bindings: Env }> = async (c,
   const ai = path === '/api/public/ai/models' || path.startsWith('/api/public/ai/models/');
   const subscriptions = path.startsWith('/api/public/subscriptions/');
   const config = path === '/api/public/config' || path === '/api/public/theme';
-  if (!monitor && !agent && !config && !ai && !subscriptions) return next();
+  const operations = path.startsWith('/api/public/badge/') || path === '/api/public/incidents' || path === '/api/public/feed.rss' || path === '/api/public/feed.atom';
+  if (operations) c.header('cache-control','private, no-store');
+  if (!monitor && !agent && !config && !ai && !subscriptions && !operations) return next();
   const preview = url.searchParams.get('preview');
   if (preview !== null) {
     if (!['monitor','agent','ai'].includes(preview)) return c.json({ error:'invalid_request' },400);
@@ -34,7 +36,7 @@ export const presentationScope: MiddlewareHandler<{ Bindings: Env }> = async (c,
     c.header('cache-control','private, no-store');
   }
   const context = await requestPage(c.env,c.req.raw);
-  if (!config && (!context.enabled || !context.configured || agent && context.kind !== 'agent' || monitor && context.kind !== 'monitor' || ai && (!context.config.aiEnabled || context.kind !== 'ai' && (context.kind !== 'monitor' || !context.config.aiOnMonitorPage)))) return c.json({ error:'not_found' },404);
+  if (!config && (!context.enabled || !context.configured || agent && context.kind !== 'agent' || (monitor || operations) && context.kind !== 'monitor' || ai && (!context.config.aiEnabled || context.kind !== 'ai' && (context.kind !== 'monitor' || !context.config.aiOnMonitorPage)))) return c.json({ error:'not_found' },404);
   if (monitor && path !== '/api/public/monitors' && path !== '/api/public/status') {
     const monitors = await pageMonitors(c.env,c.req.raw);
     if (path === '/api/public/monitor-icon') {

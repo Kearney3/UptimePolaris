@@ -52,7 +52,7 @@ func (a *App) fleetRow(ctx context.Context, agent Object) Object {
 	}
 	monitors, _ := a.store.list(ctx, "monitor")
 	for _, m := range monitors {
-		if source, id := checkSource(m); source == "agent" && id == str(agent, "id") {
+		if monitorUsesAgent(m, str(agent, "id")) {
 			row["probe_target_count"] = integer(row, "probe_target_count") + 1
 		}
 	}
@@ -316,7 +316,7 @@ func (a *App) agentDetail(w http.ResponseWriter, r *http.Request) error {
 	targets, alerts := []Object{}, []Object{}
 	activeHostMonitors := 0
 	for _, m := range monitors {
-		if source, id := checkSource(m); source == "agent" && id == str(agent, "id") {
+		if monitorUsesAgent(m, str(agent, "id")) {
 			targets = append(targets, Object{"monitor_id": m["id"], "num_id": m["num_id"], "name": m["name"], "type": m["type"], "target": m["target"], "interval_sec": m["interval_sec"], "active": boolean(m["active"])})
 		}
 		if str(m, "type") == "agent" && str(m, "agent_id") == str(agent, "id") {

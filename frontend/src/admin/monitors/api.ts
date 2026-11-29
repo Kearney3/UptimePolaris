@@ -1,11 +1,12 @@
 import { requestJson as request } from '../../api/client';
 import type { PushCredentials } from '../../../../shared/push-monitor';
-import type { CheckResult, Monitor, MonitorCheckResult, MonitorInput, ProbeAgentSource } from './types';
+import type { CheckResult, Monitor, MonitorCheckResult, MonitorDetailResponse, MonitorInput, ProbeAgentSource } from './types';
 
 export const monitorsApi = {
   createPushCredentials: () => request<PushCredentials>('/api/monitors/push-credentials', { method: 'POST' }),
   probeSources: () => request<{ agents: ProbeAgentSource[] }>('/api/agents/probe-sources'),
   listMonitors: () => request<{ monitors: Monitor[] }>('/api/monitors'),
+  getMonitor: (id: string) => request<MonitorDetailResponse>(`/api/monitors/${encodeURIComponent(id)}`),
   setVisibility: (ids: string[], isPublic: boolean) => request<{ ok: true; updated: number; is_public: boolean }>('/api/monitors/visibility', {
     method: 'POST', body: JSON.stringify({ ids, is_public: isPublic }),
   }),

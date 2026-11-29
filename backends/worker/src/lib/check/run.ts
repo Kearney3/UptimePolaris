@@ -1,9 +1,11 @@
+import { isMiddlewareType } from '../../../../../shared/middleware';
 import type { AddonReading, DnsAddonReading, DnsOptions, Monitor, Status } from '../../types';
 import { DOWN, parseOptions, PENDING, UP, WARN } from '../../types';
 import type { ExternalRequestBudget } from '../http/request-budget';
 import { checkDns, type DnsCheckResult } from './dns';
 import { checkDomain } from './domain';
 import { checkHttp } from './http';
+import { checkHttpChain } from './http-chain';
 import { checkSsl, sslProviderKey } from './ssl';
 import { addonTarget } from './target';
 import { checkTcp } from './tcp';
@@ -11,7 +13,10 @@ import type { CheckResult } from './types';
 
 /** Run an active HTTP/TCP transport probe. Cron derives passive Push and Agent readings separately. / 执行主动 HTTP/TCP 传输探测；定时任务另行计算被动 Push 和 Agent 观测值。 */
 export async function runCheck(m: Monitor, budget?: ExternalRequestBudget): Promise<CheckResult> {
+  if (isMiddlewareType(m.type)) return { status: DOWN, latencyMs: 0, statusCode: 0, message: 'monitor_type_unsupported' };
   switch (m.type) {
+    case 'http_chain':
+      return checkHttpChain(m, budget);
     case 'http':
       return checkHttp(m, budget);
     case 'tcp':

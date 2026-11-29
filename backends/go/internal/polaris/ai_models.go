@@ -30,7 +30,7 @@ func parseAIModelPage(protocol string, body Object) ([]Object, string, bool) {
 		row := object(raw)
 		id, name := str(row, "id"), str(row, "display_name")
 		if protocol == "gemini" {
-			if _, present := row["supportedGenerationMethods"].([]any); present && !contains(stringsOf(row["supportedGenerationMethods"]), "generateContent") {
+			if _, present := row["supportedGenerationMethods"].([]any); present && !contains(stringsOf(row["supportedGenerationMethods"]), "generateContent") && !contains(stringsOf(row["supportedGenerationMethods"]), "embedContent") {
 				continue
 			}
 			id, name = strings.TrimPrefix(str(row, "name"), "models/"), str(row, "displayName")

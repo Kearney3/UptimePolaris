@@ -92,7 +92,7 @@ try {
   assert.equal(fallback.body.theme_content_html, config.pages.monitor.contentHtml);
   const machine = await write('/api/admin/agents', 'POST', { name: 'country fixture' });
   await write('/api/admin/agents/visibility', 'POST', { ids: [machine.id], is_public: true });
-  await db.prepare('INSERT INTO machine_live(agent_id,region,updated_at) VALUES(?,?,0)').bind(machine.id, 'private city, US').run();
+  await db.prepare('INSERT INTO machine_live(agent_id,region,reported_at,updated_at) VALUES(?,?,?,0)').bind(machine.id, 'private city, US', Math.floor(Date.now() / 1000)).run();
   let servers = await request('/api/public/servers?preview=agent', { headers: auth });
   assert.equal(servers.body.servers.length, 1);
   assert.equal(servers.body.servers[0].region, undefined);

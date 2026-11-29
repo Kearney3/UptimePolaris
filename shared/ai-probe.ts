@@ -24,6 +24,10 @@ export type AiProbeOutcome =
   | 'network_error'
   | 'invalid_response'
   | 'response_mismatch'
+  | 'stream_interrupted'
+  | 'invalid_embedding'
+  | 'invalid_tool_call'
+  | 'schema_mismatch'
   | 'unexpected_status';
 
 const quotaCodes = new Set([

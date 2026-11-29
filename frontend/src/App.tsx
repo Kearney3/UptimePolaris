@@ -10,6 +10,7 @@ import { ToastHost } from './components/ui/ToastHost';
 import { OverflowTooltip } from './components/ui/OverflowTooltip';
 import { IntlProvider } from './i18n/IntlProvider';
 import { MonitorDetailRoute } from './routes/MonitorDetailRoute';
+import { AiModelDetailRoute } from './routes/AiModelDetailRoute';
 import { RouteError, RouteLoading } from './routes/RouteStates';
 import { NotFoundRoute } from './routes/NotFoundRoute';
 import { StatusPageRoute } from './routes/StatusPageRoute';
@@ -20,6 +21,7 @@ const LoginPage = lazy(() => import('./auth/LoginPage').then((module) => ({ defa
 const SetupPage = lazy(() => import('./auth/SetupPage').then((module) => ({ default: module.SetupPage })));
 const AdminLayout = lazy(() => import('./admin/layout/AdminLayout').then((module) => ({ default: module.AdminLayout })));
 const MonitorsPage = lazy(ADMIN_PAGE_LOADERS.monitors);
+const IncidentsPage = lazy(ADMIN_PAGE_LOADERS.incidents);
 const AgentsPage = lazy(ADMIN_PAGE_LOADERS.agents);
 const AiPage = lazy(ADMIN_PAGE_LOADERS.ai);
 const SubscriptionsPage = lazy(ADMIN_PAGE_LOADERS.subscriptions);
@@ -60,6 +62,7 @@ export function App({ httpStatus }: { httpStatus?: number }) {
               <Route element={<PublicMaintenance />}>
                 <Route path="/" element={<PublicPageRoute />} />
                 <Route path="/ai" element={<PublicPageRoute />} />
+                <Route path="/ai/:id" element={<AiModelDetailRoute />} />
                 <Route path="/servers" element={<PublicPageRoute />} />
                 <Route path="/server/:id" element={<PublicPageRoute />} />
                 <Route path="/status/:pageId" element={<StatusPageRoute />} />
@@ -78,6 +81,7 @@ export function App({ httpStatus }: { httpStatus?: number }) {
                 />
                 <Route path="/admin" element={guarded(<AdminLayout />)}>
                   <Route index element={<MonitorsPage />} />
+                  <Route path="incidents" element={<IncidentsPage />} />
                   <Route path="agents" element={<AgentsPage />} />
                   <Route path="ai/:channelId?" element={<AiPage />} />
                   <Route path="subscriptions" element={<SubscriptionsPage />} />

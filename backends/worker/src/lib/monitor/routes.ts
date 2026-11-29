@@ -1,10 +1,13 @@
+import { isMiddlewareType, middlewareMonitorView } from '../../../../../shared/middleware';
+import { WORKER_MONITOR_TYPES } from '../../../../../shared/backend-capabilities';
 import { udpPacketOptions } from '../../../../../shared/udp-probe';
+import { HTTP_CHAIN_LIMITS, httpChainOptionsError, httpChainFieldsError, type HttpChainOptions } from '../../../../../shared/http-chain';
 import { isPushCredentials, type PushCredentials } from '../../../../../shared/push-monitor';
 import { dnsExpectedError } from '../../../../../shared/dns-expected';
 import { Hono } from 'hono';
 import { parseOptions, type Env, type Monitor, type MonitorType, type ProbeSource } from '../../types';
 import { findAgent } from '../agent/registry';
-import { ACTIVE_PROBE_TYPES, isActiveProbeType, requiresAgentProbe, type ProbeAddonSelection } from '../../../../../shared/probe-capabilities';
+import { isActiveProbeType, requiresAgentProbe, type ProbeAddonSelection } from '../../../../../shared/probe-capabilities';
 import { agentIsOnline, agentStaleAfterSec } from '../agent/liveness';
 import { agentProbeEnabled, agentProbeSourceAvailable, supportsProbeAgent } from '../agent/probes';
 import { parseExpected } from '../check/http';
@@ -22,14 +25,28 @@ import { invalidateMonitorDetail, visibilityRevisionWrite } from '../public/cach
 import { readAll } from '../settings/store';
 import { clampInteger } from '../util';
 import { invalidateConfig, invalidateLive, lastD1Meta, loadAllMonitors, logMeta } from './store';
-import { deleteMonitor } from './writes';
+import { commitMonitorConfiguration, deleteMonitor, MonitorAlertParentInvalid, MonitorChanged } from './writes';
 import { notificationChannelIds } from '../../../../../shared/notification-routing';
 import { monitorIconResponse } from './icon';
+import { MONITOR_ALERT_FIELDS, monitorAlertOptionsError } from '../../../../../shared/monitor-alerts';
+import { validateMonitorAlertParent } from './alerts';
+import { multiProbeOptionsError, type MultiProbeOptions } from '../../../../../shared/monitor-consensus';
+import { monitorProbeDetail, probeDetailLive } from './consensus';
+import { loadLiveFresh } from './store';
 
 // Mounted behind the management gate in api.ts.
 // 在 api.ts 的管理鉴权之后挂载。
 /** 监控的管理、即时检查及配置验证接口。 / Management, immediate check, and configuration validation endpoints for monitors. */
 export const monitorRoutes = new Hono<{ Bindings: Env }>();
+
+monitorRoutes.get('/api/monitors/:id', async c => {
+  c.header('cache-control', 'private, no-store');
+  const db = getDB(c.env);
+  const monitor = await db.queryOne<Monitor>(monitorSQL[db.type].byId, [c.req.param('id')]);
+  if (!monitor) return c.json({ error: 'not_found' }, 404);
+  const detail = await monitorProbeDetail(c.env, monitor, Math.floor(Date.now() / 1000), false);
+  return c.json({ monitor: middlewareMonitorView(monitor), live: probeDetailLive((await loadLiveFresh(c.env))[monitor.id], detail.probe_nodes), ...detail });
+});
 
 monitorRoutes.get('/api/monitors/:numId/icon', async c => {
   const id = c.req.param('numId');
@@ -42,7 +59,7 @@ monitorRoutes.get('/api/monitors/:numId/icon', async c => {
   return monitorIconResponse(c.env, monitor.target, true);
 });
 
-const TYPES: MonitorType[] = [...ACTIVE_PROBE_TYPES, 'push', 'agent'];
+const TYPES = WORKER_MONITOR_TYPES;
 
 const DNS_RECORD_TYPES = ['A', 'AAAA', 'CNAME', 'MX', 'TXT', 'NS'] as const;
 
@@ -85,7 +102,7 @@ monitorRoutes.get('/api/monitors', async (c) => {
 
   return c.json({
     monitors: monitors.map((m) => {
-      if (m.type !== 'agent') return { ...m, tags: tags.get(m.id) ?? [] };
+      if (m.type !== 'agent') return { ...middlewareMonitorView(m), tags: tags.get(m.id) ?? [] };
       const live = liveById.get(m.agent_id ?? '');
       const staleAfterSec = agentStaleAfterSec(typeof live?.report_interval_secs === 'number' ? live.report_interval_secs : null);
       return {
@@ -119,6 +136,8 @@ monitorRoutes.post('/api/monitors', async (c) => {
   const target = normalizeTarget(body.type!, body.target ?? '');
 
   const options = normalizeOptions(body.type!, body.options_json).json ?? '{}';
+  const parentError = await validateMonitorAlertParent(c.env, id, options);
+  if (parentError) return c.json({ error: parentError }, 400);
   const sourceError = await validateProbeSource(c.env, body.type!, options, { ssl: Boolean(body.check_ssl), domain: Boolean(body.check_domain), dns: Boolean(body.check_dns) });
   if (sourceError) return c.json({ error: sourceError }, 400);
 
@@ -132,7 +151,7 @@ monitorRoutes.post('/api/monitors', async (c) => {
   const defaults = (await readAll(c.env)).values;
   const defaultIntervalSec = defaults['monitor.defaultIntervalSec'] as number;
   const defaultTimeoutMs = defaults['monitor.defaultTimeoutMs'] as number;
-  const [inserted] = await db.commit([{ sql: monitorSQL[db.type].insert + ' ON CONFLICT (id) DO NOTHING', params: [
+  const insertWrites = [{ sql: monitorSQL[db.type].insert + ' ON CONFLICT (id) DO NOTHING', params: [
     id,
 
     nonEmptyString(body.name)!,
@@ -155,7 +174,15 @@ monitorRoutes.post('/api/monitors', async (c) => {
     body.group_id ?? null,
     now,
     now,
-  ] }, visibilityRevisionWrite(now, db.type === 'postgres')]);
+  ] }, visibilityRevisionWrite(now, db.type === 'postgres')];
+  let inserted: number;
+  try {
+    [inserted] = await commitMonitorConfiguration(db, id, options, now, insertWrites);
+  } catch (error) {
+    if (error instanceof MonitorAlertParentInvalid) return c.json({ error: error.message }, 400);
+    if (error instanceof MonitorChanged) return c.json({ error: 'monitor_changed' }, 409);
+    throw error;
+  }
   if (!inserted) return c.json({ error: 'conflict' }, 409);
 
   if (body.tag_ids !== undefined) {
@@ -204,6 +231,8 @@ monitorRoutes.put('/api/monitors/:id', async (c) => {
     type,
     body.options_json === undefined ? (type === 'push' && stored.type !== 'push' ? '{}' : stored.options_json) : body.options_json,
   ).json ?? '{}';
+  const parentError = await validateMonitorAlertParent(c.env, id, options);
+  if (parentError) return c.json({ error: parentError }, 400);
   let oldSource: { type?: string; agent_id?: string } | undefined;
   try { oldSource = (JSON.parse(stored.options_json) as { check_source?: { type?: string; agent_id?: string } }).check_source; } catch { oldSource = undefined; }
   let nextSource: { type?: string; agent_id?: string } | undefined;
@@ -211,7 +240,9 @@ monitorRoutes.put('/api/monitors/:id', async (c) => {
   const preserveUnavailableSource = oldSource?.type === 'agent' && oldSource.agent_id === nextSource?.agent_id && type === stored.type;
   const checks = { ssl: Boolean(body.check_ssl ?? stored.check_ssl), domain: Boolean(body.check_domain ?? stored.check_domain), dns: Boolean(body.check_dns ?? stored.check_dns) };
   const preserveChecks = Boolean(stored.check_ssl) === checks.ssl && Boolean(stored.check_domain) === checks.domain && Boolean(stored.check_dns) === checks.dns;
-  const sourceError = await validateProbeSource(c.env, type, options, checks, preserveUnavailableSource && preserveChecks);
+  const oldMulti = parseOptions<MultiProbeOptions>(stored.options_json).check_sources;
+  const sameMulti = oldMulti !== undefined && JSON.stringify(oldMulti) === JSON.stringify(parseOptions<MultiProbeOptions>(options).check_sources) && type === stored.type;
+  const sourceError = await validateProbeSource(c.env, type, options, checks, (preserveUnavailableSource || sameMulti) && preserveChecks);
   if (sourceError) return c.json({ error: sourceError }, 400);
 
   const pushToken =
@@ -257,7 +288,14 @@ monitorRoutes.put('/api/monitors/:id', async (c) => {
       { sql: monitorSQL[updateDb.type].removeLiveEntry, params: [updateDb.type === 'postgres' ? id : '$.' + JSON.stringify(id)] },
     );
   }
-  const updateResults = await updateDb.commit(updateWrites);
+  let updateResults: number[];
+  try {
+    updateResults = await commitMonitorConfiguration(updateDb, id, options, now, updateWrites);
+  } catch (error) {
+    if (error instanceof MonitorAlertParentInvalid) return c.json({ error: error.message }, 400);
+    if (error instanceof MonitorChanged) return c.json({ error: 'monitor_changed' }, 409);
+    throw error;
+  }
 
   if (updateResults[0] === 0) return c.json({ error: 'not_found' }, 404);
 
@@ -301,6 +339,7 @@ monitorRoutes.post('/api/monitors/:id/check', async (c) => {
   const db = getDB(c.env);
   const monitor = await db.queryOne<Monitor>(monitorSQL[db.type].byId, [id]);
   if (!monitor) return c.json({ error: 'not_found' }, 404);
+  if (isMiddlewareType(monitor.type)) return c.json({ error: 'monitor_type_unsupported' }, 400);
 
   if (!monitor.active) {
     return c.json({
@@ -359,9 +398,14 @@ monitorRoutes.post('/api/monitors/check', async (c) => {
   const err = validate(body);
   if (err) return c.json({ error: err }, 400);
 
-  if (body.type === 'push') return c.json({ error: 'push_not_probeable' }, 409);
-
   const testOptions = normalizeOptions(body.type!, body.options_json).json ?? '{}';
+  const parentError = await validateMonitorAlertParent(c.env, body.push_credentials?.id ?? '', testOptions);
+  if (parentError) return c.json({ error: parentError }, 400);
+  if (parseOptions<MultiProbeOptions>(testOptions).check_sources) {
+    const error = await validateProbeSource(c.env, body.type!, testOptions, { ssl: Boolean(body.check_ssl), domain: Boolean(body.check_domain), dns: Boolean(body.check_dns) });
+    return error ? c.json({ error }, 400) : c.json({ error: 'agent_source_not_probeable' }, 409);
+  }
+  if (body.type === 'push') return c.json({ error: 'push_not_probeable' }, 409);
   if (requiresAgentProbe(body.type!)) {
     const sourceError = await validateProbeSource(c.env, body.type!, testOptions);
     if (sourceError) return c.json({ error: sourceError }, 400);
@@ -402,11 +446,16 @@ monitorRoutes.post('/api/monitors/check', async (c) => {
     updated_at: 0,
   });
 
-  invalidateConfig(); 
+  invalidateConfig();
   return c.json(result);
 });
 
 interface StoredMonitor {
+  method: string;
+  expected_status: string;
+  keyword: string | null;
+  interval_sec: number;
+  timeout_ms: number;
   type: MonitorType;
   target: string;
   check_ssl: number;
@@ -581,6 +630,17 @@ type OptionsResult = { json: string; error?: undefined } | { json?: undefined; e
 // 来源变更时检查 Agent 能力；调用方决定未改变来源是否可保留。
 // Check Agent capabilities on source changes; callers decide when an unchanged source can be retained.
 async function validateProbeSource(env: Env, type: MonitorType, json: string, addons: ProbeAddonSelection = {}, allowUnavailableAgent = false): Promise<string | null> {
+  const multi = parseOptions<MultiProbeOptions>(json);
+  if (multi.check_sources) {
+    if (allowUnavailableAgent) return null;
+    for (const node of multi.check_sources) {
+      if (node.type !== 'agent') continue;
+      if (!await agentProbeEnabled(env, node.agent_id)) return 'agent_probe_disabled';
+      if (!isActiveProbeType(type) || !await supportsProbeAgent(env, node.agent_id, type, addons)) return 'agent_probe_capability_required';
+      if (requiresAgentProbe(type) && !await agentProbeSourceAvailable(env, node, type, Math.floor(Date.now() / 1000))) return 'agent_offline';
+    }
+    return null;
+  }
   let source: unknown;
   try { source = (JSON.parse(json) as Record<string, unknown>).check_source; } catch { return 'options_json_invalid'; }
   if (source === undefined) return requiresAgentProbe(type) ? 'agent_source_required' : null;
@@ -601,6 +661,8 @@ async function validateProbeSource(env: Env, type: MonitorType, json: string, ad
 
 function normalizeOptions(type: MonitorType, input: unknown, checkDns = false): OptionsResult {
 
+  if (type === 'http_chain' && (input === null || input === '')) return { error: 'options_json_invalid' };
+
   let parsed: unknown = input === undefined || input === null || input === '' ? {} : input;
 
   if (typeof parsed === 'string') {
@@ -617,9 +679,18 @@ function normalizeOptions(type: MonitorType, input: unknown, checkDns = false): 
   }
 
   const opts = parsed as Record<string, unknown>;
+  if (type === 'http_chain') {
+    if (new TextEncoder().encode(JSON.stringify(opts)).length > HTTP_CHAIN_LIMITS.optionsBytes) return { error: 'options_json_invalid' };
+    const error = httpChainOptionsError(opts, 'worker');
+    if (error) return { error };
+  }
+  const multiError = multiProbeOptionsError(type, opts, 'worker');
+  if (multiError) return { error: multiError };
+  const alertError = monitorAlertOptionsError(opts);
+  if (alertError) return { error: alertError };
   if (opts.notificationEnabled !== undefined && typeof opts.notificationEnabled !== 'boolean') return { error: 'options_json_invalid' };
   if (opts.notificationChannelIds !== undefined && notificationChannelIds(opts.notificationChannelIds) === null) return { error: 'options_json_invalid' };
-  const probeKeys = Object.keys(opts).filter(key => key !== 'notificationChannelIds' && key !== 'notificationEnabled');
+  const probeKeys = Object.keys(opts).filter(key => key !== 'notificationChannelIds' && key !== 'notificationEnabled' && key !== 'check_sources' && key !== 'check_consensus' && !MONITOR_ALERT_FIELDS.includes(key));
   if (type === 'push' && probeKeys.length > 0) return { error: 'options_json_invalid' };
   if (type === 'udp') {
     if (probeKeys.some(key => !['check_source', 'send', 'expect', 'encoding'].includes(key))) return { error: 'udp_options_invalid' };
@@ -668,12 +739,22 @@ function normalizeOptions(type: MonitorType, input: unknown, checkDns = false): 
 
 function validate(b: MonitorBody): string | null {
 
+  if (isMiddlewareType(b.type)) return 'monitor_type_unsupported';
   const name = nonEmptyString(b.name);
   if (name === null) return 'name_required';
   if (!b.type || !TYPES.includes(b.type)) return 'type_invalid';
   if (b.push_credentials !== undefined && (b.type !== 'push' || !isPushCredentials(b.push_credentials))) return 'invalid_request';
   if (b.interval_sec !== undefined && (!Number.isInteger(b.interval_sec) || b.interval_sec < 60 || b.interval_sec > 86400)) return 'interval_sec_invalid';
   if (b.timeout_ms !== undefined && (!Number.isInteger(b.timeout_ms) || b.timeout_ms < 1000 || b.timeout_ms > 60000)) return 'timeout_ms_invalid';
+
+  if (b.type === 'http_chain') {
+    const opts = normalizeOptions(b.type, b.options_json);
+    if (opts.error) return opts.error;
+    const first = parseOptions<HttpChainOptions>(opts.json).steps[0].url;
+    const error = httpChainFieldsError(b as Record<string, unknown>, first);
+    if (!error) b.target = first;
+    return error;
+  }
 
   const transport = transportFieldError(b);
   if (transport) return transport;
@@ -694,11 +775,22 @@ function validateUpdate(
   b: MonitorBody,
 ): string | null {
 
+  if (isMiddlewareType(stored.type) || isMiddlewareType(b.type)) return 'monitor_type_unsupported';
   if (b.name !== undefined && nonEmptyString(b.name) === null) return 'name_required';
   if (b.interval_sec !== undefined && (!Number.isInteger(b.interval_sec) || b.interval_sec < 60 || b.interval_sec > 86400)) return 'interval_sec_invalid';
   if (b.timeout_ms !== undefined && (!Number.isInteger(b.timeout_ms) || b.timeout_ms < 1000 || b.timeout_ms > 60000)) return 'timeout_ms_invalid';
   if (b.type !== undefined && !TYPES.includes(b.type)) {
     return 'type_invalid';
+  }
+
+  if ((b.type ?? stored.type) === 'http_chain') {
+    if (b.push_credentials !== undefined) return 'invalid_request';
+    const opts = normalizeOptions('http_chain', b.options_json === undefined ? stored.options_json : b.options_json);
+    if (opts.error) return opts.error;
+    const first = parseOptions<HttpChainOptions>(opts.json).steps[0].url;
+    const error = httpChainFieldsError({ ...stored, ...b, target: b.target }, first);
+    if (!error) b.target = first;
+    return error;
   }
 
   const transport = transportFieldError(b);

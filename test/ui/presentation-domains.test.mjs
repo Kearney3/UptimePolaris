@@ -34,7 +34,7 @@ function fixture(initial = []) {
   const updatePresentation = async edit => { const next = edit(structuredClone(config)); writes.push(next.domains); if (failed) throw Error('fixture failure'); config = next; };
   const env = { React, useState, useEffect, useAutoSave, updatePresentation, normalizeDomain, usePresentation: () => ({ data: { config } }), useTranslations: () => key => key, useApiErrorMessage: () => String };
   Object.assign(env,{clsx:(...values)=>values.filter(Boolean).join(' '),ICON:{monitor:'Monitor',agent:'Server',ai:'Bot'},PATH:{monitor:'/',agent:'/servers',ai:'/ai'}});
-  for (const name of ['Button', 'Input', 'Skeleton', 'Switch', 'MotionDisclosure', 'AutoSaveStatus', 'Globe', 'Monitor', 'Plus', 'Server', 'Trash2','IconTile','Link','Palette','ExternalLink','Info','Bot','ArrowRight']) env[name] = name;
+  for (const name of ['Button', 'Input', 'Skeleton', 'Switch', 'MotionDisclosure', 'AutoSaveStatus', 'StatusBadgeEmbed', 'Globe', 'Monitor', 'Plus', 'Server', 'Trash2','IconTile','Link','Palette','ExternalLink','Info','Bot','ArrowRight']) env[name] = name;
   const Panel = compile(panelSource, 'PresentationPanel', env);
   const render = () => { cursor = 0; effects = []; const result = Panel(); effects.forEach(fn => fn()); return result; };
   const findAll = (node, predicate) => !node || typeof node !== 'object' ? [] : [...(predicate(node) ? [node] : []), ...(node.props?.children ?? []).flat(Infinity).flatMap(child => findAll(child, predicate))];
