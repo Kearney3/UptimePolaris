@@ -14,6 +14,7 @@
 Работает на Cloudflare Workers или на бэкенде Go, с публичной страницей статуса и консолью администратора, на 9 языках.
 
 <p>
+  <a href="https://xinglingqaq.github.io/UptimePolaris/"><img src="https://img.shields.io/badge/Live-Demo-16A34A?style=flat-square&amp;logo=githubpages&amp;logoColor=white" height="20" alt="Онлайн-демо"></a>
   <a href="https://developers.cloudflare.com/workers/"><img src="https://img.shields.io/badge/Cloudflare-Workers-F38020?style=flat-square&amp;logo=cloudflare&amp;logoColor=white" height="20" alt="Cloudflare Workers"></a>
   <a href="backends/go/README.md"><img src="https://img.shields.io/badge/Go-Backend-00ADD8?style=flat-square&amp;logo=go&amp;logoColor=white" height="20" alt="Go Backend"></a>
   <a href="frontend/README.md"><img src="https://img.shields.io/badge/React-TypeScript-3178C6?style=flat-square&amp;logo=react&amp;logoColor=white" height="20" alt="React + TypeScript"></a>
@@ -21,9 +22,17 @@
   <a href="docs/configuration.md"><img src="https://img.shields.io/badge/Storage-D1%20%2F%20SQLite%20%2F%20PostgreSQL-4169E1?style=flat-square&amp;logo=postgresql&amp;logoColor=white" height="20" alt="Storage"></a>
 </p>
 
-<p><a href="#возможности">Возможности</a> · <a href="#бэкенды">Бэкенды</a> · <a href="#быстрое-развёртывание">Развёртывание</a> · <a href="#агент-хоста">Агент</a> · <a href="#документация">Документация</a></p>
+<p><a href="#онлайн-демо">Демо</a> · <a href="#возможности">Возможности</a> · <a href="#бэкенды">Бэкенды</a> · <a href="#быстрое-развёртывание">Развёртывание</a> · <a href="#агент-хоста">Агент</a> · <a href="#документация">Документация</a></p>
 
 </div>
+
+## Онлайн-демо
+
+Оцените Uptime Polaris прямо в браузере без развёртывания бэкенда: **[https://xinglingqaq.github.io/UptimePolaris/](https://xinglingqaq.github.io/UptimePolaris/)**
+
+- **Работает полностью в браузере**: все данные и изменения сохраняются локально в `localStorage` вашего браузера.
+- **Полный сценарий или мгновенный старт**: пройдите мастер первичной настройки (`/setup`, демо-ключ установки: `polaris-demo`) и вход/выход администратора, либо используйте **панель Demo** в правом нижнем углу, чтобы пропустить настройку, загрузить готовый набор данных (пароль демо по умолчанию: `PolarisDemo2026!`) или сбросить состояние в любой момент.
+- **Полный набор страниц**: публичная страница статуса, плотная страница мониторинга хостов (индикаторы dual-stack `V4/V6`, биллинг, месячные квоты трафика и исходящая задержка), страница потокового мониторинга ИИ и полноценная интерактивная панель `/admin`.
 
 ## Возможности
 

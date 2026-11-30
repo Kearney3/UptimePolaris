@@ -13,6 +13,7 @@
 - [本地配置](#本地配置)
 - [远程配置与指令](#远程配置与指令)
 - [更新、回滚与卸载](#更新回滚与卸载)
+- [高密度主机监控、账单配额与出向延迟](#高密度主机监控账单配额与出向延迟)
 - [指标与连通说明](#指标与连通说明)
 
 ## 安装与首次上报
@@ -23,7 +24,7 @@
 2. 在正式访问域名下复制对应平台的安装命令并在目标机器执行（系统级安装需管理员权限）。
 3. 运行 `pa status` 确认状态，回到控制台查看首次上报。
 
-**提示**：在控制台登记机器后，还需在监控页面新建 **Agent 主机** 监控才会统计在线率与触发资源告警，或在 HTTP/TCP/UDP/ICMP 监控中将其选为“检查来源”（支持单节点，或在多节点联合拨测中绑定 2–8 个节点参与共识判定）。删除监控不会删除机器与历史采样。
+**提示**：在控制台登记机器后，还需在监控页面新建 **Agent 主机** 监控才会统计在线率与触发资源告警，或在主动监控（覆盖全部 15 种协议：HTTP、HTTP 链路、TCP、UDP、ICMP、DNS、TLS、WebSocket 及 Redis/PostgreSQL/MySQL/gRPC/SMTP/IMAP/MQTT）中将其选为“检查来源”（支持单节点，或在多节点联合拨测中绑定 2–8 个节点参与共识判定）。删除监控不会删除机器与历史采样。
 
 Linux / macOS 系统安装示例：
 
@@ -139,6 +140,15 @@ pa uninstall             # 系统安装需提权（sudo / 管理员 PowerShell�
 
 Docker 部署请在宿主机执行 `docker compose down`。也可使用原安装脚本带 `--uninstall` / `-Uninstall`（保持与安装时相同的权限、模式和目录）卸载。卸载本机程序不会自动删除控制台条目。
 
+## 高密度主机监控、账单配额与出向延迟
+
+- **双栈标识与高密度视图**：当探针同时检测到公网 IPv4 与 IPv6 出口时，公开机器页（`/servers`）与后台自动展示 `V4` / `V6` / `V4+V6` 双栈标识，并可切换列表、卡片、看板与地图视图查看 CPU、内存、磁盘、实时网速、硬件与容器摘要。
+- **多币种账单与到期提醒**：在 **Agent 管理** 编辑机器时可记录账单周期（月付、季付、半年付、年付、多年付或一次性）、金额与币种（如 USD、CNY、EUR 等）及到期日期，列表与详情页显示续费倒计时，临近到期时可触发提醒。
+- **月流量配额（3 种计费模式）**：支持按主机配置月度流量上限与每月重置日，可选 **仅入站**、**仅出站** 或 **双向合计** 三种统计口径，实时展示已用占比并在达到预警/超额阈值时触发告警。
+- **出向延迟探测与全局预设模板库**：
+  - 在后台 **设置** 的全局出向延迟预设模板库中，可统一维护常用的 TCP / ICMP / HTTP 探测目标（例如三网骨干节点或核心业务入口）；
+  - 在单台机器的编辑抽屉中，既可一键套用全局预设模板，也可追加或微调该机器专属的出向探测目标；探针上报后，机器详情页将展示各目标的延迟趋势曲线与丢包统计。
+
 ## 指标与连通说明
 
 - **指标语义**：Windows 负载为平滑处理器队列长度，与 Linux/macOS 系统平均负载不可直接横向对比；无权限或平台不支持的指标显示 `—`。
@@ -159,7 +169,7 @@ Before the first metrics report, the machine and its Agent host monitors remain 
 2. Copy the platform install command from your production origin and run it on the target host (elevated for `system` mode).
 3. Run `pa status` and confirm the first report in `/admin`.
 
-Adding a machine registers credentials only—create an **Agent** monitor for uptime and resource alerts, or select the machine as **Check source** on HTTP/TCP/UDP/ICMP monitors (either as a single probe source or alongside other nodes in a 2–8 node multi-probe consensus check).
+Adding a machine registers credentials only—create an **Agent** monitor for uptime and resource alerts, or select the machine as **Check source** on any of the 15 active probe monitor types (HTTP, HTTP chain, TCP, UDP, ICMP, DNS, TLS, WebSocket, Redis, PostgreSQL, MySQL, gRPC, SMTP, IMAP, MQTT) as a single source or within a 2–8 node multi-probe consensus check.
 
 Linux / macOS:
 
@@ -215,6 +225,13 @@ Requires **Settings → Security → Allow remote Agent commands** enabled and a
 
 - `pa update` (GitHub HTTPS download + SHA-256 verify) and `pa rollback` (restores previous local binary only). Docker updates by rebuilding the container.
 - `pa uninstall` (elevated for `system`; supports `--dry-run` and `--yes`), or `install.sh --uninstall` / `install.ps1 -Uninstall` with the same scope/directory. Use `docker compose down` for Docker installs.
+
+### High-density host monitoring, billing quotas, and outbound latency
+
+- **Dual-stack badges and dense views**: when the agent detects public IPv4 and/or IPv6 egress, `/servers` and `/admin` display `V4`, `V6`, or `V4+V6` badges alongside list, card, board, and map views covering CPU, memory, disk, live network throughput, hardware, and container summaries.
+- **Multi-currency billing and renewal reminders**: in **Agent management**, record each host's billing cycle, price, currency (such as USD, CNY, EUR), and expiration date to track renewal countdowns and receive upcoming-expiry reminders.
+- **Monthly traffic quotas (3 accounting modes)**: configure a monthly data allowance, reset day, and accounting mode (**inbound only**, **outbound only**, or **bidirectional total**) per host, with live usage bars and threshold alerts.
+- **Outbound latency targets and global preset library**: maintain reusable TCP, ICMP, or HTTP target presets under **Settings**, then apply presets with one click or add per-host custom targets in the machine editor; host detail pages plot per-target latency trends and packet loss.
 
 ### Metrics & connectivity
 

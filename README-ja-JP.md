@@ -14,6 +14,7 @@
 Cloudflare Workers と Go の両バックエンドに対応し、公開ステータスページと管理コンソールを備え、9 言語のインターフェースを提供します。
 
 <p>
+  <a href="https://xinglingqaq.github.io/UptimePolaris/"><img src="https://img.shields.io/badge/Live-Demo-16A34A?style=flat-square&amp;logo=githubpages&amp;logoColor=white" height="20" alt="オンラインデモ"></a>
   <a href="https://developers.cloudflare.com/workers/"><img src="https://img.shields.io/badge/Cloudflare-Workers-F38020?style=flat-square&amp;logo=cloudflare&amp;logoColor=white" height="20" alt="Cloudflare Workers"></a>
   <a href="backends/go/README.md"><img src="https://img.shields.io/badge/Go-Backend-00ADD8?style=flat-square&amp;logo=go&amp;logoColor=white" height="20" alt="Go Backend"></a>
   <a href="frontend/README.md"><img src="https://img.shields.io/badge/React-TypeScript-3178C6?style=flat-square&amp;logo=react&amp;logoColor=white" height="20" alt="React + TypeScript"></a>
@@ -21,9 +22,17 @@ Cloudflare Workers と Go の両バックエンドに対応し、公開ステー
   <a href="docs/configuration.md"><img src="https://img.shields.io/badge/Storage-D1%20%2F%20SQLite%20%2F%20PostgreSQL-4169E1?style=flat-square&amp;logo=postgresql&amp;logoColor=white" height="20" alt="Storage"></a>
 </p>
 
-<p><a href="#機能">機能</a> · <a href="#バックエンド">バックエンド</a> · <a href="#クイックデプロイ">デプロイ</a> · <a href="#ホストエージェント">エージェント</a> · <a href="#ドキュメント">ドキュメント</a></p>
+<p><a href="#オンラインデモ">オンラインデモ</a> · <a href="#機能">機能</a> · <a href="#バックエンド">バックエンド</a> · <a href="#クイックデプロイ">デプロイ</a> · <a href="#ホストエージェント">エージェント</a> · <a href="#ドキュメント">ドキュメント</a></p>
 
 </div>
+
+## オンラインデモ
+
+バックエンドをデプロイせずに、ブラウザ上でそのまま全機能を体験できます：**[https://xinglingqaq.github.io/UptimePolaris/](https://xinglingqaq.github.io/UptimePolaris/)**
+
+- **ブラウザ完結でローカル動作**：すべてのデータと変更内容はブラウザの `localStorage` に保存されます。
+- **初期セットアップから一括読み込みまで対応**：初期設定ウィザード（`/setup`、デモ用セットアップキー：`polaris-demo`）から管理者のログイン・ログアウトまで一連の流れを試せます。右下の **Demo コンソール** からセットアップをスキップしてプリセットデータを一括読み込み（既定のデモパスワード：`PolarisDemo2026!`）したり、いつでもリセットしたりできます。
+- **主要画面をすべて体験可能**：公開ステータスページ、高密度ホスト監視ページ（デュアルスタック表示・課金情報・月間トラフィック枠・発信レイテンシ）、AI ストリーミング監視ページ、および `/admin` 管理コンソールを操作できます。
 
 ## 機能
 

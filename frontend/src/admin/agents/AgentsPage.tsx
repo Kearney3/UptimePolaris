@@ -1001,9 +1001,22 @@ function AgentRow({
 
       <td className="px-3 py-3">
         <div className="flex items-center justify-end gap-0.5">
-          {needsInstall ? <Button size="sm" color="primary" variant="flat" startContent={<Download size={15} />} onPress={onOpen}>{t('install')}</Button> : <Button isIconOnly size="sm" variant="light" aria-label={t('viewDetail')} onPress={onOpen}>
-            <Eye size={15} />
-          </Button>}
+          {needsInstall ? (
+            <Button
+              size="sm"
+              variant="bordered"
+              radius="full"
+              startContent={<Download size={13} className="shrink-0 text-primary" aria-hidden="true" />}
+              className="mr-1 h-7 min-w-0 gap-1.5 border-[var(--polaris-line-strong)] bg-[var(--polaris-card)] px-2.5 text-[12px] font-medium text-[var(--polaris-ink)] shadow-[0_1px_2px_rgb(0_0_0/0.04)] transition-colors hover:border-[var(--polaris-ink-3)] hover:bg-[var(--polaris-hover)]"
+              onPress={onOpen}
+            >
+              {t('install')}
+            </Button>
+          ) : (
+            <Button isIconOnly size="sm" variant="light" aria-label={t('viewDetail')} onPress={onOpen}>
+              <Eye size={15} />
+            </Button>
+          )}
           <Button
             isIconOnly
             size="sm"

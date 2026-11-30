@@ -14,6 +14,7 @@ Supervision et page de statut auto-hébergées tout-en-un : contrôles de dispon
 Fonctionne sur Cloudflare Workers ou avec un backend Go, avec une page de statut publique et une console d'administration, en 9 langues.
 
 <p>
+  <a href="https://xinglingqaq.github.io/UptimePolaris/"><img src="https://img.shields.io/badge/Live-Demo-16A34A?style=flat-square&amp;logo=githubpages&amp;logoColor=white" height="20" alt="Démo en ligne"></a>
   <a href="https://developers.cloudflare.com/workers/"><img src="https://img.shields.io/badge/Cloudflare-Workers-F38020?style=flat-square&amp;logo=cloudflare&amp;logoColor=white" height="20" alt="Cloudflare Workers"></a>
   <a href="backends/go/README.md"><img src="https://img.shields.io/badge/Go-Backend-00ADD8?style=flat-square&amp;logo=go&amp;logoColor=white" height="20" alt="Go Backend"></a>
   <a href="frontend/README.md"><img src="https://img.shields.io/badge/React-TypeScript-3178C6?style=flat-square&amp;logo=react&amp;logoColor=white" height="20" alt="React + TypeScript"></a>
@@ -21,9 +22,17 @@ Fonctionne sur Cloudflare Workers ou avec un backend Go, avec une page de statut
   <a href="docs/configuration.md"><img src="https://img.shields.io/badge/Storage-D1%20%2F%20SQLite%20%2F%20PostgreSQL-4169E1?style=flat-square&amp;logo=postgresql&amp;logoColor=white" height="20" alt="Storage"></a>
 </p>
 
-<p><a href="#fonctionnalités">Fonctionnalités</a> · <a href="#backend">Backend</a> · <a href="#déploiement-rapide">Déploiement</a> · <a href="#agent-hôte">Agent</a> · <a href="#documentation">Documentation</a></p>
+<p><a href="#démo-en-ligne">Démo en ligne</a> · <a href="#fonctionnalités">Fonctionnalités</a> · <a href="#backend">Backend</a> · <a href="#déploiement-rapide">Déploiement</a> · <a href="#agent-hôte">Agent</a> · <a href="#documentation">Documentation</a></p>
 
 </div>
+
+## Démo en ligne
+
+Essayez Uptime Polaris directement dans votre navigateur sans déployer de backend : **[https://xinglingqaq.github.io/UptimePolaris/](https://xinglingqaq.github.io/UptimePolaris/)**
+
+- **Exécution 100 % côté navigateur** : toutes les données et modifications sont enregistrées localement dans le `localStorage` de votre navigateur.
+- **Parcours complet ou accès instantané** : testez l'assistant de configuration initiale (`/setup`, clé de démonstration : `polaris-demo`) ainsi que la connexion/déconnexion administrateur, ou ouvrez la **console Demo** en bas à droite pour ignorer l'assistant, charger le jeu de données prérempli (mot de passe par défaut : `PolarisDemo2026!`) ou réinitialiser à tout moment.
+- **Couverture complète** : page de statut publique, page de supervision d'hôtes haute densité (indicateurs double pile `V4/V6`, facturation, quotas de trafic mensuel, latence sortante), page de supervision IA en streaming et console `/admin` entièrement interactive.
 
 ## Fonctionnalités
 

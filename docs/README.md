@@ -4,6 +4,14 @@
 
 本手册涵盖 Uptime Polaris 的部署、配置、使用与运维。命令示例中的 `https://status.example.com`、`TOKEN`、数据库名和资源 ID 需替换为实际值；npm 命令默认在仓库根目录执行。
 
+## 在线交互式演示
+
+无需部署后端，即可直接在浏览器体验完整功能：**[https://xinglingqaq.github.io/UptimePolaris/](https://xinglingqaq.github.io/UptimePolaris/)**
+
+- **纯前端本地运行**：所有配置与操作状态保存在当前浏览器的 `localStorage` 中，刷新不丢失，互不影响他人。
+- **完整流程与一键跳过**：支持从首次初始化向导（`/setup`，演示安装密钥：`polaris-demo`）体验到管理员登录与退出；也可通过页面右下角的 **Demo 控制台** 一键跳过初始化并载入完整预置数据（默认演示密码：`PolarisDemo2026!`），或随时重置为初始状态。
+- **全功能覆盖**：完整呈现公开状态页、高密度主机监控页（双栈标识、账单、月流量配额、出向延迟）、AI 流式监控页以及可交互的 `/admin` 管理后台。
+
 ## 文档导航
 
 | 主题 | 说明 |
@@ -33,6 +41,14 @@
 ## English
 
 This documentation covers deploying, configuring, using, and operating Uptime Polaris. Replace `https://status.example.com`, tokens, database names, and resource IDs in examples with your own values. Run npm commands from the repository root unless noted otherwise.
+
+### Live interactive demo
+
+Try the full interface directly in your browser with no backend required: **[https://xinglingqaq.github.io/UptimePolaris/](https://xinglingqaq.github.io/UptimePolaris/)**
+
+- **Runs locally in your browser**: all changes and state are stored in your browser's `localStorage`, isolated to your session.
+- **Full setup flow or instant preset**: walk through the initial setup wizard (`/setup`, demo setup key: `polaris-demo`) and admin sign-in/sign-out, or use the **Demo console** in the bottom-right corner to skip setup, load the complete preset dataset (default demo password: `PolarisDemo2026!`), or reset anytime.
+- **Complete feature tour**: explore the public status page, high-density host monitoring page (dual-stack badges, billing, traffic quotas, outbound latency), AI streaming monitoring page, and the full interactive `/admin` console.
 
 ### Guides
 

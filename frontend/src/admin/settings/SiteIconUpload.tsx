@@ -1,6 +1,7 @@
 import { Button } from '@heroui/react';
 import { Check, Loader2, Trash2, Upload } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { mutate } from 'swr';
 import { useTranslations } from 'use-intl';
 import { siteIconApi } from './api';
 import type { SiteIconInfo } from './types';
@@ -57,6 +58,7 @@ export function SiteIconUpload() {
       try {
         await siteIconApi.upload(file);
         setIcon(await siteIconApi.read());
+        void mutate('console:site-brand');
       } catch (cause) {
         /** Map upload error codes to actions; different causes get different next steps. / 把上传错误码映射为操作建议；不同原因给不同下一步。 */
         const code = cause instanceof Error ? cause.message : '';
@@ -82,6 +84,7 @@ export function SiteIconUpload() {
     try {
       await siteIconApi.remove();
       setIcon({ uploaded: false });
+      void mutate('console:site-brand');
     } catch {
       setError(t('siteIconFailed'));
     } finally {

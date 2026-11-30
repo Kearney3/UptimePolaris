@@ -240,6 +240,7 @@ export function SettingsSections({
         setSavedAt(group);
         setSaveError(previous => ({ ...previous, [group]: undefined }));
         if (group === 'maintenance') void mutate('/api/public/maintenance');
+        if (group === 'site') void mutate('console:site-brand');
       } catch (error) {
         if (error instanceof ApiError && error.code === 'invalid_settings' && Array.isArray(error.details?.failures)) {
           const fields = (error.details.failures as Array<{ key: string }>).map(({ key }) => LABELS[key] ? t(LABELS[key].label) : key).join(', ');
@@ -323,6 +324,7 @@ export function SettingsSections({
         setSavedAt(group);
         setSaveError(previous => ({ ...previous, [group]: undefined }));
         if (group === 'maintenance') void mutate('/api/public/maintenance');
+        if (group === 'site') void mutate('console:site-brand');
       } catch {
         toast.error(t('resetFailed'));
       } finally {

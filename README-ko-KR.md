@@ -14,6 +14,7 @@
 Cloudflare Workers와 Go 백엔드를 모두 지원하며, 공개 상태 페이지와 관리 콘솔, 9개 언어 인터페이스를 제공합니다.
 
 <p>
+  <a href="https://xinglingqaq.github.io/UptimePolaris/"><img src="https://img.shields.io/badge/Live-Demo-16A34A?style=flat-square&amp;logo=githubpages&amp;logoColor=white" height="20" alt="온라인 데모"></a>
   <a href="https://developers.cloudflare.com/workers/"><img src="https://img.shields.io/badge/Cloudflare-Workers-F38020?style=flat-square&amp;logo=cloudflare&amp;logoColor=white" height="20" alt="Cloudflare Workers"></a>
   <a href="backends/go/README.md"><img src="https://img.shields.io/badge/Go-Backend-00ADD8?style=flat-square&amp;logo=go&amp;logoColor=white" height="20" alt="Go Backend"></a>
   <a href="frontend/README.md"><img src="https://img.shields.io/badge/React-TypeScript-3178C6?style=flat-square&amp;logo=react&amp;logoColor=white" height="20" alt="React + TypeScript"></a>
@@ -21,9 +22,17 @@ Cloudflare Workers와 Go 백엔드를 모두 지원하며, 공개 상태 페이�
   <a href="docs/configuration.md"><img src="https://img.shields.io/badge/Storage-D1%20%2F%20SQLite%20%2F%20PostgreSQL-4169E1?style=flat-square&amp;logo=postgresql&amp;logoColor=white" height="20" alt="Storage"></a>
 </p>
 
-<p><a href="#기능">기능</a> · <a href="#백엔드-선택">백엔드</a> · <a href="#빠른-배포">배포</a> · <a href="#호스트-에이전트">에이전트</a> · <a href="#문서">문서</a></p>
+<p><a href="#온라인-데모">온라인 데모</a> · <a href="#기능">기능</a> · <a href="#백엔드-선택">백엔드</a> · <a href="#빠른-배포">배포</a> · <a href="#호스트-에이전트">에이전트</a> · <a href="#문서">문서</a></p>
 
 </div>
+
+## 온라인 데모
+
+백엔드를 배포하지 않고 브라우저에서 바로 전체 기능을 체험해 보세요: **[https://xinglingqaq.github.io/UptimePolaris/](https://xinglingqaq.github.io/UptimePolaris/)**
+
+- **브라우저 로컬 실행**: 모든 데이터와 변경 사항이 브라우저의 `localStorage`에 저장됩니다.
+- **초기 설정부터 즉시 체험까지**: 초기 설정 마법사(`/setup`, 데모 설정 키: `polaris-demo`)와 관리자 로그인/로그아웃 흐름을 그대로 체험하거나, 오른쪽 아래 **Demo 콘솔**에서 초기 설정을 건너뛰고 전체 프리셋 데이터를 한 번에 불러오거나(기본 데모 비밀번호: `PolarisDemo2026!`) 언제든 초기화할 수 있습니다.
+- **모든 주요 화면 지원**: 공개 상태 페이지, 고밀도 호스트 모니터링 페이지(듀얼 스택 표시, 요금/만료, 월 트래픽 할당량, 아웃바운드 지연), AI 스트리밍 모니터링 페이지, 그리고 전체 `/admin` 관리 콘솔을 직접 조작할 수 있습니다.
 
 ## 기능
 

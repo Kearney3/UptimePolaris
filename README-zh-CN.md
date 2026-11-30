@@ -14,6 +14,7 @@
 支持 Cloudflare Workers 与 Go 双后端，自带公开状态页与管理后台，内置 9 种界面语言。
 
 <p>
+  <a href="https://xinglingqaq.github.io/UptimePolaris/"><img src="https://img.shields.io/badge/Live-Demo-16A34A?style=flat-square&amp;logo=githubpages&amp;logoColor=white" height="20" alt="在线演示"></a>
   <a href="https://developers.cloudflare.com/workers/"><img src="https://img.shields.io/badge/Cloudflare-Workers-F38020?style=flat-square&amp;logo=cloudflare&amp;logoColor=white" height="20" alt="Cloudflare Workers"></a>
   <a href="backends/go/README.md"><img src="https://img.shields.io/badge/Go-Backend-00ADD8?style=flat-square&amp;logo=go&amp;logoColor=white" height="20" alt="Go Backend"></a>
   <a href="frontend/README.md"><img src="https://img.shields.io/badge/React-TypeScript-3178C6?style=flat-square&amp;logo=react&amp;logoColor=white" height="20" alt="React + TypeScript"></a>
@@ -21,9 +22,17 @@
   <a href="docs/configuration.md"><img src="https://img.shields.io/badge/Storage-D1%20%2F%20SQLite%20%2F%20PostgreSQL-4169E1?style=flat-square&amp;logo=postgresql&amp;logoColor=white" height="20" alt="Storage"></a>
 </p>
 
-<p><a href="#功能">功能</a> · <a href="#后端选择">后端选择</a> · <a href="#快速部署">快速部署</a> · <a href="#主机探针">主机探针</a> · <a href="#文档">文档</a></p>
+<p><a href="#在线体验">在线体验</a> · <a href="#功能">功能</a> · <a href="#后端选择">后端选择</a> · <a href="#快速部署">快速部署</a> · <a href="#主机探针">主机探针</a> · <a href="#文档">文档</a></p>
 
 </div>
+
+## 在线体验
+
+无需部署后端，即可直接在浏览器体验完整交互：**[https://xinglingqaq.github.io/UptimePolaris/](https://xinglingqaq.github.io/UptimePolaris/)**
+
+- **纯前端本地运行**：所有数据与修改保存在浏览器 `localStorage` 中，刷新保留、互不干扰。
+- **完整流程与一键载入**：支持从首次初始化向导（`/setup`，演示安装密钥：`polaris-demo`）完整体验到管理员登录与退出；也可通过右下角 **Demo 控制台** 一键跳过初始化并载入完整预置数据（默认演示密码：`PolarisDemo2026!`），或随时重置。
+- **全页面可交互**：覆盖公开状态页、高密度主机监控页（双栈标识、账单、月流量配额、出向延迟）、AI 流式监控页以及完整可操作的 `/admin` 管理后台。
 
 ## 功能
 

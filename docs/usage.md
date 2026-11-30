@@ -47,25 +47,25 @@
 - **UDP**：目标为 `host:port`，支持 UTF-8 文本或十六进制负载（上限 4096 字节），需收到目标返回报文才算正常。
 - **ICMP**：目标为主机名或 IP（Linux Agent 需原始套接字权限，Windows Agent 通常需管理员权限）。
 
-### Go 原生 DNS、TLS 与 WebSocket
+### DNS、TLS 与 WebSocket
 
-仅 Go 后端支持以下三种独立类型：
+Go 后端原生支持以下三种独立类型；Cloudflare Workers 部署下可通过具备对应能力的在线 Agent 代理执行：
 - **DNS**：目标为主机名，使用系统解析器或指定 `host:port` / DoH 地址，支持 `A`、`AAAA`、`CNAME`、`MX`、`TXT`、`NS` 及子串匹配。
 - **TLS**：目标为 `host:port`，可配置 SNI 与证书到期预警天数。
 - **WebSocket**：目标为 `ws://` 或 `wss://` URL，可配置请求头、发送消息与预期回复。
 
 ### HTTP 多步骤链路（`http_chain`）
 
-Worker 与 Go 后端均原生支持，适合检查“先登录取令牌、再调业务接口”等连续流程。
+Worker 与 Go 后端均原生支持，也支持交由具备 `probe_http_chain` 能力的在线 Agent 单节点或多节点联合执行，适合检查“先登录取令牌、再调业务接口”等连续流程。
 
 - 支持按顺序编排 **2–5 步** HTTP 请求（`GET`、`POST`、`PUT`、`PATCH`、`DELETE`、`HEAD`），每步可单独设置预期状态码（如 `200-299`、`2xx` 或单个状态码）与关键词断言。
 - **变量提取与传递**：可从前一步响应的 JSON 点分路径或响应头提取值，并在后续步骤的 URL、请求头或请求体中通过 `{{变量名}}` 引用。提取的变量仅在当次探测内存中生效，不会落盘持久化；若变量标记为敏感值或属于认证请求头，在错误详情与测试输出中会自动脱敏。
 - 支持配置单步超时（`100–60000` ms）与总延迟上限，并在编辑界面手动执行分步测试，直接预览每一步的状态码、耗时与提示信息。
-- 该类型由后端主节点执行，不支持指定 Agent 探测来源，也不支持挂载 SSL、域名或 DNS 附加检查。
+- 不支持挂载 SSL、域名或 DNS 附加检查。
 
-### Go 原生中间件协议
+### 中间件协议（Redis / PostgreSQL / MySQL / gRPC / SMTP / IMAP / MQTT）
 
-仅 **Go 后端**原生支持以下 7 种协议探针（**Cloudflare Workers 部署不支持**，也不支持通过 Agent 代理或挂载 SSL/域名/DNS 附加检查）。目标可直接填写主机名（自动使用对应默认端口）或 `host:port`：
+**Go 后端**原生支持以下 7 种协议探针；**Cloudflare Workers** 部署下可通过具备对应 `probe_*` 能力的在线 Agent 代理执行（支持单节点与多节点共识；不支持挂载 SSL/域名/DNS 附加检查）。目标可直接填写主机名（自动使用对应默认端口）或 `host:port`：
 
 | 协议 | 默认端口（明文） | 默认端口（TLS / STARTTLS） | 可选配置 |
 | --- | --- | --- | --- |
@@ -85,9 +85,9 @@ AI 渠道与模型在独立的 **AI 监控** 页面管理，详见 [AI 模型监
 
 ## 多节点联合拨测与共识判定
 
-主动探测监控（HTTP、TCP、UDP、ICMP）支持从单一检查来源切换为**多节点联合拨测**：
+全部 15 种主动探测监控（HTTP、HTTP 链路、TCP、UDP、ICMP、DNS、TLS、WebSocket 及 7 种中间件协议）均支持从单一检查来源切换为**多节点联合拨测**：
 
-- **节点范围**：可绑定 **2–8 个**探测节点，支持将后端主节点与多台在线 Agent 混合编排（Worker 下的 UDP 与 ICMP 仅能选择具备对应能力的 Agent）。
+- **节点范围**：可绑定 **2–8 个**探测节点，支持将后端主节点与多台具备对应能力的在线 Agent 混合编排（Worker 下非原生协议及 UDP/ICMP 需选择具备对应能力的 Agent）。
 - **共识策略**：
   - **多数派**：超过半数有效节点判定失败时标记故障；
   - **全挂**：全部有效节点均失败才标记故障；
@@ -133,7 +133,8 @@ curl --fail-with-body -X POST \
 
 在 **Agent 管理** 添加机器仅做登记，安装并启动 `polaris-agent`（见 [Agent 手册](agents.md)）后：
 - 新增 **Agent 主机** 监控并关联该机器，即可监控在线状态与 CPU、内存、磁盘（百分比）及 1 分钟负载（原值，不按核数折算），支持配置持续时间与恢复比例以减少阈值抖动。
-- 在其他主动监控的“检查来源”中选择该机器，即可由它代为探测内网服务。
+- 可为每台主机配置多币种账单与到期提醒、3 种计费口径的月流量配额，以及基于设置页全局预设模板库或自定义的出向延迟探测目标，详见 [Agent 手册](agents.md#高密度主机监控账单配额与出向延迟)。
+- 在其他主动监控（覆盖全部 15 种主动协议）的“检查来源”中选择该机器，即可由它代为探测内网服务或参与多节点共识。
 
 ## 分组、标签与通知范围
 
@@ -257,25 +258,25 @@ Target `host:port`. Checks port reachability by default, with optional send/expe
 - **UDP**: `host:port` target with UTF-8 or hex payload (up to 4096 bytes); requires a reply packet.
 - **ICMP**: hostname or IP (Linux Agents need raw-socket privileges; Windows Agents typically require Administrator elevation).
 
-#### Go-native DNS, TLS, and WebSocket
+#### DNS, TLS, and WebSocket
 
-Available on Go only:
+Supported natively on Go, and available on Cloudflare Workers through an online Agent advertising the matching capability:
 - **DNS**: hostname target with system or custom `host:port`/DoH resolver (`A`, `AAAA`, `CNAME`, `MX`, `TXT`, `NS`, substring match).
 - **TLS**: `host:port` target with optional SNI and expiry threshold.
 - **WebSocket**: `ws://` or `wss://` URL with optional headers, send payload, and expected reply.
 
 #### HTTP multi-step chain (`http_chain`)
 
-Supported natively on both Worker and Go for multi-request flows such as obtaining a token and calling a follow-up endpoint.
+Supported natively on both Worker and Go, as well as via online Agents advertising `probe_http_chain` (single-node or multi-node consensus), for multi-request flows such as obtaining a token and calling a follow-up endpoint.
 
 - Runs **2–5 sequential HTTP steps** (`GET`, `POST`, `PUT`, `PATCH`, `DELETE`, `HEAD`), each with its own expected status (`200-299`, `2xx`, or a single code) and optional keyword assertion.
 - **Variable extraction**: extract values from a previous step's JSON dot-path or response header and reference them with `{{var}}` in later URLs, headers, or bodies. Extracted values exist in memory for that single run only, are never persisted, and sensitive variables or auth headers are automatically redacted from errors and test previews.
 - Supports per-step timeout (`100–60000` ms), total latency warning ceiling, and manual step-by-step test previews in the form.
-- Runs on the primary backend node only; Agent probe sources and SSL/domain/DNS add-ons are not supported.
+- SSL, domain, and DNS add-ons are not supported.
 
-#### Go-native middleware protocols
+#### Middleware protocols (Redis, PostgreSQL, MySQL, gRPC, SMTP, IMAP, MQTT)
 
-Available on the **Go backend only** (**not supported on Cloudflare Workers**, and not available via Agent probing or with SSL/domain/DNS add-ons). Enter a hostname (using the default port) or `host:port`:
+Supported natively on the **Go backend**, and available on **Cloudflare Workers** through online Agents advertising the corresponding `probe_*` capability (single-node or multi-node consensus; SSL/domain/DNS add-ons are not supported). Enter a hostname (using the default port) or `host:port`:
 
 | Protocol | Default plain port | Default TLS / STARTTLS port | Optional settings |
 | --- | --- | --- | --- |
@@ -295,7 +296,7 @@ Managed on the dedicated **AI monitoring** page; see [AI monitoring](ai-monitori
 
 ### Multi-node probing and consensus
 
-Active network monitors (HTTP, TCP, UDP, ICMP) can bind **2–8 probe nodes** (mixing the primary backend node and online Agents; UDP/ICMP on Worker require capable Agents):
+All 15 active network monitor types (HTTP, HTTP chain, TCP, UDP, ICMP, DNS, TLS, WebSocket, and the 7 middleware protocols) can bind **2–8 probe nodes** (mixing the primary backend node and capable online Agents; non-native protocols on Worker and UDP/ICMP require capable Agents):
 
 - **Consensus strategies**: **Majority** (over half of valid nodes fail), **All down** (every valid node fails), or **Any down** (at least one valid node fails).
 - **Agent-offline isolation**: offline, disabled, or expired Agents are excluded from voting. If all nodes are unavailable, the monitor stays `PENDING` instead of firing a false outage alert.
@@ -336,7 +337,8 @@ curl --fail-with-body -X POST \
 
 After installing `polaris-agent` ([Agent guide](agents.md#english)):
 - Add an **Agent** monitor for uptime and resource rules (CPU/memory/disk % and unnormalized 1-minute load with duration and recovery hysteresis).
-- Pick the Agent as **Check source** on other monitors to probe internal networks.
+- Configure per-host multi-currency billing & expiry reminders, 3-mode monthly traffic quotas, and custom or global-preset outbound latency targets; see [Agent guide](agents.md#high-density-host-monitoring-billing-quotas-and-outbound-latency).
+- Pick the Agent as **Check source** on any of the 15 active probe monitor types to probe internal networks or join multi-node consensus checks.
 
 ### Groups, tags, and alert scope
 

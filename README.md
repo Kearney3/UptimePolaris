@@ -14,6 +14,7 @@ An all-in-one self-hosted monitoring and status page: uptime checks, host agents
 Runs on Cloudflare Workers or a Go backend, with a public status page and an admin console, in 9 languages.
 
 <p>
+  <a href="https://xinglingqaq.github.io/UptimePolaris/"><img src="https://img.shields.io/badge/Live-Demo-16A34A?style=flat-square&amp;logo=githubpages&amp;logoColor=white" height="20" alt="Live Demo"></a>
   <a href="https://developers.cloudflare.com/workers/"><img src="https://img.shields.io/badge/Cloudflare-Workers-F38020?style=flat-square&amp;logo=cloudflare&amp;logoColor=white" height="20" alt="Cloudflare Workers"></a>
   <a href="backends/go/README.md"><img src="https://img.shields.io/badge/Go-Backend-00ADD8?style=flat-square&amp;logo=go&amp;logoColor=white" height="20" alt="Go Backend"></a>
   <a href="frontend/README.md"><img src="https://img.shields.io/badge/React-TypeScript-3178C6?style=flat-square&amp;logo=react&amp;logoColor=white" height="20" alt="React + TypeScript"></a>
@@ -21,9 +22,17 @@ Runs on Cloudflare Workers or a Go backend, with a public status page and an adm
   <a href="docs/configuration.md"><img src="https://img.shields.io/badge/Storage-D1%20%2F%20SQLite%20%2F%20PostgreSQL-4169E1?style=flat-square&amp;logo=postgresql&amp;logoColor=white" height="20" alt="Storage"></a>
 </p>
 
-<p><a href="#features">Features</a> · <a href="#backend-options">Backends</a> · <a href="#quick-deploy">Deploy</a> · <a href="#host-agent">Agent</a> · <a href="#documentation">Documentation</a></p>
+<p><a href="#live-demo">Live Demo</a> · <a href="#features">Features</a> · <a href="#backend-options">Backends</a> · <a href="#quick-deploy">Deploy</a> · <a href="#host-agent">Agent</a> · <a href="#documentation">Documentation</a></p>
 
 </div>
+
+## Live demo
+
+Try Uptime Polaris directly in your browser without deploying a backend: **[https://xinglingqaq.github.io/UptimePolaris/](https://xinglingqaq.github.io/UptimePolaris/)**
+
+- **Pure browser-side demo**: runs locally with all data and edits saved in your browser's `localStorage`.
+- **Complete flow or instant jump-in**: walk through the initial setup wizard (`/setup`, demo setup key: `polaris-demo`) and admin sign-in/sign-out, or open the **Demo console** in the bottom-right corner to skip setup with a full preset dataset (default demo password: `PolarisDemo2026!`) or reset anytime.
+- **Full interactive coverage**: includes the public status page, high-density host monitoring page (dual-stack `V4/V6`, billing, traffic quotas, outbound latency), AI streaming monitoring page, and the complete `/admin` console.
 
 ## Features
 

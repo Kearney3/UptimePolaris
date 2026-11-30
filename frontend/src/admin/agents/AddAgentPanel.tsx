@@ -1,6 +1,8 @@
 import { Drawer, Select } from '@/components/ui/MotionOverlays';
+import { Segmented } from '@/components/ui/Segmented';
 import { requestJson } from '@/api/client';
 import { useApiErrorMessage } from '@/api/useApiErrorMessage';
+import type { BillingCycle, TrafficQuotaMode } from '@/types/agent-telemetry';
 import {
   Button,
   DrawerBody,
@@ -28,6 +30,18 @@ import { CONTENT_TRANSITION, FEEDBACK_TRANSITION } from '@/lib/motion';
 import { useReducedMotion } from '@/lib/useReducedMotion';
 import type { FleetAgent } from './types';
 
+const BILLING_CYCLES: readonly BillingCycle[] = ['monthly', 'quarterly', 'semiannual', 'annual', 'biennial', 'triennial', 'one_time', 'free'];
+const BILLING_CURRENCIES = ['USD', 'EUR', 'CNY', 'JPY', 'GBP', 'HKD', 'SGD', 'CAD', 'AUD'] as const;
+const TRAFFIC_QUOTA_MODES: readonly TrafficQuotaMode[] = ['both', 'tx', 'rx'];
+const GB_BYTES = 1024 ** 3;
+const TB_BYTES = 1024 ** 4;
+
+function quotaFormToBytes(value: string, unit: 'GB' | 'TB'): number | null {
+  const num = Number(value.trim());
+  if (!value.trim() || !Number.isFinite(num) || num <= 0) return null;
+  return Math.round(num * (unit === 'TB' ? TB_BYTES : GB_BYTES));
+}
+
 /** 配置并创建 Agent，展示安装命令并等待首次上报。 / Configure and create an Agent, display installation commands, and wait for its first report. */
 export function AddAgentPanel({
   open,
@@ -49,9 +63,26 @@ export function AddAgentPanel({
   const [groupId, setGroupId] = useState<string | null>(null);
   const [tagIds, setTagIds] = useState<string[]>([]);
   const [taxonomyPending, setTaxonomyPending] = useState(false);
+  const [metaPending, setMetaPending] = useState(false);
   const [step, setStep] = useState<'configure' | 'install'>(agent ? 'install' : 'configure');
   const [name, setName] = useState('');
   const [probeEnabled, setProbeEnabled] = useState(true);
+
+  // Billing & expiry state / 账单与到期提醒状态
+  const [billingAmount, setBillingAmount] = useState('');
+  const [billingCurrency, setBillingCurrency] = useState('USD');
+  const [billingCycle, setBillingCycle] = useState('');
+  const [billingExpiresAt, setBillingExpiresAt] = useState('');
+  const [billingAutoRenew, setBillingAutoRenew] = useState(false);
+  const [billingAlertDays, setBillingAlertDays] = useState('');
+  const [billingPublic, setBillingPublic] = useState(false);
+
+  // Monthly traffic quota state / 月流量配额状态
+  const [quotaValue, setQuotaValue] = useState('');
+  const [quotaUnit, setQuotaUnit] = useState<'GB' | 'TB'>('GB');
+  const [quotaMode, setQuotaMode] = useState<TrafficQuotaMode>('both');
+  const [quotaResetDay, setQuotaResetDay] = useState('1');
+  const [quotaAlertPct, setQuotaAlertPct] = useState('');
 
   const [installMode, setInstallMode] = useState<InstallMode>('system');
   const [sampleInterval, setSampleInterval] = useState('5');
@@ -99,7 +130,20 @@ export function AddAgentPanel({
     setGroupId(null);
     setTagIds([]);
     setTaxonomyPending(false);
+    setMetaPending(false);
     setProbeEnabled(true);
+    setBillingAmount('');
+    setBillingCurrency('USD');
+    setBillingCycle('');
+    setBillingExpiresAt('');
+    setBillingAutoRenew(false);
+    setBillingAlertDays('');
+    setBillingPublic(false);
+    setQuotaValue('');
+    setQuotaUnit('GB');
+    setQuotaMode('both');
+    setQuotaResetDay('1');
+    setQuotaAlertPct('');
     setInstallMode('system');
     setSampleInterval('5');
     setReportInterval('60');
@@ -200,6 +244,38 @@ export function AddAgentPanel({
 
   const canContinue = name.trim() !== '' && !cadenceInvalid;
 
+  const buildMetaPayload = () => {
+    const parsedAmount = billingAmount.trim() === '' ? null : Number(billingAmount);
+    const parsedAlertDays = billingAlertDays.trim() === '' ? null : Math.max(0, Math.round(Number(billingAlertDays)));
+    const parsedResetDay = Math.min(28, Math.max(1, Math.round(Number(quotaResetDay) || 1)));
+    const parsedAlertPct = quotaAlertPct.trim() === '' ? null : Math.min(100, Math.max(1, Math.round(Number(quotaAlertPct))));
+    return {
+      billing_amount: parsedAmount !== null && Number.isFinite(parsedAmount) ? parsedAmount : null,
+      billing_currency: billingCurrency || 'USD',
+      billing_cycle: (billingCycle || null) as BillingCycle | null,
+      billing_expires_at: billingExpiresAt.trim() || null,
+      billing_auto_renew: billingAutoRenew,
+      billing_alert_days: parsedAlertDays !== null && Number.isFinite(parsedAlertDays) ? parsedAlertDays : null,
+      billing_public: billingPublic,
+      traffic_quota_bytes: quotaFormToBytes(quotaValue, quotaUnit),
+      traffic_quota_mode: quotaMode,
+      traffic_reset_day: parsedResetDay,
+      traffic_alert_percent: parsedAlertPct !== null && Number.isFinite(parsedAlertPct) ? parsedAlertPct : null,
+    };
+  };
+
+  const hasMetaInput = () =>
+    billingAmount.trim() !== '' ||
+    billingCycle !== '' ||
+    billingExpiresAt.trim() !== '' ||
+    billingAlertDays.trim() !== '' ||
+    billingAutoRenew ||
+    billingPublic ||
+    quotaValue.trim() !== '' ||
+    quotaMode !== 'both' ||
+    (quotaResetDay.trim() !== '' && quotaResetDay.trim() !== '1') ||
+    quotaAlertPct.trim() !== '';
+
   const create = async () => {
     if (busy || !canContinue) return;
     setBusy(true);
@@ -214,6 +290,10 @@ export function AddAgentPanel({
       if (taxonomy.enabled && (groupId || tagIds.length)) {
         try { await taxonomyApi.assign(result.id, groupId, tagIds); }
         catch (reason) { setTaxonomyPending(true); setError(apiErrorMessage(reason)); }
+      }
+      if (hasMetaInput()) {
+        try { await agentsApi.updateAgentMeta(result.id, buildMetaPayload()); }
+        catch (reason) { setMetaPending(true); setError(apiErrorMessage(reason)); }
       }
       await onCreated();
     } catch (e) {
@@ -364,6 +444,169 @@ export function AddAgentPanel({
                 </div>
               </div>
 
+              {/* Billing & expiry reminders / 账单与到期提醒 */}
+              <section className="polaris-card flex flex-col gap-3.5 p-4" aria-label={t('billingSection')}>
+                <div>
+                  <h3 className="text-[13px] font-semibold text-[var(--polaris-ink)]">{t('billingSection')}</h3>
+                  <p className="mt-0.5 text-tiny text-default-500">{t('billingSectionHint')}</p>
+                </div>
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <div className="grid grid-cols-[minmax(0,1fr)_5.5rem] gap-2">
+                    <Input
+                      type="number"
+                      size="sm"
+                      variant="bordered"
+                      min={0}
+                      step="0.01"
+                      label={t('billingAmount')}
+                      placeholder="5.99"
+                      value={billingAmount}
+                      onValueChange={setBillingAmount}
+                      isDisabled={busy || billingCycle === 'free'}
+                    />
+                    <Select
+                      size="sm"
+                      variant="bordered"
+                      label={t('billingCurrency')}
+                      selectedKeys={[billingCurrency]}
+                      disallowEmptySelection
+                      isDisabled={busy}
+                      onChange={(e) => setBillingCurrency(e.target.value)}
+                    >
+                      {BILLING_CURRENCIES.map((code) => (
+                        <SelectItem key={code} textValue={code}>{code}</SelectItem>
+                      ))}
+                    </Select>
+                  </div>
+                  <Select
+                    size="sm"
+                    variant="bordered"
+                    label={t('billingCycle')}
+                    selectedKeys={billingCycle ? [billingCycle] : []}
+                    isDisabled={busy}
+                    onChange={(e) => setBillingCycle(e.target.value)}
+                  >
+                    {BILLING_CYCLES.map((cycle) => (
+                      <SelectItem key={cycle} textValue={t(`billingCycleOption.${cycle}`)}>
+                        {t(`billingCycleOption.${cycle}`)}
+                      </SelectItem>
+                    ))}
+                  </Select>
+                  <Input
+                    type="date"
+                    size="sm"
+                    variant="bordered"
+                    label={t('billingExpiresAt')}
+                    value={billingExpiresAt}
+                    onValueChange={setBillingExpiresAt}
+                    isDisabled={busy}
+                  />
+                  <Input
+                    type="number"
+                    size="sm"
+                    variant="bordered"
+                    min={0}
+                    max={365}
+                    label={t('billingAlertDays')}
+                    placeholder="7"
+                    value={billingAlertDays}
+                    onValueChange={setBillingAlertDays}
+                    isDisabled={busy}
+                  />
+                </div>
+                <div className="polaris-well grid grid-cols-1 gap-2.5 rounded-xl px-3.5 py-2.5 sm:grid-cols-2">
+                  <Switch size="sm" isSelected={billingAutoRenew} onValueChange={setBillingAutoRenew} isDisabled={busy}>
+                    <span className="text-[12px]">{t('billingAutoRenew')}</span>
+                  </Switch>
+                  <Switch size="sm" isSelected={billingPublic} onValueChange={setBillingPublic} isDisabled={busy}>
+                    <span className="text-[12px]">{t('billingPublic')}</span>
+                  </Switch>
+                </div>
+              </section>
+
+              {/* Monthly traffic quota / 月流量配额 */}
+              <section className="polaris-card flex flex-col gap-3.5 p-4" aria-label={t('trafficSection')}>
+                <div>
+                  <h3 className="text-[13px] font-semibold text-[var(--polaris-ink)]">{t('trafficSection')}</h3>
+                  <p className="mt-0.5 text-tiny text-default-500">{t('trafficSectionHint')}</p>
+                </div>
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <Input
+                    type="number"
+                    size="sm"
+                    variant="bordered"
+                    min={0}
+                    step="0.1"
+                    label={t('trafficQuota')}
+                    placeholder={t('trafficQuotaUnlimited')}
+                    value={quotaValue}
+                    onValueChange={setQuotaValue}
+                    isDisabled={busy}
+                    endContent={
+                      <div
+                        role="group"
+                        aria-label={t('trafficUnit')}
+                        className="inline-flex shrink-0 items-center rounded-md border border-[var(--polaris-line)] bg-[var(--polaris-well)] p-0.5"
+                      >
+                        {(['GB', 'TB'] as const).map((unit) => (
+                          <button
+                            key={unit}
+                            type="button"
+                            disabled={busy}
+                            aria-pressed={quotaUnit === unit}
+                            onClick={() => setQuotaUnit(unit)}
+                            className={
+                              quotaUnit === unit
+                                ? 'rounded px-1.5 py-0.5 font-mono text-[11px] font-semibold bg-[var(--polaris-card)] text-[var(--polaris-ink)] shadow-xs'
+                                : 'rounded px-1.5 py-0.5 font-mono text-[11px] text-[var(--polaris-ink-3)] hover:text-[var(--polaris-ink)]'
+                            }
+                          >
+                            {unit}
+                          </button>
+                        ))}
+                      </div>
+                    }
+                  />
+                  <Input
+                    type="number"
+                    size="sm"
+                    variant="bordered"
+                    min={1}
+                    max={100}
+                    label={t('trafficAlertPercent')}
+                    placeholder="85"
+                    value={quotaAlertPct}
+                    onValueChange={setQuotaAlertPct}
+                    isDisabled={busy}
+                    endContent={<span className="text-tiny text-[var(--polaris-ink-4)]">%</span>}
+                  />
+                  <Input
+                    type="number"
+                    size="sm"
+                    variant="bordered"
+                    min={1}
+                    max={28}
+                    label={t('trafficResetDay')}
+                    value={quotaResetDay}
+                    onValueChange={setQuotaResetDay}
+                    isDisabled={busy}
+                  />
+                  <div className="flex flex-col justify-between gap-1.5 rounded-xl border border-[var(--polaris-line)] bg-[var(--polaris-well)]/55 px-3 py-2">
+                    <span className="text-[11px] font-medium text-[var(--polaris-ink-3)]">{t('trafficQuotaMode')}</span>
+                    <Segmented<TrafficQuotaMode>
+                      value={quotaMode}
+                      onChange={setQuotaMode}
+                      label={t('trafficQuotaMode')}
+                      options={TRAFFIC_QUOTA_MODES.map((mode) => ({
+                        value: mode,
+                        label: t(`trafficModeOption.${mode}`),
+                      }))}
+                      className="self-start"
+                    />
+                  </div>
+                </div>
+              </section>
+
               {error ? <p role="alert" className="text-tiny text-danger-600">{error}</p> : null}
             </>
           ) : created ? (
@@ -438,6 +681,7 @@ export function AddAgentPanel({
         </DrawerBody>
 
         {taxonomyPending && created ? <div className="px-5 text-small text-danger"><p>{ta('agentTaxonomy.assignmentFailed')}</p><Button size="sm" variant="flat" isLoading={busy} onPress={() => { setBusy(true); void taxonomyApi.assign(created.id, groupId, tagIds).then(async () => { setTaxonomyPending(false); setError(''); await onCreated(); }).catch(reason => setError(apiErrorMessage(reason))).finally(() => setBusy(false)); }}>{ta('action.retry')}</Button></div> : null}
+        {metaPending && created ? <div className="flex items-center gap-2 px-5 pb-2 text-small text-danger"><p className="min-w-0 flex-1">{t('billingSection')} / {t('trafficSection')}: {error}</p><Button size="sm" variant="flat" isLoading={busy} onPress={() => { setBusy(true); void agentsApi.updateAgentMeta(created.id, buildMetaPayload()).then(async () => { setMetaPending(false); setError(''); await onCreated(); }).catch(reason => setError(apiErrorMessage(reason))).finally(() => setBusy(false)); }}>{ta('action.retry')}</Button></div> : null}
         <DrawerFooter className="border-t border-[var(--polaris-line)] bg-[var(--polaris-card)]">
           {step === 'configure' ? (
             <>

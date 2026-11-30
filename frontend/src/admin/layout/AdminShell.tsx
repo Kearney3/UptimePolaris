@@ -5,7 +5,7 @@ import { AccountAvatar } from '@/auth/AccountAvatar';
 import { useAccountAvatar } from '@/auth/useAccountAvatar';
 import { ThemeSwitch } from '@/components/ui/ThemeSwitch';
 import { LocaleSwitch } from '@/i18n/LocaleSwitch';
-import { buildIconProxyUrl } from '@/lib/icon-proxy';
+import { buildIconProxyUrl, resolveSiteIconUrl } from '@/lib/icon-proxy';
 import { NAV_TRANSITION } from '@/lib/motion';
 import { PROJECT_NAME } from '@/lib/project';
 import { VersionStatus } from './VersionStatus';
@@ -27,6 +27,7 @@ import { ArrowUpRight, Bell, Loader2, LogOut, Search, UserRound } from 'lucide-r
 import type { ReactNode } from 'react';
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router';
+import useSWR from 'swr';
 import { toast } from '@/components/ui/toast';
 import { useTranslations } from 'use-intl';
 import { useTimeAgo } from '../../hooks/useTimeAgo';
@@ -42,9 +43,48 @@ import { navFor, type NavEntry } from './nav';
 import { useNavigation } from './useNavigation';
 import { useAiData } from '../ai/api';
 import { bucketCounts } from '../ai/presentation';
+import { settingsApi, siteIconApi } from '../settings/api';
+
+/** SWR key invalidated whenever site title/icon settings or uploaded icon change. / 站点标题、图标设置或上传图标变更时失效的 SWR 键。 */
+export const CONSOLE_SITE_BRAND_KEY = 'console:site-brand';
 
 /** Brand mark URL, cropped to its ink - built through the shared, versioned helper. / 品牌标记 URL 裁去留白，由共享版本化辅助函数生成。 */
 const BRAND_ICON = buildIconProxyUrl(undefined, { tight: true });
+
+function useSiteBrand(): { title: string; icon: string } {
+  const { data } = useSWR(
+    CONSOLE_SITE_BRAND_KEY,
+    async () => {
+      const [settings, uploadedIcon] = await Promise.all([
+        settingsApi.listSettings().catch(() => null),
+        siteIconApi.read().catch(() => null),
+      ]);
+      const rawTitle = settings?.values?.['site.title'];
+      const title = typeof rawTitle === 'string' && rawTitle.trim() ? rawTitle.trim() : PROJECT_NAME;
+      const rawIcon = settings?.values?.['site.icon'];
+      const configuredIcon = typeof rawIcon === 'string' && rawIcon.trim() ? rawIcon.trim() : '';
+      const icon =
+        uploadedIcon?.uploaded && uploadedIcon.dataUrl
+          ? uploadedIcon.dataUrl
+          : configuredIcon
+            ? resolveSiteIconUrl({ icon: configuredIcon }, undefined, { tight: true })
+            : BRAND_ICON;
+      return { title, icon };
+    },
+    { revalidateOnFocus: false, shouldRetryOnError: false },
+  );
+
+  const brand = data ?? { title: PROJECT_NAME, icon: BRAND_ICON };
+
+  useEffect(() => {
+    const link = document.querySelector<HTMLLinkElement>('link[rel="icon"]');
+    if (link && brand.icon && link.getAttribute('href') !== brand.icon) {
+      link.setAttribute('href', brand.icon);
+    }
+  }, [brand.icon]);
+
+  return brand;
+}
 
 /**
  * Console chrome: white canvas, top bar, nav column, and one inset page sheet.
@@ -189,6 +229,7 @@ export function AdminShell({ children }: { children: ReactNode }) {
 /** Top bar: mark, system state, operator controls. / 顶栏：图标、系统状态、操作控件。 */
 function TopBar({ onSearch }: { onSearch: () => void }) {
   const t = useTranslations('admin');
+  const brand = useSiteBrand();
   /*
     One row everywhere. Below `lg` the status island is not rendered at all:
     a phone has no room for it beside the wordmark and five controls, and the
@@ -202,8 +243,8 @@ function TopBar({ onSearch }: { onSearch: () => void }) {
     <header className="sticky top-0 z-40 flex h-14 shrink-0 items-center gap-2 bg-[var(--polaris-canvas)]/90 px-3 backdrop-blur-md sm:px-4 lg:static lg:grid lg:grid-cols-[1fr_auto_1fr] lg:gap-3 lg:bg-transparent lg:backdrop-blur-none">
       <div className="flex min-w-0 items-center gap-1 justify-self-start sm:shrink-0">
         <Link to="/admin" className="flex min-w-0 items-center gap-2.5 rounded-lg px-1.5 py-1">
-          <img src={BRAND_ICON} alt="" width={22} height={22} className="shrink-0" />
-          <span className="truncate text-[14px] font-semibold tracking-[-0.02em]">{PROJECT_NAME}</span>
+          <img src={brand.icon} alt="" width={22} height={22} className="h-[22px] w-[22px] shrink-0 rounded object-contain" />
+          <span className="truncate text-[14px] font-semibold tracking-[-0.02em]">{brand.title}</span>
         </Link>
         <VersionStatus />
       </div>
