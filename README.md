@@ -28,11 +28,14 @@ Runs on Cloudflare Workers or a Go backend, with a public status page and an adm
 
 ## Live demo
 
-Try Uptime Polaris directly in your browser without deploying a backend: **[https://xinglingqaq.github.io/UptimePolaris/](https://xinglingqaq.github.io/UptimePolaris/)**
+The live demo runs entirely in your browser with all data stored locally in `localStorage`, letting you explore the full product without deploying a backend—from the initial setup wizard (`/setup`), admin sign-in, and management console to the public status page, host monitoring, and AI model monitoring.
 
-- **Pure browser-side demo**: runs locally with all data and edits saved in your browser's `localStorage`.
-- **Complete flow or instant jump-in**: walk through the initial setup wizard (`/setup`, demo setup key: `polaris-demo`) and admin sign-in/sign-out, or open the **Demo console** in the bottom-right corner to skip setup with a full preset dataset (default demo password: `PolarisDemo2026!`) or reset anytime.
-- **Full interactive coverage**: includes the public status page, high-density host monitoring page (dual-stack `V4/V6`, billing, traffic quotas, outbound latency), AI streaming monitoring page, and the complete `/admin` console.
+| Item | Details |
+| --- | --- |
+| Demo URL | [https://xinglingqaq.github.io/UptimePolaris/](https://xinglingqaq.github.io/UptimePolaris/) |
+| Demo setup key | `polaris-demo` (for `/setup`) |
+| Default demo password | `PolarisDemo2026!` |
+| Quick controls | Use the **Demo console** in the bottom-right corner to skip setup with preset data or reset local state anytime |
 
 ## Features
 

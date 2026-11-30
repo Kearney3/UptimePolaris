@@ -28,11 +28,14 @@
 
 ## 在线体验
 
-无需部署后端，即可直接在浏览器体验完整交互：**[https://xinglingqaq.github.io/UptimePolaris/](https://xinglingqaq.github.io/UptimePolaris/)**
+在线演示纯前端运行于浏览器本地，所有数据保存在 `localStorage` 中，无需部署服务端即可体验从首次初始化向导（`/setup`）、管理员登录与管理后台，到公开状态页、主机监控与 AI 模型监控的完整流程。
 
-- **纯前端本地运行**：所有数据与修改保存在浏览器 `localStorage` 中，刷新保留、互不干扰。
-- **完整流程与一键载入**：支持从首次初始化向导（`/setup`，演示安装密钥：`polaris-demo`）完整体验到管理员登录与退出；也可通过右下角 **Demo 控制台** 一键跳过初始化并载入完整预置数据（默认演示密码：`PolarisDemo2026!`），或随时重置。
-- **全页面可交互**：覆盖公开状态页、高密度主机监控页（双栈标识、账单、月流量配额、出向延迟）、AI 流式监控页以及完整可操作的 `/admin` 管理后台。
+| 项目 | 说明 |
+| --- | --- |
+| 访问地址 | [https://xinglingqaq.github.io/UptimePolaris/](https://xinglingqaq.github.io/UptimePolaris/) |
+| 演示初始化密钥 | `polaris-demo`（用于 `/setup` 向导） |
+| 默认演示密码 | `PolarisDemo2026!` |
+| 快捷控制 | 页面右下角 **Demo 控制台** 支持一键跳过初始化载入预置数据，或随时重置本地状态 |
 
 ## 功能
 

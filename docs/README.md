@@ -4,13 +4,16 @@
 
 本手册涵盖 Uptime Polaris 的部署、配置、使用与运维。命令示例中的 `https://status.example.com`、`TOKEN`、数据库名和资源 ID 需替换为实际值；npm 命令默认在仓库根目录执行。
 
-## 在线交互式演示
+## 在线体验
 
-无需部署后端，即可直接在浏览器体验完整功能：**[https://xinglingqaq.github.io/UptimePolaris/](https://xinglingqaq.github.io/UptimePolaris/)**
+在线演示纯前端运行于浏览器本地，所有数据保存在 `localStorage` 中，无需部署服务端即可体验从首次初始化向导（`/setup`）、管理员登录与管理后台，到公开状态页、主机监控与 AI 模型监控的完整流程。
 
-- **纯前端本地运行**：所有配置与操作状态保存在当前浏览器的 `localStorage` 中，刷新不丢失，互不影响他人。
-- **完整流程与一键跳过**：支持从首次初始化向导（`/setup`，演示安装密钥：`polaris-demo`）体验到管理员登录与退出；也可通过页面右下角的 **Demo 控制台** 一键跳过初始化并载入完整预置数据（默认演示密码：`PolarisDemo2026!`），或随时重置为初始状态。
-- **全功能覆盖**：完整呈现公开状态页、高密度主机监控页（双栈标识、账单、月流量配额、出向延迟）、AI 流式监控页以及可交互的 `/admin` 管理后台。
+| 项目 | 说明 |
+| --- | --- |
+| 访问地址 | [https://xinglingqaq.github.io/UptimePolaris/](https://xinglingqaq.github.io/UptimePolaris/) |
+| 演示初始化密钥 | `polaris-demo`（用于 `/setup` 向导） |
+| 默认演示密码 | `PolarisDemo2026!` |
+| 快捷控制 | 页面右下角 **Demo 控制台** 支持一键跳过初始化载入预置数据，或随时重置本地状态 |
 
 ## 文档导航
 
@@ -42,13 +45,16 @@
 
 This documentation covers deploying, configuring, using, and operating Uptime Polaris. Replace `https://status.example.com`, tokens, database names, and resource IDs in examples with your own values. Run npm commands from the repository root unless noted otherwise.
 
-### Live interactive demo
+### Live demo
 
-Try the full interface directly in your browser with no backend required: **[https://xinglingqaq.github.io/UptimePolaris/](https://xinglingqaq.github.io/UptimePolaris/)**
+The live demo runs entirely in your browser with all data stored locally in `localStorage`, letting you explore the full product without deploying a backend—from the initial setup wizard (`/setup`), admin sign-in, and management console to the public status page, host monitoring, and AI model monitoring.
 
-- **Runs locally in your browser**: all changes and state are stored in your browser's `localStorage`, isolated to your session.
-- **Full setup flow or instant preset**: walk through the initial setup wizard (`/setup`, demo setup key: `polaris-demo`) and admin sign-in/sign-out, or use the **Demo console** in the bottom-right corner to skip setup, load the complete preset dataset (default demo password: `PolarisDemo2026!`), or reset anytime.
-- **Complete feature tour**: explore the public status page, high-density host monitoring page (dual-stack badges, billing, traffic quotas, outbound latency), AI streaming monitoring page, and the full interactive `/admin` console.
+| Item | Details |
+| --- | --- |
+| Demo URL | [https://xinglingqaq.github.io/UptimePolaris/](https://xinglingqaq.github.io/UptimePolaris/) |
+| Demo setup key | `polaris-demo` (for `/setup`) |
+| Default demo password | `PolarisDemo2026!` |
+| Quick controls | Use the **Demo console** in the bottom-right corner to skip setup with preset data or reset local state anytime |
 
 ### Guides
 

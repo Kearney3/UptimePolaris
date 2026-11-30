@@ -28,11 +28,14 @@
 
 ## 線上體驗
 
-無需部署後端，即可直接在瀏覽器體驗完整互動：**[https://xinglingqaq.github.io/UptimePolaris/](https://xinglingqaq.github.io/UptimePolaris/)**
+線上示範以純前端在瀏覽器本機執行，所有資料儲存在 `localStorage` 中，無需部署後端即可體驗從首次初始化精靈（`/setup`）、管理員登入與管理後台，到公開狀態頁、主機監控與 AI 模型監控的完整流程。
 
-- **純前端本機執行**：所有資料與修改儲存在瀏覽器 `localStorage` 中，重新整理不遺失。
-- **完整流程與一鍵載入**：支援從首次初始化精靈（`/setup`，示範安裝金鑰：`polaris-demo`）體驗至管理員登入與登出；也可透過右下角 **Demo 控制台** 一鍵跳過初始化並載入完整預設資料（預設示範密碼：`PolarisDemo2026!`），或隨時重設。
-- **全頁面可互動**：涵蓋公開狀態頁、高密度主機監控頁（雙棧標示、帳單、月流量配額、出向延遲）、AI 串流監控頁以及完整可操作的 `/admin` 管理後台。
+| 項目 | 說明 |
+| --- | --- |
+| 存取網址 | [https://xinglingqaq.github.io/UptimePolaris/](https://xinglingqaq.github.io/UptimePolaris/) |
+| 示範初始化金鑰 | `polaris-demo`（用於 `/setup` 精靈） |
+| 預設示範密碼 | `PolarisDemo2026!` |
+| 快捷控制 | 頁面右下角 **Demo 控制台** 支援一鍵跳過初始化並載入預設資料，或隨時重設本機狀態 |
 
 ## 功能
 

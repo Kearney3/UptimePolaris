@@ -28,11 +28,14 @@ Roda em Cloudflare Workers ou com um backend Go, com página de status pública 
 
 ## Demo interativa
 
-Experimente o Uptime Polaris direto no navegador, sem precisar implantar um backend: **[https://xinglingqaq.github.io/UptimePolaris/](https://xinglingqaq.github.io/UptimePolaris/)**
+A demonstração roda inteiramente no navegador, com todos os dados salvos localmente em `localStorage`. Sem precisar implantar um backend, você pode explorar o fluxo completo do produto: assistente inicial (`/setup`), login de administrador e console de gerenciamento, página pública de status, monitoramento de hosts e monitoramento de modelos de IA.
 
-- **Execução local no navegador**: todos os dados e alterações ficam salvos no `localStorage` do seu navegador.
-- **Fluxo completo ou carregamento imediato**: percorra o assistente inicial (`/setup`, chave de demonstração: `polaris-demo`) e o login/logout de administrador, ou use o **console Demo** no canto inferior direito para pular a configuração com o conjunto completo de dados predefinidos (senha padrão da demo: `PolarisDemo2026!`) ou redefinir quando quiser.
-- **Experiência completa**: inclui a página pública de status, a página de monitoramento de hosts em alta densidade (indicadores dual-stack `V4/V6`, faturamento, cotas mensais de tráfego e latência de saída), a página de monitoramento de IA com streaming e o console `/admin` totalmente interativo.
+| Item | Detalhes |
+| --- | --- |
+| Endereço | [https://xinglingqaq.github.io/UptimePolaris/](https://xinglingqaq.github.io/UptimePolaris/) |
+| Chave de inicialização | `polaris-demo` (para `/setup`) |
+| Senha padrão da demo | `PolarisDemo2026!` |
+| Controles rápidos | O **console Demo** no canto inferior direito permite pular a configuração com dados predefinidos ou redefinir o estado local a qualquer momento |
 
 ## Recursos
 

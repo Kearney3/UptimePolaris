@@ -133,7 +133,7 @@ curl --fail-with-body -X POST \
 
 在 **Agent 管理** 添加机器仅做登记，安装并启动 `polaris-agent`（见 [Agent 手册](agents.md)）后：
 - 新增 **Agent 主机** 监控并关联该机器，即可监控在线状态与 CPU、内存、磁盘（百分比）及 1 分钟负载（原值，不按核数折算），支持配置持续时间与恢复比例以减少阈值抖动。
-- 可为每台主机配置多币种账单与到期提醒、3 种计费口径的月流量配额，以及基于设置页全局预设模板库或自定义的出向延迟探测目标，详见 [Agent 手册](agents.md#高密度主机监控账单配额与出向延迟)。
+- 可为每台主机配置账单与到期提醒、月流量配额以及出向延迟探测目标，详见 [Agent 手册](agents.md#主机扩展指标账单配额与出向延迟)。
 - 在其他主动监控（覆盖全部 15 种主动协议）的“检查来源”中选择该机器，即可由它代为探测内网服务或参与多节点共识。
 
 ## 分组、标签与通知范围
@@ -337,7 +337,7 @@ curl --fail-with-body -X POST \
 
 After installing `polaris-agent` ([Agent guide](agents.md#english)):
 - Add an **Agent** monitor for uptime and resource rules (CPU/memory/disk % and unnormalized 1-minute load with duration and recovery hysteresis).
-- Configure per-host multi-currency billing & expiry reminders, 3-mode monthly traffic quotas, and custom or global-preset outbound latency targets; see [Agent guide](agents.md#high-density-host-monitoring-billing-quotas-and-outbound-latency).
+- Configure per-host billing & expiry reminders, monthly traffic quotas, and outbound latency checks; see [Agent guide](agents.md#host-overview-billing-quotas-and-outbound-latency).
 - Pick the Agent as **Check source** on any of the 15 active probe monitor types to probe internal networks or join multi-node consensus checks.
 
 ### Groups, tags, and alert scope
