@@ -1,4 +1,5 @@
 import { DEFAULT_PAGE_VIEW, type PageKind, type PageSettings, type PageView } from './presentation';
+import { validatePageLayout } from './page-layout';
 
 export interface BuiltinThemeOption {
   key: string;
@@ -32,6 +33,7 @@ export function validateBuiltinThemeOptions(kind: PageKind, values: unknown): va
   if (!values || typeof values !== 'object' || Array.isArray(values)) return false;
   const options = new Map(builtinThemeOptions(kind).map(option => [option.key, option]));
   return Object.entries(values).every(([key, value]) => {
+    if (key === 'pageLayout') return value === null || validatePageLayout(kind, value);
     const option = options.get(key);
     if (!option) return false;
     switch (option.type) {
@@ -46,6 +48,7 @@ export function validateBuiltinThemeOptions(kind: PageKind, values: unknown): va
 
 export function resolveBuiltinPageView(kind: PageKind, page: PageSettings): BuiltinPageView {
   const view: BuiltinPageView = { ...DEFAULT_PAGE_VIEW, layout: kind === 'agent' ? 'cards' : 'list', ...page };
+  view.pageLayout = page.themeOptions.pageLayout as BuiltinPageView['pageLayout'] ?? null;
   if (page.theme !== null) return view;
   if (!validateBuiltinThemeOptions(kind, page.themeOptions)) throw new Error('invalid_builtin_theme_options');
   const showCountry = view.showCountry;

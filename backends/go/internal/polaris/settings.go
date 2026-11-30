@@ -221,7 +221,10 @@ func validatePresentation(config Object) bool {
 		if _, exists := page["theme"]; !exists {
 			return false
 		}
-		if !knownFields(page, []string{"theme", "themeOptions", "headCode", "contentHtml"}) || object(page["themeOptions"]) == nil || len(encode(page["themeOptions"])) > 32000 {
+		if !knownFields(page, []string{"theme", "themeOptions", "headCode", "contentHtml"}) || object(page["themeOptions"]) == nil || themeOptionsSize(page["themeOptions"]) > themeOptionsMaxBytes {
+			return false
+		}
+		if layout := object(page["themeOptions"])["pageLayout"]; layout != nil && !validatePageLayout(kind, layout) {
 			return false
 		}
 		for key, limit := range map[string]int{"headCode": 16 << 10, "contentHtml": 32 << 10} {

@@ -4,6 +4,7 @@ export const ADMIN_PAGE_LOADERS = {
   monitors: () => import('./monitors/MonitorsPage').then((module) => ({ default: module.MonitorsPage })),
   incidents: () => import('./incidents/IncidentsPage').then((module) => ({ default: module.IncidentsPage })),
   agents: () => import('./agents/AgentsPage').then((module) => ({ default: module.AgentsPage })),
+  agentDetail: () => import('./agents/AgentDetailPage').then((module) => ({ default: module.AgentDetailPage })),
   ai: () => import('./ai/AiPage').then((module) => ({ default: module.AiPage })),
   subscriptions: () => import('./subscriptions/SubscriptionsPage').then(module => ({ default: module.SubscriptionsPage })),
   groups: () => import('./groups/GroupsPage').then((module) => ({ default: module.GroupsPage })),

@@ -2,6 +2,7 @@ import { CountryFlag } from '@/admin/components/CountryFlag';
 import { OsBadge } from '@/admin/components/OsBadge';
 import { formatBytes, formatRate } from '@/admin/format';
 import { useLocale } from '@/i18n/IntlProvider';
+import { DEFAULT_SERVER_CARD_FIELDS, type ServerCardFieldSettings } from '@/lib/page-layout';
 import {
   hasPublicBilling,
   latencyTone,
@@ -44,7 +45,7 @@ const METRIC_INK: Record<Tone, string> = {
  * 2x2 segmented-bar metrics (CPU/MEM/DISK/LOAD); 3-column network & billing summary;
  * monthly traffic quota row; outbound latency probe rows.
  */
-export const ServerCard = memo(function ServerCard({ server, href, now, pinned, selected, selectionFull, onPin, onSelect, onTag, density }: MachineItemProps & { density: keyof typeof PADDING }) {
+export const ServerCard = memo(function ServerCard({ server, href, now, pinned, selected, selectionFull, onPin, onSelect, onTag, density, cardFields = DEFAULT_SERVER_CARD_FIELDS }: MachineItemProps & { density: keyof typeof PADDING; cardFields?: ServerCardFieldSettings }) {
   const t = useTranslations('presentation');
   const { locale } = useLocale();
   const ext = server as PublicServerWithTelemetry;
@@ -66,7 +67,7 @@ export const ServerCard = memo(function ServerCard({ server, href, now, pinned, 
     ...(server.load !== undefined ? [{ key: 'load', label: t('load'), value: loadVal !== null ? loadVal.toFixed(2) : '—', percent: loadPct, tone: loadBarTone }] : []),
   ];
 
-  const showBilling = hasPublicBilling(ext);
+  const showBilling = cardFields.showBilling && hasPublicBilling(ext);
   const hasRates = server.upload !== undefined || server.download !== undefined;
   const txTotal = ext.traffic_tx_bytes ?? server.sent;
   const rxTotal = ext.traffic_rx_bytes ?? server.received;
@@ -77,7 +78,7 @@ export const ServerCard = memo(function ServerCard({ server, href, now, pinned, 
     txTotal !== undefined || rxTotal !== undefined ? (txTotal ?? 0) + (rxTotal ?? 0) : null
   );
   const quotaBytes = ext.traffic_quota_bytes ?? null;
-  const hasTrafficRow = usedBytes !== null || quotaBytes !== null;
+  const hasTrafficRow = cardFields.showTrafficQuota && (usedBytes !== null || quotaBytes !== null);
   const quotaPct =
     ext.traffic_used_percent != null
       ? ext.traffic_used_percent
@@ -96,7 +97,7 @@ export const ServerCard = memo(function ServerCard({ server, href, now, pinned, 
 
   const billingExpiry = showBilling ? formatBillingExpiryLabel(ext, t) : null;
   const billingPrice = showBilling ? formatBillingPriceLabel(ext, locale, t) : null;
-  const summaries = ext.latency_summaries ?? [];
+  const summaries = cardFields.showOutboundLatency ? (ext.latency_summaries ?? []) : [];
 
   return (
     <article
@@ -129,8 +130,8 @@ export const ServerCard = memo(function ServerCard({ server, href, now, pinned, 
               <span className="truncate">{regionText ?? server.group?.name}</span>
             </span>
           ) : null}
-          <IpStackBadges hasIpv4={ext.has_ipv4} hasIpv6={ext.has_ipv6} />
-          <TagChips server={server} onTag={onTag} limit={2} singleLine />
+          {cardFields.showIpStack ? <IpStackBadges hasIpv4={ext.has_ipv4} hasIpv6={ext.has_ipv6} /> : null}
+          {cardFields.showTags ? <TagChips server={server} onTag={onTag} limit={2} singleLine /> : null}
         </div>
         <span className="server-card-actions ml-auto flex shrink-0 items-center">
           <PinButton pinned={pinned} name={server.name} onToggle={() => onPin(server.id)} className={pinned ? '' : 'server-reveal'} />
@@ -227,7 +228,7 @@ export const ServerCard = memo(function ServerCard({ server, href, now, pinned, 
               <ArrowDownUp size={11} className="shrink-0 text-[var(--polaris-ink-4)]" aria-hidden="true" />
               <span className="truncate">{t('monthlyTraffic')}</span>
             </span>
-            {server.uptime !== undefined ? (
+            {cardFields.showUptime && server.uptime !== undefined ? (
               <span className="polaris-num inline-flex shrink-0 items-center gap-1 text-[11px] text-[var(--polaris-ink-4)]">
                 <Clock3 size={10.5} aria-hidden="true" />
                 {t('onlineDuration', { duration: uptimeText(server) })}
@@ -306,7 +307,7 @@ export const ServerCard = memo(function ServerCard({ server, href, now, pinned, 
 
       {/* Compact footer recency when no traffic row showed uptime */}
       <footer className="mt-auto flex items-center justify-between gap-2 border-t border-[var(--polaris-line-soft)] pt-2 text-[11px] text-[var(--polaris-ink-4)]">
-        {!hasTrafficRow && server.uptime !== undefined ? (
+        {cardFields.showUptime && !hasTrafficRow && server.uptime !== undefined ? (
           <span className="polaris-num inline-flex items-center gap-1">
             <Clock3 size={11} aria-hidden="true" />
             {t('onlineDuration', { duration: uptimeText(server) })}

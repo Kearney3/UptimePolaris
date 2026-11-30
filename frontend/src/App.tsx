@@ -23,6 +23,7 @@ const AdminLayout = lazy(() => import('./admin/layout/AdminLayout').then((module
 const MonitorsPage = lazy(ADMIN_PAGE_LOADERS.monitors);
 const IncidentsPage = lazy(ADMIN_PAGE_LOADERS.incidents);
 const AgentsPage = lazy(ADMIN_PAGE_LOADERS.agents);
+const AgentDetailPage = lazy(ADMIN_PAGE_LOADERS.agentDetail);
 const AiPage = lazy(ADMIN_PAGE_LOADERS.ai);
 const SubscriptionsPage = lazy(ADMIN_PAGE_LOADERS.subscriptions);
 const GroupsPage = lazy(ADMIN_PAGE_LOADERS.groups);
@@ -83,6 +84,7 @@ export function App({ httpStatus }: { httpStatus?: number }) {
                   <Route index element={<MonitorsPage />} />
                   <Route path="incidents" element={<IncidentsPage />} />
                   <Route path="agents" element={<AgentsPage />} />
+                  <Route path="agents/:id" element={<AgentDetailPage />} />
                   <Route path="ai/:channelId?" element={<AiPage />} />
                   <Route path="subscriptions" element={<SubscriptionsPage />} />
                   <Route path="subscriptions/new" element={<SubscriptionsPage />} />

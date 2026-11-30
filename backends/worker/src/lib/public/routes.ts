@@ -229,7 +229,7 @@ publicRoutes.get('/api/public/config', async (c) => {
     presentation: { aiEnabled: context.config.aiEnabled, aiOnMonitorPage: context.config.aiOnMonitorPage, kind: context.kind, enabled: context.enabled, configured: context.configured,
       layout: page.layout, density: page.density, columns: page.columns, width: page.width, radius: page.radius,
       accent: page.accent, colorMode: page.colorMode, showHistory: page.showHistory, showLatency: page.showLatency,
-      showAvailability: page.showAvailability, showExpiry: page.showExpiry, showCountry: page.showCountry, locale: page.locale },
+      showAvailability: page.showAvailability, showExpiry: page.showExpiry, showCountry: page.showCountry, locale: page.locale, pageLayout: page.pageLayout },
     theme: selected ? { short: selected.theme.short, name: selected.definition.name, version: selected.version.version } : null,
     theme_settings: themeSettings,
     theme_content_html: context.enabled && context.configured && (page.theme === null || selected) ? page.contentHtml ?? '' : null,

@@ -5,9 +5,14 @@ import { ApiError, isRetryableApiError } from '@/api/errors';
 import { useApiErrorMessage } from '@/api/useApiErrorMessage';
 import type { TrendPoint } from '@/components/charts/TrendChart';
 import { usePageConfig } from '@/components/context/PageConfigContext';
+import { usePresentationView } from '@/components/context/PresentationViewContext';
+import { CustomLayoutBlock } from '@/components/layout/CustomLayoutBlocks';
+import { LayoutBlockWrapper } from '@/components/layout/LayoutBlockWrapper';
 import { AvailabilityRail } from '@/components/monitor/AvailabilityRail';
 import { MonitorGlyph } from '@/components/monitor/MonitorGlyph';
 import { MultiNodeProbeCard } from '@/components/monitor/MultiNodeProbeCard';
+import { usePreviewInteraction } from '@/config/preview-draft';
+import { isCustomBlockType, normalizePageLayout, type PageLayoutBlock } from '@/lib/page-layout';
 import { HeartbeatRail } from '@/components/status-page/HeartbeatRail';
 import {
   STATUS_DOT,
@@ -225,245 +230,382 @@ function ProbeDetail({ monitor, heartbeats, uptime24h }: { monitor: Monitor; hea
   const first = heartbeats.length ? Date.parse(heartbeats[0].time) / 1000 : undefined;
   const last = heartbeats.length ? Date.parse(heartbeats[heartbeats.length - 1].time) / 1000 : undefined;
   const clock = (sec: number) => new Date(sec * 1000).toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' });
+  const presentation = usePresentationView();
+  const preview = usePreviewInteraction('monitor');
+  const layout = useMemo(
+    () => normalizePageLayout('monitor', preview.draft?.pageLayout ?? presentation?.pageLayout),
+    [preview.draft?.pageLayout, presentation?.pageLayout],
+  );
+  const blocks = layout.detail?.blocks ?? [];
+
+  const blockLabel = (block: PageLayoutBlock) => {
+    if (typeof block.props?.title === 'string' && block.props.title.trim()) return block.props.title.trim();
+    if (typeof block.props?.label === 'string' && block.props.label.trim()) return block.props.label.trim();
+    switch (block.type) {
+      case 'monitor_header': return monitor.name;
+      case 'availability_rail': return t('detail.availability90d');
+      case 'latency_chart': return t('common.insights.metricLatency');
+      case 'multi_node_probe': return t('presentation.layoutBlockMultiNodeProbe');
+      case 'http_chain_steps': return t('detail.httpChainType');
+      case 'probe_addons': return t('common.form.addons');
+      case 'custom_notice': return t('presentation.layoutBlockNotice');
+      case 'custom_markdown': return t('presentation.layoutBlockMarkdown');
+      case 'custom_html': return t('presentation.layoutBlockHtml');
+      case 'divider': return t('presentation.layoutBlockDivider');
+      default: return block.type;
+    }
+  };
+
+  const renderBlock = (block: PageLayoutBlock) => {
+    if (!block.visible) return null;
+
+    if (isCustomBlockType(block.type)) {
+      return (
+        <LayoutBlockWrapper
+          key={block.id}
+          block={block}
+          label={blockLabel(block)}
+          isPreview={preview.isPreview}
+          selectedBlockId={preview.selectedBlockId}
+          hoveredBlockId={preview.hoveredBlockId}
+          onSelectBlock={preview.selectBlock}
+        >
+          <CustomLayoutBlock block={block} isPreview={preview.isPreview} />
+        </LayoutBlockWrapper>
+      );
+    }
+
+    if (block.type === 'monitor_header') {
+      return (
+        <LayoutBlockWrapper
+          key={block.id}
+          block={block}
+          label={blockLabel(block)}
+          collapsible={false}
+          isPreview={preview.isPreview}
+          selectedBlockId={preview.selectedBlockId}
+          hoveredBlockId={preview.hoveredBlockId}
+          onSelectBlock={preview.selectBlock}
+        >
+          <header className="flex flex-col gap-5 sm:flex-row sm:items-center">
+            <div className="flex min-w-0 items-center gap-4">
+              <MonitorGlyph type={monitor.type} target={monitor.url ?? ''} monitorId={monitor.id} size="lg" />
+              <div className="min-w-0">
+                <h1 className="truncate text-[24px] leading-tight font-semibold tracking-[-0.025em] sm:text-[28px]">{monitor.name}</h1>
+                <div className="mt-1 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-[13px] text-[var(--polaris-ink-3)]">
+                  <span className={clsx('flex items-center gap-1.5', status === 'down' && 'text-danger')}>
+                    <span className={clsx('h-2 w-2 rounded-full', STATUS_DOT[status], status === 'down' && 'polaris-halo')} />
+                    <span className={clsx('font-medium', STATUS_INK[status])}>{t(STATUS_KEY[status])}</span>
+                  </span>
+                  {monitor.type === 'http_chain' ? (
+                    <>
+                      <span className="text-[var(--polaris-ink-4)]">·</span>
+                      <span>{t('detail.httpChainType')}</span>
+                    </>
+                  ) : isMiddlewareType(monitor.type) ? (
+                    <>
+                      <span className="text-[var(--polaris-ink-4)]">·</span>
+                      <span>{t(`detail.middlewareType.${monitor.type}`)}</span>
+                    </>
+                  ) : null}
+                  {monitor.url ? (
+                    <>
+                      <span className="text-[var(--polaris-ink-4)]">·</span>
+                      <span className="min-w-0 truncate font-mono text-[12px]">{monitor.url}</span>
+                    </>
+                  ) : null}
+                  {monitor.sourceAvailable === false ? (
+                    <>
+                      <span className="text-[var(--polaris-ink-4)]">·</span>
+                      <span>{t('common.form.sourceUnavailableBadge')}</span>
+                    </>
+                  ) : null}
+                </div>
+                {monitor.tags?.length ? (
+                  <div className="mt-2 flex flex-wrap gap-1">
+                    {monitor.tags.map((tag) => (
+                      <span
+                        key={tag.id}
+                        className="inline-flex h-5 items-center gap-1 rounded-full border border-[var(--polaris-line)] px-2 text-[11.5px] text-[var(--polaris-ink-2)]"
+                      >
+                        <span className="h-1.5 w-1.5 rounded-full" style={{ backgroundColor: tag.color }} />
+                        {tag.name}
+                      </span>
+                    ))}
+                  </div>
+                ) : null}
+              </div>
+            </div>
+            {ratio !== null ? (
+              <div className="flex items-center gap-3 sm:ml-auto">
+                <Ring
+                  value={ratio}
+                  size={64}
+                  stroke={6}
+                  tone={ratio * 100 < 95 ? 'down' : ratio * 100 < 99 ? 'warn' : 'up'}
+                >
+                  <span className="polaris-num text-[11px] font-semibold text-[var(--polaris-ink)]">
+                    <AnimatedNumber value={Math.min(100, ratio * 100)} decimals={ratio >= 0.9995 ? 0 : 1} suffix="%" />
+                  </span>
+                </Ring>
+                <div className="flex flex-col">
+                  <span className="text-[12px] text-[var(--polaris-ink-3)]">{t('common.col.uptime')}</span>
+                  <span className="text-[11px] text-[var(--polaris-ink-4)]">24h</span>
+                </div>
+              </div>
+            ) : null}
+          </header>
+
+          <div className="polaris-card mt-6 grid grid-cols-2 overflow-hidden lg:grid-cols-5">
+            {[
+              {
+                label: t(isPush ? 'common.quick.lastPush' : 'common.quick.current'),
+                value: isPush ? (monitor.pushLastReceivedAt ? ago(monitor.pushLastReceivedAt) : '—') :
+                  status === 'down' || latest?.ping === null || latest?.ping === undefined ? (
+                    '—'
+                  ) : (
+                    <AnimatedNumber value={Math.round(latest.ping)} suffix="ms" />
+                  ),
+                ink: undefined,
+              },
+              {
+                label: t(isPush ? 'common.quick.pushTimeout' : 'common.quick.avgLatency'),
+                value: isPush ? (monitor.intervalSec ? `${monitor.intervalSec}s` : '—') : avg === null ? '—' : <AnimatedNumber value={Math.round(avg)} suffix="ms" />,
+                ink: undefined,
+                sub: !isPush && p95 !== null ? `P95${longRange?.history_sampled ? ' ≈' : ''} ${ms(p95)}` : undefined,
+              },
+              {
+                label: `${t('common.col.uptime')} · 24h`,
+                value: ratio === null ? uptimeText(ratio) : <AnimatedNumber value={Math.min(100, ratio * 100)} decimals={2} suffix="%" />,
+                ink: uptimeInk(ratio),
+              },
+              {
+                label: t('detail.availability90d'),
+                value:
+                  days.length && longRange?.uptime != null ? <AnimatedNumber value={longRange.uptime} decimals={2} suffix="%" /> : '—',
+                ink: undefined,
+              },
+              {
+                label: t(isPush ? 'common.quick.pushChecks' : 'common.quick.recentChecks'),
+                value: <AnimatedNumber value={heartbeats.length} />,
+                ink: undefined,
+                sub: changes.length ? `${changes.length} · ${t('common.quick.events')}` : undefined,
+              },
+            ].map((cell) => (
+              <div key={cell.label} className="-mt-px -ml-px min-w-0 border-t border-l border-[var(--polaris-line-soft)] px-5 py-4">
+                <p className="truncate text-[12px] text-[var(--polaris-ink-3)]">{cell.label}</p>
+                <p className={clsx('polaris-num mt-1 truncate text-[24px] leading-tight font-semibold tracking-[-0.02em]', cell.ink ?? 'text-[var(--polaris-ink)]')}>
+                  {cell.value}
+                </p>
+                {cell.sub ? <p className="polaris-num mt-0.5 truncate text-[12px] text-[var(--polaris-ink-4)]">{cell.sub}</p> : null}
+              </div>
+            ))}
+          </div>
+        </LayoutBlockWrapper>
+      );
+    }
+
+    if (block.type === 'latency_chart') {
+      if (isPush) return null;
+      return (
+        <LayoutBlockWrapper
+          key={block.id}
+          block={block}
+          label={blockLabel(block)}
+          isPreview={preview.isPreview}
+          selectedBlockId={preview.selectedBlockId}
+          hoveredBlockId={preview.hoveredBlockId}
+          onSelectBlock={preview.selectBlock}
+        >
+          <section className="polaris-card p-5">
+            <div className="mb-4 flex items-baseline gap-2">
+              <h2 className="text-[14px] font-semibold">{t('common.insights.metricLatency')}</h2>
+              <span className="polaris-num text-[12px] text-[var(--polaris-ink-4)]">{pings.length}</span>
+            </div>
+            <HistoryNotice status={historyError ? 'unavailable' : longRange?.history_status} sampled={longRange?.history_sampled} onRetry={() => void reloadHistory()} />
+            {pings.length > 1 ? (
+              <Suspense fallback={<ChartSkeleton height={260} />}>
+                <TrendChart
+                  data={series}
+                  label={t('common.insights.metricLatency')}
+                  format={(v) => `${Math.round(v)}ms`}
+                  formatX={clock}
+                  formatTip={(v) => new Date(v * 1000).toLocaleString(locale, { dateStyle: 'medium', timeStyle: 'short' })}
+                  bands={bands}
+                  height={260}
+                />
+              </Suspense>
+            ) : null}
+            {pings.length > 1 ? (
+              <div className="mt-4 grid grid-cols-2 gap-x-6 gap-y-3 border-t border-[var(--polaris-line-soft)] pt-4 sm:grid-cols-4">
+                {[
+                  { label: t('common.insights.statNow'), value: status === 'down' ? null : (latest?.ping ?? null) },
+                  { label: t('common.insights.statAvg'), value: avg },
+                  { label: longRange?.history_sampled ? 'P95 ≈' : 'P95', value: p95 },
+                  { label: t('common.insights.statMax'), value: sorted.length ? sorted[sorted.length - 1] : null },
+                ].map((figure) => (
+                  <div key={figure.label} className="min-w-0">
+                    <p className="text-[12px] text-[var(--polaris-ink-3)]">{figure.label}</p>
+                    <p className="polaris-num mt-0.5 text-[16px] font-semibold tracking-[-0.01em]">{ms(figure.value)}</p>
+                  </div>
+                ))}
+              </div>
+            ) : longRange?.history_status === 'unconfigured' || longRange?.history_status === 'unavailable' || historyError ? null : (
+              <div className="polaris-well polaris-grid-bg flex h-[260px] items-center justify-center text-[12.5px] text-[var(--polaris-ink-3)]">
+                {t('detail.noData')}
+              </div>
+            )}
+          </section>
+        </LayoutBlockWrapper>
+      );
+    }
+
+    if (block.type === 'multi_node_probe') {
+      const hasNodes = Boolean(longRange?.probe_nodes && longRange.probe_nodes.length > 0);
+      if (!hasNodes && !preview.isPreview) return null;
+      return (
+        <LayoutBlockWrapper
+          key={block.id}
+          block={block}
+          label={blockLabel(block)}
+          isPreview={preview.isPreview}
+          selectedBlockId={preview.selectedBlockId}
+          hoveredBlockId={preview.hoveredBlockId}
+          onSelectBlock={preview.selectBlock}
+        >
+          {hasNodes ? (
+            <MultiNodeProbeCard consensus={longRange?.check_consensus ?? null} nodes={longRange!.probe_nodes!} />
+          ) : (
+            <section className="polaris-card p-5">
+              <h2 className="mb-1 text-[14px] font-semibold">{t('presentation.layoutBlockMultiNodeProbe')}</h2>
+              <p className="text-[12px] text-[var(--polaris-ink-4)]">{t('presentation.layoutPreviewOptionalBlock')}</p>
+            </section>
+          )}
+        </LayoutBlockWrapper>
+      );
+    }
+
+    if (block.type === 'http_chain_steps') {
+      const isChain = monitor.type === 'http_chain';
+      if (!isChain && !preview.isPreview) return null;
+      return (
+        <LayoutBlockWrapper
+          key={block.id}
+          block={block}
+          label={blockLabel(block)}
+          isPreview={preview.isPreview}
+          selectedBlockId={preview.selectedBlockId}
+          hoveredBlockId={preview.hoveredBlockId}
+          onSelectBlock={preview.selectBlock}
+        >
+          <section className="polaris-card p-5">
+            <h2 className="mb-1 text-[14px] font-semibold">{t('detail.httpChainType')}</h2>
+            <p className="text-[12.5px] text-[var(--polaris-ink-3)]">
+              {isChain ? (latest?.msg || t('detail.httpChainType')) : t('presentation.layoutPreviewOptionalBlock')}
+            </p>
+          </section>
+        </LayoutBlockWrapper>
+      );
+    }
+
+    if (block.type === 'availability_rail') {
+      return (
+        <LayoutBlockWrapper
+          key={block.id}
+          block={block}
+          label={blockLabel(block)}
+          isPreview={preview.isPreview}
+          selectedBlockId={preview.selectedBlockId}
+          hoveredBlockId={preview.hoveredBlockId}
+          onSelectBlock={preview.selectBlock}
+        >
+          <div className="flex flex-col gap-5">
+            <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
+              <section className="polaris-card p-5">
+                <h2 className="mb-3 text-[14px] font-semibold">{t(isPush ? 'common.quick.pushChecks' : 'common.quick.recentChecks')}</h2>
+                <HeartbeatRail beats={heartbeats} max={60} height="h-8" />
+                <div className="polaris-num mt-2 flex justify-between text-[11px] text-[var(--polaris-ink-4)]">
+                  <span>{first ? clock(first) : ''}</span>
+                  <span>{last ? clock(last) : ''}</span>
+                </div>
+                {isPush ? <p className="mt-3 text-[12.5px] leading-relaxed text-[var(--polaris-ink-3)]">{t(monitor.pushLastReceivedAt ? 'common.quick.pushHint' : 'common.quick.pushWaiting')}</p> : null}
+              </section>
+              <section className="polaris-card p-5">
+                <div className="mb-3 flex items-baseline gap-2">
+                  <h2 className="text-[14px] font-semibold">{t('detail.availability90d')}</h2>
+                  {days.length > 0 && longRange?.uptime != null ? (
+                    <span className="polaris-num ml-auto text-[13px] font-semibold">{longRange.uptime.toFixed(2)}%</span>
+                  ) : null}
+                </div>
+                {historyError ? <div role="alert" className="mb-3 text-[12.5px] text-danger-600"><p>{apiErrorMessage(historyError)}</p><button type="button" className="mt-2 underline underline-offset-4" onClick={() => void reloadHistory()}>{t('timer.refreshNow')}</button></div> : null}
+                {!historyError || longRange ? <AvailabilityRail days={days} emptyLabel={t('detail.noAvailability')} /> : null}
+                <div className="mt-2 flex justify-between text-[11px] text-[var(--polaris-ink-4)]">
+                  <span>{t('common.quick.daysStart')}</span>
+                  <span>{t('common.quick.daysEnd')}</span>
+                </div>
+              </section>
+            </div>
+            <section className="polaris-card p-5">
+              <h2 className="mb-2 text-[14px] font-semibold">{t('common.quick.events')}</h2>
+              {changes.length === 0 ? (
+                <p className="py-6 text-center text-[12.5px] text-[var(--polaris-ink-4)]">{t('common.quick.noEvents')}</p>
+              ) : (
+                <ul className="-mx-2 grid grid-cols-1 gap-x-6 lg:grid-cols-2">
+                  {changes.map((change, index) => (
+                    <ChangeRow key={`${change.beat.time}-${change.status}`} status={change.status} beat={change.beat} index={index} />
+                  ))}
+                </ul>
+              )}
+            </section>
+          </div>
+        </LayoutBlockWrapper>
+      );
+    }
+
+    if (block.type === 'probe_addons') {
+      const hasAddons = Boolean(monitor.expiryBadges?.length || monitor.dns);
+      if (!hasAddons && !preview.isPreview) return null;
+      return (
+        <LayoutBlockWrapper
+          key={block.id}
+          block={block}
+          label={blockLabel(block)}
+          isPreview={preview.isPreview}
+          selectedBlockId={preview.selectedBlockId}
+          hoveredBlockId={preview.hoveredBlockId}
+          onSelectBlock={preview.selectBlock}
+        >
+          {hasAddons ? (
+            <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
+              {monitor.expiryBadges?.length ? (
+                <section className="polaris-card p-5">
+                  <h2 className="mb-3 text-[14px] font-semibold">{t('common.form.addons')}</h2>
+                  <div className="flex flex-col gap-2">
+                    {monitor.expiryBadges.map((badge) => (
+                      <ExpiryCard key={badge.kind} badge={badge} />
+                    ))}
+                  </div>
+                </section>
+              ) : null}
+              {monitor.dns ? <DnsCard dns={monitor.dns} /> : null}
+            </div>
+          ) : (
+            <section className="polaris-card p-5">
+              <h2 className="mb-1 text-[14px] font-semibold">{t('common.form.addons')}</h2>
+              <p className="text-[12px] text-[var(--polaris-ink-4)]">{t('presentation.layoutPreviewOptionalBlock')}</p>
+            </section>
+          )}
+        </LayoutBlockWrapper>
+      );
+    }
+
+    return null;
+  };
 
   return (
-    <>
-      <header className="flex flex-col gap-5 sm:flex-row sm:items-center">
-        <div className="flex min-w-0 items-center gap-4">
-          <MonitorGlyph type={monitor.type} target={monitor.url ?? ''} monitorId={monitor.id} size="lg" />
-          <div className="min-w-0">
-            <h1 className="truncate text-[24px] leading-tight font-semibold tracking-[-0.025em] sm:text-[28px]">{monitor.name}</h1>
-            <div className="mt-1 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-[13px] text-[var(--polaris-ink-3)]">
-              <span className={clsx('flex items-center gap-1.5', status === 'down' && 'text-danger')}>
-                <span className={clsx('h-2 w-2 rounded-full', STATUS_DOT[status], status === 'down' && 'polaris-halo')} />
-                <span className={clsx('font-medium', STATUS_INK[status])}>{t(STATUS_KEY[status])}</span>
-              </span>
-              {monitor.type === 'http_chain' ? (
-                <>
-                  <span className="text-[var(--polaris-ink-4)]">·</span>
-                  <span>{t('detail.httpChainType')}</span>
-                </>
-              ) : isMiddlewareType(monitor.type) ? (
-                <>
-                  <span className="text-[var(--polaris-ink-4)]">·</span>
-                  <span>{t(`detail.middlewareType.${monitor.type}`)}</span>
-                </>
-              ) : null}
-              {monitor.url ? (
-                <>
-                  <span className="text-[var(--polaris-ink-4)]">·</span>
-                  <span className="min-w-0 truncate font-mono text-[12px]">{monitor.url}</span>
-                </>
-              ) : null}
-              {monitor.sourceAvailable === false ? (
-                <>
-                  <span className="text-[var(--polaris-ink-4)]">·</span>
-                  <span>{t('common.form.sourceUnavailableBadge')}</span>
-                </>
-              ) : null}
-            </div>
-            {monitor.tags?.length ? (
-              <div className="mt-2 flex flex-wrap gap-1">
-                {monitor.tags.map((tag) => (
-                  <span
-                    key={tag.id}
-                    className="inline-flex h-5 items-center gap-1 rounded-full border border-[var(--polaris-line)] px-2 text-[11.5px] text-[var(--polaris-ink-2)]"
-                  >
-                    <span className="h-1.5 w-1.5 rounded-full" style={{ backgroundColor: tag.color }} />
-                    {tag.name}
-                  </span>
-                ))}
-              </div>
-            ) : null}
-          </div>
-        </div>
-        {ratio !== null ? (
-          <div className="flex items-center gap-3 sm:ml-auto">
-            <Ring
-              value={ratio}
-              size={64}
-              stroke={6}
-              tone={ratio * 100 < 95 ? 'down' : ratio * 100 < 99 ? 'warn' : 'up'}
-            >
-              <span className="polaris-num text-[11px] font-semibold text-[var(--polaris-ink)]">
-                <AnimatedNumber value={Math.min(100, ratio * 100)} decimals={ratio >= 0.9995 ? 0 : 1} suffix="%" />
-              </span>
-            </Ring>
-            <div className="flex flex-col">
-              <span className="text-[12px] text-[var(--polaris-ink-3)]">{t('common.col.uptime')}</span>
-              <span className="text-[11px] text-[var(--polaris-ink-4)]">24h</span>
-            </div>
-          </div>
-        ) : null}
-      </header>
-
-      {/* The figures, in one frame. / 将指标放在同一框架中。 */}
-      <div className="polaris-card mt-8 grid grid-cols-2 overflow-hidden lg:grid-cols-5">
-        {[
-          {
-            label: t(isPush ? 'common.quick.lastPush' : 'common.quick.current'),
-            value: isPush ? (monitor.pushLastReceivedAt ? ago(monitor.pushLastReceivedAt) : '—') :
-              status === 'down' || latest?.ping === null || latest?.ping === undefined ? (
-                '—'
-              ) : (
-                <AnimatedNumber value={Math.round(latest.ping)} suffix="ms" />
-              ),
-            ink: undefined,
-          },
-          {
-            label: t(isPush ? 'common.quick.pushTimeout' : 'common.quick.avgLatency'),
-            value: isPush ? (monitor.intervalSec ? `${monitor.intervalSec}s` : '—') : avg === null ? '—' : <AnimatedNumber value={Math.round(avg)} suffix="ms" />,
-            ink: undefined,
-            sub: !isPush && p95 !== null ? `P95${longRange?.history_sampled ? ' ≈' : ''} ${ms(p95)}` : undefined,
-          },
-          {
-            label: `${t('common.col.uptime')} · 24h`,
-            value: ratio === null ? uptimeText(ratio) : <AnimatedNumber value={Math.min(100, ratio * 100)} decimals={2} suffix="%" />,
-            ink: uptimeInk(ratio),
-          },
-          {
-            label: t('detail.availability90d'),
-            value:
-              days.length && longRange?.uptime != null ? <AnimatedNumber value={longRange.uptime} decimals={2} suffix="%" /> : '—',
-            ink: undefined,
-          },
-          {
-            label: t(isPush ? 'common.quick.pushChecks' : 'common.quick.recentChecks'),
-            value: <AnimatedNumber value={heartbeats.length} />,
-            ink: undefined,
-            sub: changes.length ? `${changes.length} · ${t('common.quick.events')}` : undefined,
-          },
-        ].map((cell) => (
-          <div key={cell.label} className="-mt-px -ml-px min-w-0 border-t border-l border-[var(--polaris-line-soft)] px-5 py-4">
-            <p className="truncate text-[12px] text-[var(--polaris-ink-3)]">{cell.label}</p>
-            <p className={clsx('polaris-num mt-1 truncate text-[24px] leading-tight font-semibold tracking-[-0.02em]', cell.ink ?? 'text-[var(--polaris-ink)]')}>
-              {cell.value}
-            </p>
-            {cell.sub ? <p className="polaris-num mt-0.5 truncate text-[12px] text-[var(--polaris-ink-4)]">{cell.sub}</p> : null}
-          </div>
-        ))}
-      </div>
-
-      {/* Response time over the retained checks. / 保留的检查记录中的响应时间。 */}
-      {!isPush ? <section className="polaris-card mt-5 p-5">
-        <div className="mb-4 flex items-baseline gap-2">
-          <h2 className="text-[14px] font-semibold">{t('common.insights.metricLatency')}</h2>
-          <span className="polaris-num text-[12px] text-[var(--polaris-ink-4)]">{pings.length}</span>
-        </div>
-        <HistoryNotice status={historyError ? 'unavailable' : longRange?.history_status} sampled={longRange?.history_sampled} onRetry={() => void reloadHistory()} />
-        {pings.length > 1 ? (
-          <Suspense fallback={<ChartSkeleton height={260} />}>
-            <TrendChart
-              data={series}
-              label={t('common.insights.metricLatency')}
-              format={(v) => `${Math.round(v)}ms`}
-              formatX={clock}
-              formatTip={(v) => new Date(v * 1000).toLocaleString(locale, { dateStyle: 'medium', timeStyle: 'short' })}
-              bands={bands}
-              height={260}
-            />
-          </Suspense>
-        ) : null}
-        {pings.length > 1 ? (
-          <div className="mt-4 grid grid-cols-2 gap-x-6 gap-y-3 border-t border-[var(--polaris-line-soft)] pt-4 sm:grid-cols-4">
-            {[
-              { label: t('common.insights.statNow'), value: status === 'down' ? null : (latest?.ping ?? null) },
-              { label: t('common.insights.statAvg'), value: avg },
-              { label: longRange?.history_sampled ? 'P95 ≈' : 'P95', value: p95 },
-              { label: t('common.insights.statMax'), value: sorted.length ? sorted[sorted.length - 1] : null },
-            ].map((figure) => (
-              <div key={figure.label} className="min-w-0">
-                <p className="text-[12px] text-[var(--polaris-ink-3)]">{figure.label}</p>
-                <p className="polaris-num mt-0.5 text-[16px] font-semibold tracking-[-0.01em]">{ms(figure.value)}</p>
-              </div>
-            ))}
-          </div>
-        ) : longRange?.history_status === 'unconfigured' || longRange?.history_status === 'unavailable' || historyError ? null : (
-          <div className="polaris-well polaris-grid-bg flex h-[260px] items-center justify-center text-[12.5px] text-[var(--polaris-ink-3)]">
-            {t('detail.noData')}
-          </div>
-        )}
-      </section> : null}
-
-      {longRange?.probe_nodes && longRange.probe_nodes.length > 0 ? (
-        <MultiNodeProbeCard consensus={longRange.check_consensus ?? null} nodes={longRange.probe_nodes} />
-      ) : null}
-
-      {/* Recent checks and the 90-day record. / 近期检查和 90 天记录。 */}
-      <div className="mt-5 grid grid-cols-1 gap-5 lg:grid-cols-2">
-        <section className="polaris-card p-5">
-          <h2 className="mb-3 text-[14px] font-semibold">{t(isPush ? 'common.quick.pushChecks' : 'common.quick.recentChecks')}</h2>
-          <HeartbeatRail beats={heartbeats} max={60} height="h-8" />
-          <div className="polaris-num mt-2 flex justify-between text-[11px] text-[var(--polaris-ink-4)]">
-            <span>{first ? clock(first) : ''}</span>
-            <span>{last ? clock(last) : ''}</span>
-          </div>
-          {isPush ? <p className="mt-3 text-[12.5px] leading-relaxed text-[var(--polaris-ink-3)]">{t(monitor.pushLastReceivedAt ? 'common.quick.pushHint' : 'common.quick.pushWaiting')}</p> : null}
-        </section>
-        <section className="polaris-card p-5">
-          <div className="mb-3 flex items-baseline gap-2">
-            <h2 className="text-[14px] font-semibold">{t('detail.availability90d')}</h2>
-            {days.length > 0 && longRange?.uptime != null ? (
-              <span className="polaris-num ml-auto text-[13px] font-semibold">{longRange.uptime.toFixed(2)}%</span>
-            ) : null}
-          </div>
-          {historyError ? <div role="alert" className="mb-3 text-[12.5px] text-danger-600"><p>{apiErrorMessage(historyError)}</p><button type="button" className="mt-2 underline underline-offset-4" onClick={() => void reloadHistory()}>{t('timer.refreshNow')}</button></div> : null}
-          {!historyError || longRange ? <AvailabilityRail days={days} emptyLabel={t('detail.noAvailability')} /> : null}
-          <div className="mt-2 flex justify-between text-[11px] text-[var(--polaris-ink-4)]">
-            <span>{t('common.quick.daysStart')}</span>
-            <span>{t('common.quick.daysEnd')}</span>
-          </div>
-        </section>
-      </div>
-
-      {/*
-        Status changes get the full width, in two columns.
-
-        This was a 1.4fr/1fr split with the add-ons beside it, which made the one
-        block an operator scans during an incident the *narrowest* thing on the
-        page. Full width fixes the truncation but reads as sparse - a row is a
-        status, a short message and a time, so one per line leaves most of the
-        card empty. Two columns keep the message whole and use the width.
-
-        Columns rather than rows because the order is "newest first": filling
-        left to right keeps the newest entry top-left, where a two-row split
-        would put the second-newest under the first and read as a timeline that
-        skips sideways.
-
-        状态变化使用全宽两列。此前与附加项按 1.4fr/1fr 分栏，使事件中最需浏览的区块
-        成为页面最窄部分；全宽解决截断，但状态、短消息和时间每行一条会留出太多空白。
-        双列既能显示完整消息又利用宽度。按列而非行处理“最新优先”：从左到右填充
-        使最新项位于左上，避免次新项在第一项下方而时间线又横向跳转。
-      */}
-      <section className="polaris-card mt-5 p-5">
-        <h2 className="mb-2 text-[14px] font-semibold">{t('common.quick.events')}</h2>
-        {changes.length === 0 ? (
-          <p className="py-6 text-center text-[12.5px] text-[var(--polaris-ink-4)]">{t('common.quick.noEvents')}</p>
-        ) : (
-          <ul className="-mx-2 grid grid-cols-1 gap-x-6 lg:grid-cols-2">
-            {changes.map((change, index) => (
-              <ChangeRow key={`${change.beat.time}-${change.status}`} status={change.status} beat={change.beat} index={index} />
-            ))}
-          </ul>
-        )}
-      </section>
-
-      {monitor.expiryBadges?.length || monitor.dns ? (
-        <div className="mt-5 grid grid-cols-1 gap-5 lg:grid-cols-2">
-          {monitor.expiryBadges?.length ? (
-            <section className="polaris-card p-5">
-              <h2 className="mb-3 text-[14px] font-semibold">{t('common.form.addons')}</h2>
-              <div className="flex flex-col gap-2">
-                {monitor.expiryBadges.map((badge) => (
-                  <ExpiryCard key={badge.kind} badge={badge} />
-                ))}
-              </div>
-            </section>
-          ) : null}
-          {monitor.dns ? <DnsCard dns={monitor.dns} /> : null}
-        </div>
-      ) : null}
-    </>
+    <div className="flex flex-col gap-5">
+      {blocks.map(renderBlock)}
+    </div>
   );
 }
 

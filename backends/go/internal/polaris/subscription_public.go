@@ -41,7 +41,7 @@ func (a *App) subscriptionPublicRoutes() {
 		}
 		visible := map[string]Object{}
 		for _, row := range subscriptions {
-			if row["category"] == category && boolean(row["isPublic"]) && row["archivedAt"] == nil {
+			if row["category"] == category && boolean(row["enabled"]) && boolean(row["isPublic"]) && row["archivedAt"] == nil {
 				visible[str(row, "id")] = row
 			}
 		}
@@ -92,7 +92,7 @@ func (a *App) subscriptionPublicRoutes() {
 			if err != nil {
 				return err
 			}
-			if !boolean(subscription["isPublic"]) || subscription["archivedAt"] != nil {
+			if !boolean(subscription["enabled"]) || !boolean(subscription["isPublic"]) || subscription["archivedAt"] != nil {
 				return failure("not_found", 404)
 			}
 			if err := a.subscriptionPublicAllowed(r, str(subscription, "category")); err != nil {

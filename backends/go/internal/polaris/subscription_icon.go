@@ -97,7 +97,7 @@ func (a *App) subscriptionIconRoutes() {
 				return err
 			}
 			if !admin {
-				if !boolean(row["isPublic"]) || row["archivedAt"] != nil {
+				if !boolean(row["enabled"]) || !boolean(row["isPublic"]) || row["archivedAt"] != nil {
 					return failure("not_found", 404)
 				}
 				if err := a.subscriptionPublicAllowed(r, str(row, "category")); err != nil {

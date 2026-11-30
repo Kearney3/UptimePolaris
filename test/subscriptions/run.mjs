@@ -1,15 +1,24 @@
 import { build } from 'esbuild';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync } from 'node:fs';
+import { mkdtempSync, rmdirSync, unlinkSync } from 'node:fs';
+import { join } from 'node:path';
 
-mkdirSync('artifacts/tmp', { recursive: true });
-for (const name of process.argv[2] ? [process.argv[2]] : ['descriptor', 'fetch', 'destination', 'runtime', 'pagination', 'cache', 'icon', 'worker', 'repositories']) {
-  const outfile = `artifacts/tmp/subscription-${name}.mjs`;
-  await build({ entryPoints: [`test/subscriptions/${name}.test.ts`], outfile, bundle: true, platform: 'node', format: 'esm', packages: 'external', plugins: [{ name: 'worker-socket', setup(builder) {
-    builder.onResolve({ filter: /^cloudflare:sockets$/ }, () => ({ path: 'socket', namespace: 'fixture' }));
-    builder.onLoad({ filter: /.*/, namespace: 'fixture' }, () => ({ contents: 'export function connect(){throw new Error("unexpected socket")}' }));
-  } }] });
-  execFileSync(process.execPath, [outfile], { stdio: 'inherit', windowsHide: true });
+const directory = mkdtempSync(join(import.meta.dirname, '.tmp-'));
+try {
+  for (const name of process.argv[2] ? [process.argv[2]] : ['descriptor', 'fetch', 'destination', 'runtime', 'pagination', 'cache', 'icon', 'worker', 'public', 'repositories']) {
+    const outfile = join(directory, `subscription-${name}.mjs`);
+    await build({ entryPoints: [`test/subscriptions/${name}.test.ts`], outfile, bundle: true, platform: 'node', format: 'esm', packages: 'external', plugins: [{ name: 'worker-socket', setup(builder) {
+      builder.onResolve({ filter: /^cloudflare:sockets$/ }, () => ({ path: 'socket', namespace: 'fixture' }));
+      builder.onLoad({ filter: /.*/, namespace: 'fixture' }, () => ({ contents: 'export function connect(){throw new Error("unexpected socket")}' }));
+    } }] });
+    try {
+      execFileSync(process.execPath, [outfile], { stdio: 'inherit', windowsHide: true });
+    } finally {
+      unlinkSync(outfile);
+    }
+  }
+} finally {
+  rmdirSync(directory);
 }
 if (!process.argv[2]) {
   execFileSync(process.execPath, ['test/subscriptions/egress.test.mjs'], { stdio: 'inherit', windowsHide: true });

@@ -1,4 +1,9 @@
+import { CustomLayoutBlock } from '@/components/layout/CustomLayoutBlocks';
+import { LayoutBlockWrapper } from '@/components/layout/LayoutBlockWrapper';
+import { usePreviewInteraction } from '@/config/preview-draft';
+import { isCustomBlockType, normalizePageLayout, type PageLayoutBlock, type PageLayoutConfig } from '@/lib/page-layout';
 import { loadTone, percentOf } from '@/lib/resource-metrics';
+import { usePanelLayout } from '../settings/panel-layouts-api';
 import { AnimatePresence, LayoutGroup, motion, useIsPresent } from 'framer-motion';
 import { NAV_TRANSITION, FEEDBACK_TRANSITION } from '@/lib/motion';
 import { Modal, Dropdown, Select } from '@/components/ui/MotionOverlays';
@@ -19,7 +24,10 @@ import {
 import clsx from 'clsx';
 import {
   AlertTriangle,
+  ArrowDown,
+  ArrowUp,
   ArrowUpCircle,
+  ArrowUpDown,
   Download,
   Eye,
   EyeOff,
@@ -92,6 +100,29 @@ function batchEligibility(agent: FleetAgent): 'ok' | 'offline' | 'unsupported' |
 type BatchResultRow = { id: string; name: string; ok: boolean; error?: string };
 type BatchResultState = { action: BatchCommandAction; rows: BatchResultRow[] };
 type UpgradeProgress = { queuedAt: number; state: 'pending' | 'leased' };
+type AgentSortKey = 'default' | 'cpu' | 'memory' | 'disk' | 'latency';
+
+const FALLBACK_ADMIN_AGENTS_LAYOUT: PageLayoutConfig = {
+  version: 1,
+  preset: 'default',
+  list: {
+    blocks: [
+      { id: 'fleet_stats', type: 'fleet_stats', visible: true, collapsed: false },
+      { id: 'region_distribution', type: 'region_distribution', visible: true, collapsed: false },
+      { id: 'agent_table', type: 'agent_table', visible: true, collapsed: false },
+    ],
+  },
+};
+
+function agentLatencyMs(agent: FleetAgent): number | null {
+  const summaries = agent.latency_summaries;
+  if (!Array.isArray(summaries) || summaries.length === 0) return null;
+  const values = summaries
+    .map((item) => item.latest_ms)
+    .filter((value): value is number => typeof value === 'number' && Number.isFinite(value));
+  if (values.length === 0) return null;
+  return values.reduce((sum, value) => sum + value, 0) / values.length;
+}
 
 /** 展示 Agent 清单与状态，协调筛选、批量命令和详情操作。 / Display the Agent fleet and status, coordinating filters, batch commands, and details. */
 export function AgentsPage() {
@@ -111,7 +142,30 @@ function AgentFleetPage() {
   const error = fleet.error ? apiErrorMessage(fleet.error) : '';
   const [query, setQuery] = useState('');
   const [stateFilter, setStateFilter] = useState<string | null>(null);
+  const [sortBy, setSortBy] = useState<AgentSortKey>('default');
+  const [sortDir, setSortDir] = useState<'desc' | 'asc'>('desc');
   const [selected, setSelected] = useState<Set<string>>(new Set());
+  const panelLayout = typeof usePanelLayout === 'function' ? usePanelLayout('admin_agents') : FALLBACK_ADMIN_AGENTS_LAYOUT;
+  const preview = typeof usePreviewInteraction === 'function'
+    ? usePreviewInteraction('admin_agents')
+    : { isPreview: false, kind: null, draft: null, selectedBlockId: null, hoveredBlockId: null, selectBlock: () => {} };
+  const effectiveLayout = useMemo(
+    () => (typeof normalizePageLayout === 'function'
+      ? normalizePageLayout('admin_agents', preview.draft?.pageLayout ?? panelLayout)
+      : panelLayout),
+    [preview.draft?.pageLayout, panelLayout],
+  );
+
+  const toggleSort = (key: Exclude<AgentSortKey, 'default'>) => {
+    if (sortBy !== key) {
+      setSortBy(key);
+      setSortDir('desc');
+    } else if (sortDir === 'desc') {
+      setSortDir('asc');
+    } else {
+      setSortBy('default');
+    }
+  };
   const [busy, setBusy] = useState<string | null>(null);
   const navigate = useNavigate();
   const [addOpen, setAddOpen] = useState(false);
@@ -137,9 +191,9 @@ function AgentFleetPage() {
       setInstalling(agent);
       setAddOpen(true);
     } else {
-      setDetail(agent);
+      navigate(`/admin/agents/${encodeURIComponent(agent.id)}`);
     }
-  }, []);
+  }, [navigate]);
 
   const load = async () => {
     await fleet.mutate().catch(() => undefined);
@@ -163,11 +217,11 @@ function AgentFleetPage() {
     setParams(next, { replace: true });
   }, [agents, params, setParams, navigate, openAgent]);
 
-  /** Client-side filter; the whole fleet is already in one response. / 前端筛选；整个机器列表已在一次响应中。 */
+  /** Client-side filter & resource/latency sort; the whole fleet is already in one response. / 前端筛选与资源/延迟排序；整个机器列表已在一次响应中。 */
   const rows = useMemo(() => {
     if (!agents) return [];
     const needle = query.trim().toLowerCase();
-    return agents.filter((agent) => {
+    const filtered = agents.filter((agent) => {
       if (needle) {
         const haystack = [agent.name, agent.os, agent.public_ip, agent.isp, agent.region]
           .filter(Boolean)
@@ -188,7 +242,23 @@ function AgentFleetPage() {
       }
       return true;
     });
-  }, [agents, query, stateFilter, taxonomy.enabled, groupFilter, tagFilter]);
+    if (sortBy === 'default') return filtered;
+    const metricOf = (agent: FleetAgent): number | null => {
+      if (sortBy === 'cpu') return agent.cpu_usage !== null && Number.isFinite(agent.cpu_usage) ? agent.cpu_usage : null;
+      if (sortBy === 'memory') return percentOf(agent.mem_used, agent.mem_total);
+      if (sortBy === 'disk') return percentOf(agent.disk_used, agent.disk_total);
+      return agentLatencyMs(agent);
+    };
+    const factor = sortDir === 'asc' ? 1 : -1;
+    return [...filtered].sort((a, b) => {
+      const av = metricOf(a);
+      const bv = metricOf(b);
+      if (av === null && bv === null) return 0;
+      if (av === null) return 1;
+      if (bv === null) return -1;
+      return (av - bv) * factor;
+    });
+  }, [agents, query, stateFilter, taxonomy.enabled, groupFilter, tagFilter, sortBy, sortDir]);
 
 
   const allSelected = rows.length > 0 && rows.every((agent) => selected.has(agent.id));
@@ -336,36 +406,288 @@ function AgentFleetPage() {
     await load();
   };
 
-  return (
-    <AdminPage title={t('title')} description={t('description')}>
-      <div className="flex min-h-0 flex-1 flex-col gap-4">
-        {/*
-          Summary strip. Six tiles, each with the shape that answers its own
-          question rather than six copies of the same number template.
+  const layoutBlocks = effectiveLayout.list?.blocks ?? [];
 
-          概览包含六个指标卡，各自使用适合回答对应问题的图形，而非六个相同数字模板。
-        */}
-        {/*
-          Only when there is a fleet to summarise. With no agents enrolled the
-          figures read `0 / 0`, and six tiles of zeros above an empty state say
-          "the dashboard is broken" rather than "nothing is enrolled yet" - the
-          empty state below already says the latter, in words.
+  const blockLabel = (block: PageLayoutBlock) => {
+    if (typeof block.props?.title === 'string' && block.props.title.trim()) return block.props.title.trim();
+    if (typeof block.props?.label === 'string' && block.props.label.trim()) return block.props.label.trim();
+    switch (block.type) {
+      case 'fleet_stats': return t('layoutBlockFleetStats');
+      case 'region_distribution': return t('layoutBlockRegionDistribution');
+      case 'agent_table': return t('layoutBlockAgentTable');
+      case 'custom_notice': return adminT('themes.layoutEditor.customBlocks.custom_notice');
+      case 'custom_markdown': return adminT('themes.layoutEditor.customBlocks.custom_markdown');
+      case 'custom_html': return adminT('themes.layoutEditor.customBlocks.custom_html');
+      case 'divider': return adminT('themes.layoutEditor.customBlocks.divider');
+      default: return block.type;
+    }
+  };
 
-          仅在有 Agent 时显示概览；空列表上方若出现六个零值卡和 `0 / 0`，
-          会更像仪表板故障，而不是尚未添加 Agent；下方空状态已经用文字说明。
-        */}
-        {summary && agents && agents.length > 0 ? (
-          <FleetOverview
-            agents={agents}
-            summary={summary}
-            now={clock}
-            stateFilter={stateFilter}
-            onFilter={(bucket) => setStateFilter((prev) => (prev === bucket ? null : bucket))}
-          />
+  const sortHeader = (field: Exclude<AgentSortKey, 'default'>, label: string) => {
+    const active = sortBy === field;
+    const Icon = !active ? ArrowUpDown : sortDir === 'desc' ? ArrowDown : ArrowUp;
+    return (
+      <button
+        type="button"
+        onClick={() => toggleSort(field)}
+        className={clsx(
+          'inline-flex items-center gap-1 rounded px-1 -mx-1 py-0.5 transition-colors hover:text-[var(--polaris-ink)]',
+          active && 'font-semibold text-primary',
+        )}
+      >
+        <span>{label}</span>
+        <Icon size={12} aria-hidden="true" className={active ? 'text-primary' : 'text-default-400'} />
+      </button>
+    );
+  };
+
+  const agentTableSection = (
+    <FillingPanel padded={false} className="min-h-[20rem]">
+      {/* Toolbar: filters left, the page's primary action right - the shape
+          every list page in this console already uses.
+          工具栏左侧为筛选、右侧为页面主要操作，与控制台其他列表页一致。 */}
+      <div className="flex flex-wrap items-center gap-2 border-b border-[var(--polaris-line)] p-3">
+        <Input
+          size="sm"
+          className="w-full text-tiny sm:w-64 [&_input]:text-tiny"
+          placeholder={t('search')}
+          value={query}
+          onValueChange={setQuery}
+          startContent={<Search className="shrink-0 text-default-400" size={15} />}
+          endContent={
+            query ? (
+              <button
+                type="button"
+                aria-label={adminT('action.cancel')}
+                onClick={() => setQuery('')}
+                className="text-default-400 transition-colors hover:text-foreground"
+              >
+                <X size={15} />
+              </button>
+            ) : null
+          }
+          isClearable={false}
+        />
+
+        <Select
+          items={[
+            { key: 'online', label: t('stateOnline') },
+            { key: 'offline', label: t('stateOffline') },
+            { key: 'never', label: t('stateNever') },
+            { key: 'current', label: t('versionCurrent') },
+            { key: 'behind', label: t('stateBehind') },
+            { key: 'unknown', label: t('versionUnknown') },
+            { key: 'paused', label: t('statePaused') },
+          ]}
+          size="sm"
+          className="w-36 text-tiny"
+          aria-label={t('filterState')}
+          placeholder={t('filterState')}
+          selectedKeys={stateFilter ? [stateFilter] : []}
+          onSelectionChange={(keys) => {
+            const key = [...keys][0];
+            setStateFilter(key === undefined ? null : String(key));
+          }}
+        >
+          {(option) => <SelectItem key={option.key} textValue={option.label}>{option.label}</SelectItem>}
+        </Select>
+
+        {taxonomy.enabled ? <>
+          <Select size="sm" className="w-40" aria-label={adminT('agentTaxonomy.group')} placeholder={adminT('agentTaxonomy.group')} selectedKeys={groupFilter ? [groupFilter] : []} onSelectionChange={keys => setGroupFilter([...keys][0] ? String([...keys][0]) : null)}>
+            {[{ id: '__ungrouped', name: adminT('agentTaxonomy.ungrouped') }, ...taxonomy.groups].map(group => <SelectItem key={group.id} textValue={group.name}>{group.name}</SelectItem>)}
+          </Select>
+          <Select size="sm" className="w-40" aria-label={adminT('agentTaxonomy.tags')} placeholder={adminT('agentTaxonomy.tags')} selectedKeys={tagFilter ? [tagFilter] : []} onSelectionChange={keys => setTagFilter([...keys][0] ? String([...keys][0]) : null)}>
+            {taxonomy.tags.map(tag => <SelectItem key={tag.id} textValue={tag.name}>{tag.name}</SelectItem>)}
+          </Select>
+        </> : null}
+
+        {(query || stateFilter || groupFilter || tagFilter || sortBy !== 'default') ? (
+          <Button
+            size="sm"
+            variant="light"
+            onPress={() => {
+              setQuery('');
+              setStateFilter(null);
+              setGroupFilter(null);
+              setTagFilter(null);
+              setSortBy('default');
+            }}
+          >
+            {t('clearFilters')}
+          </Button>
         ) : null}
 
-        {agents && agents.length > 0 ? <FleetInsights agents={agents} onOpen={openAgent} /> : null}
+        <div className="ml-auto flex items-center gap-2">
+          <Button
+            isIconOnly
+            size="sm"
+            variant="light"
+            aria-label={t('refresh')}
+            onPress={() => void load()}
+          >
+            <RefreshCw size={16} />
+          </Button>
+          <Button color="primary" size="sm" startContent={<Plus size={16} />} onPress={() => setAddOpen(true)}>
+            {t('enroll')}
+          </Button>
+        </div>
+      </div>
 
+      {batchResult ? (
+        <div className="border-b border-[var(--polaris-line)] bg-[var(--polaris-well)] px-4 py-2.5">
+          <div className="flex items-center gap-2">
+            <span className="text-small font-medium">{t('batchResults')}</span>
+            <span className="text-tiny text-default-500">{t(`command_${batchResult.action}`)}</span>
+            <span className="text-tiny text-default-400">·</span>
+            <span className="text-tiny text-default-500">
+              {t('batchResultSummary', {
+                ok: batchResult.rows.filter((row) => row.ok).length,
+                failed: batchResult.rows.filter((row) => !row.ok).length,
+              })}
+            </span>
+            <Button
+              isIconOnly
+              size="sm"
+              variant="light"
+              className="ml-auto"
+              aria-label={t('close')}
+              onPress={() => setBatchResult(null)}
+            >
+              <X size={14} />
+            </Button>
+          </div>
+          <ul className="polaris-divide mt-1 max-h-40 overflow-y-auto">
+            {batchResult.rows.map((row) => (
+              <li key={row.id} className="flex flex-wrap items-center gap-x-2 gap-y-0.5 py-1.5">
+                <span className="min-w-0 truncate text-small">{row.name}</span>
+                <StatusPill
+                  className="ml-auto shrink-0"
+                  tone={row.ok ? 'up' : 'down'}
+                  label={row.ok ? t('commandQueued') : t('commandFailed')}
+                />
+                {!row.ok ? (
+                  <span className="w-full truncate text-tiny text-default-400" title={batchError(row.error)}>
+                    {batchError(row.error)}
+                  </span>
+                ) : null}
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
+
+      {agents === null && error ? null : agents === null ? (
+        <p className="flex items-center justify-center gap-2 py-12 text-small text-default-500">
+          <Loader2 size={16} className="animate-spin text-default-400" />
+          {t('loading')}
+        </p>
+      ) : rows.length === 0 ? (
+        agents.length === 0 ? (
+          <EmptyState
+            art={<RackArt />}
+            title={t('emptyTitle')}
+            hint={t('emptyHint')}
+            className="flex-1 justify-center"
+            action={
+              <Button color="primary" size="sm" startContent={<KeyRound size={15} />} onPress={() => setAddOpen(true)}>
+                {t('enroll')}
+              </Button>
+            }
+          />
+        ) : (
+          <EmptyState art={<SearchArt />} title={t('noMatch')} className="flex-1 justify-center" />
+        )
+      ) : (
+        <div className="min-h-0 flex-1 overflow-auto">
+          <table className="w-full border-collapse text-small">
+            <thead className="sticky top-0 z-10 bg-[var(--polaris-well)]">
+              <tr className="border-b border-[var(--polaris-line)] text-tiny text-default-500">
+                <th className="w-10 px-3 py-2.5">
+                  <Checkbox
+                    size="sm"
+                    aria-label={t('selectAll')}
+                    isSelected={allSelected}
+                    isIndeterminate={!allSelected && rows.some((agent) => selected.has(agent.id))}
+                    onChange={toggleAll}
+                  />
+                </th>
+                <th className="px-3 py-2.5 text-left font-medium whitespace-nowrap">{t('colName')}</th>
+                <th className="px-3 py-2.5 text-left font-medium whitespace-nowrap">{t('colState')}</th>
+                <th className="hidden px-3 py-2.5 text-left font-medium whitespace-nowrap md:table-cell">
+                  {t('colVersion')}
+                </th>
+                <th className="hidden w-28 px-3 py-2.5 text-left font-medium whitespace-nowrap xl:table-cell">
+                  {sortHeader('cpu', t('colCpu'))}
+                </th>
+                <th className="hidden w-28 px-3 py-2.5 text-left font-medium whitespace-nowrap xl:table-cell">
+                  {sortHeader('memory', t('colMemory'))}
+                </th>
+                <th className="hidden w-28 px-3 py-2.5 text-left font-medium whitespace-nowrap xl:table-cell">
+                  {sortHeader('disk', t('colDisk'))}
+                </th>
+                <th className="hidden w-24 px-3 py-2.5 text-left font-medium whitespace-nowrap xl:table-cell">
+                  {sortHeader('latency', t('colLatency'))}
+                </th>
+                <th className="hidden px-3 py-2.5 text-left font-medium whitespace-nowrap lg:table-cell">
+                  {t('colReport')}
+                </th>
+                <th className="hidden px-3 py-2.5 text-left font-medium whitespace-nowrap lg:table-cell">
+                  {t('colProbes')}
+                </th>
+                <th className="px-3 py-2.5 text-right font-medium whitespace-nowrap">{t('colActions')}</th>
+              </tr>
+            </thead>
+            <tbody>
+              <LayoutGroup>
+                <AnimatePresence initial={false}>
+                  {rows.map((agent) => (
+                    <AgentRow
+                      key={agent.id}
+                      agent={agent}
+                      taxonomyLabel={taxonomy.enabled ? [taxonomy.groups.find(group => group.id === agent.group_id)?.name, ...(agent.tags ?? []).map(tag => tag.name)].filter(Boolean).join(' · ') : ''}
+                      visibilityEnabled={taxonomy.enabled}
+                      onVisibility={() => void setVisibility([agent.id], agent.is_public !== 1)}
+                      t={t}
+                      selected={selected.has(agent.id)}
+                      onToggle={() => toggleOne(agent.id)}
+                      busy={busy === agent.id}
+                      updating={inProgress[agent.id] !== undefined && clock - inProgress[agent.id].queuedAt < 300 ? inProgress[agent.id].state : null}
+                      onEdit={() => setEditing(agent)}
+                      latestVersion={summary?.latestVersion ?? null}
+                      onCommandsLoaded={noteCommands}
+                      onUpdated={() => void load()}
+                      onOpen={() => openAgent(agent)}
+                      onOpenCommands={() => setCommandAgentId(agent.id)}
+                      onRemove={() => requestDelete([agent])}
+                    />
+                  ))}
+                </AnimatePresence>
+              </LayoutGroup>
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      <div className="flex shrink-0 items-center gap-3 border-t border-[var(--polaris-line)] bg-[var(--polaris-well)] px-4 py-2 text-tiny text-default-500">
+        {agents && agents.length > 0 ? (
+          <span className="tabular-nums">{t('footShown', { shown: rows.length, total: agents.length })}</span>
+        ) : null}
+        {selected.size > 0 ? (
+          <span className="text-primary">{t('footSelected', { n: selected.size })}</span>
+        ) : null}
+        <span className="ml-auto font-mono text-[11px] tabular-nums">
+          {summary?.latestVersion ? `${t('fieldVersion')} v${summary.latestVersion}` : ''}
+        </span>
+      </div>
+    </FillingPanel>
+  );
+
+  return (
+    <AdminPage
+      title={t('title')}
+      description={t('description')}
+    >
+      <div className="flex min-h-0 flex-1 flex-col gap-4">
         {addOpen ? (
           <AddAgentPanel
             key={installing?.id ?? 'new'}
@@ -389,17 +711,6 @@ function AgentFleetPage() {
           </div>
         ) : null}
 
-        {/*
-          Bulk action bar.
-
-          Sticky and outside the panel: the panel clips its overflow, which would
-          make a sticky child scroll away with the table. It states its scope
-          first, because a bulk control that does not say how many machines it
-          touches is how the wrong machines get acted on.
-
-          批量操作栏固定在面板外：面板会裁剪溢出，若作为面板内的 sticky 子元素，
-          操作栏会随表格滚走。先显示操作范围，避免用户误操作未意识到的机器数量。
-        */}
         {selected.size > 0 ? (
           <div className="sticky top-16 z-20 flex flex-wrap items-center gap-2 rounded-xl border border-[var(--polaris-line-strong)] bg-[var(--polaris-card)]/95 px-3 py-2 shadow-[var(--polaris-shadow-float)] backdrop-blur-md lg:top-3">
             <IconTile icon={<ListChecks />} hue="primary" size="sm" />
@@ -449,283 +760,80 @@ function AgentFleetPage() {
           </div>
         ) : null}
 
-        <FillingPanel padded={false} className="min-h-[20rem]">
-          {/* Toolbar: filters left, the page's primary action right - the shape
-              every list page in this console already uses.
-              工具栏左侧为筛选、右侧为页面主要操作，与控制台其他列表页一致。 */}
-          <div className="flex flex-wrap items-center gap-2 border-b border-[var(--polaris-line)] p-3">
-            <Input
-              size="sm"
-              className="w-full text-tiny sm:w-64 [&_input]:text-tiny"
-              placeholder={t('search')}
-              value={query}
-              onValueChange={setQuery}
-              startContent={<Search className="shrink-0 text-default-400" size={15} />}
-              endContent={
-                query ? (
-                  <button
-                    type="button"
-                    aria-label={adminT('action.cancel')}
-                    onClick={() => setQuery('')}
-                    className="text-default-400 transition-colors hover:text-foreground"
-                  >
-                    <X size={15} />
-                  </button>
-                ) : null
-              }
-              isClearable={false}
-            />
-
-            <Select
-              items={[
-                { key: 'online', label: t('stateOnline') },
-                { key: 'offline', label: t('stateOffline') },
-                { key: 'never', label: t('stateNever') },
-                { key: 'current', label: t('versionCurrent') },
-                { key: 'behind', label: t('stateBehind') },
-                { key: 'unknown', label: t('versionUnknown') },
-                { key: 'paused', label: t('statePaused') },
-              ]}
-              size="sm"
-              className="w-36 text-tiny"
-              aria-label={t('filterState')}
-              placeholder={t('filterState')}
-              selectedKeys={stateFilter ? [stateFilter] : []}
-              onSelectionChange={(keys) => {
-                const key = [...keys][0];
-                setStateFilter(key === undefined ? null : String(key));
-              }}
-            >
-              {(option) => <SelectItem key={option.key} textValue={option.label}>{option.label}</SelectItem>}
-            </Select>
-
-            {taxonomy.enabled ? <>
-              <Select size="sm" className="w-40" aria-label={adminT('agentTaxonomy.group')} placeholder={adminT('agentTaxonomy.group')} selectedKeys={groupFilter ? [groupFilter] : []} onSelectionChange={keys => setGroupFilter([...keys][0] ? String([...keys][0]) : null)}>
-                {[{ id: '__ungrouped', name: adminT('agentTaxonomy.ungrouped') }, ...taxonomy.groups].map(group => <SelectItem key={group.id} textValue={group.name}>{group.name}</SelectItem>)}
-              </Select>
-              <Select size="sm" className="w-40" aria-label={adminT('agentTaxonomy.tags')} placeholder={adminT('agentTaxonomy.tags')} selectedKeys={tagFilter ? [tagFilter] : []} onSelectionChange={keys => setTagFilter([...keys][0] ? String([...keys][0]) : null)}>
-                {taxonomy.tags.map(tag => <SelectItem key={tag.id} textValue={tag.name}>{tag.name}</SelectItem>)}
-              </Select>
-            </> : null}
-
-            {(query || stateFilter || groupFilter || tagFilter) ? (
-              <Button
-                size="sm"
-                variant="light"
-                onPress={() => {
-                  setQuery('');
-                  setStateFilter(null);
-                  setGroupFilter(null);
-                  setTagFilter(null);
-                }}
+        {layoutBlocks.map((block) => {
+          if (!block.visible) return null;
+          if (typeof isCustomBlockType === 'function' && isCustomBlockType(block.type)) {
+            return (
+              <LayoutBlockWrapper
+                key={block.id}
+                block={block}
+                label={blockLabel(block)}
+                isPreview={preview.isPreview}
+                selectedBlockId={preview.selectedBlockId}
+                hoveredBlockId={preview.hoveredBlockId}
+                onSelectBlock={preview.selectBlock}
               >
-                {t('clearFilters')}
-              </Button>
-            ) : null}
-
-            <div className="ml-auto flex items-center gap-2">
-              <Button
-                isIconOnly
-                size="sm"
-                variant="light"
-                aria-label={t('refresh')}
-                onPress={() => void load()}
+                <CustomLayoutBlock block={block} isPreview={preview.isPreview} />
+              </LayoutBlockWrapper>
+            );
+          }
+          if (block.type === 'fleet_stats') {
+            if (!summary || !agents || agents.length === 0) return null;
+            return (
+              <LayoutBlockWrapper
+                key={block.id}
+                block={block}
+                label={blockLabel(block)}
+                isPreview={preview.isPreview}
+                selectedBlockId={preview.selectedBlockId}
+                hoveredBlockId={preview.hoveredBlockId}
+                onSelectBlock={preview.selectBlock}
               >
-                <RefreshCw size={16} />
-              </Button>
-              <Button color="primary" size="sm" startContent={<Plus size={16} />} onPress={() => setAddOpen(true)}>
-                {t('enroll')}
-              </Button>
-            </div>
-          </div>
-
-          {batchResult ? (
-            <div className="border-b border-[var(--polaris-line)] bg-[var(--polaris-well)] px-4 py-2.5">
-              <div className="flex items-center gap-2">
-                <span className="text-small font-medium">{t('batchResults')}</span>
-                <span className="text-tiny text-default-500">{t(`command_${batchResult.action}`)}</span>
-                <span className="text-tiny text-default-400">·</span>
-                <span className="text-tiny text-default-500">
-                  {t('batchResultSummary', {
-                    ok: batchResult.rows.filter((row) => row.ok).length,
-                    failed: batchResult.rows.filter((row) => !row.ok).length,
-                  })}
-                </span>
-                <Button
-                  isIconOnly
-                  size="sm"
-                  variant="light"
-                  className="ml-auto"
-                  aria-label={t('close')}
-                  onPress={() => setBatchResult(null)}
-                >
-                  <X size={14} />
-                </Button>
-              </div>
-              <ul className="polaris-divide mt-1 max-h-40 overflow-y-auto">
-                {batchResult.rows.map((row) => (
-                  <li key={row.id} className="flex flex-wrap items-center gap-x-2 gap-y-0.5 py-1.5">
-                    <span className="min-w-0 truncate text-small">{row.name}</span>
-                    <StatusPill
-                      className="ml-auto shrink-0"
-                      tone={row.ok ? 'up' : 'down'}
-                      label={row.ok ? t('commandQueued') : t('commandFailed')}
-                    />
-                    {!row.ok ? (
-                      <span className="w-full truncate text-tiny text-default-400" title={batchError(row.error)}>
-                        {batchError(row.error)}
-                      </span>
-                    ) : null}
-                  </li>
-                ))}
-              </ul>
-            </div>
-          ) : null}
-
-          {agents === null && error ? null : agents === null ? (
-            <p className="flex items-center justify-center gap-2 py-12 text-small text-default-500">
-              <Loader2 size={16} className="animate-spin text-default-400" />
-              {t('loading')}
-            </p>
-          ) : rows.length === 0 ? (
-            /*
-              Two different empties, said differently.
-
-              "Nothing enrolled" is an invitation to act; "nothing matched" means
-              the filters are hiding rows, and telling the operator to enroll when
-              they have forty agents and a typo in the search box is misleading.
-
-              两种空状态使用不同文案：“没有 Agent”提示添加，
-              “无匹配结果”表示筛选隐藏了数据；有 40 个 Agent 但搜索输错时提示添加会误导用户。
-            */
-            agents.length === 0 ? (
-              /* `flex-1 justify-center` fills the panel so the footer strip
-                 stays at the card's bottom edge instead of riding up under the
-                 empty state - the same reason the table's own wrapper is
-                 `flex-1`.
-                 `flex-1 justify-center` 填满面板，让底部栏保持在卡片底缘，
-                 而不是紧贴空状态；表格包装器使用 `flex-1` 也是同样原因。 */
-              <EmptyState
-                art={<RackArt />}
-                title={t('emptyTitle')}
-                hint={t('emptyHint')}
-                className="flex-1 justify-center"
-                action={
-                  <Button color="primary" size="sm" startContent={<KeyRound size={15} />} onPress={() => setAddOpen(true)}>
-                    {t('enroll')}
-                  </Button>
-                }
-              />
-            ) : (
-              <EmptyState art={<SearchArt />} title={t('noMatch')} className="flex-1 justify-center" />
-            )
-          ) : (
-            <div className="min-h-0 flex-1 overflow-auto">
-              <table className="w-full border-collapse text-small">
-                <thead className="sticky top-0 z-10 bg-[var(--polaris-well)]">
-                  <tr className="border-b border-[var(--polaris-line)] text-tiny text-default-500">
-                    <th className="w-10 px-3 py-2.5">
-                      <Checkbox
-                        size="sm"
-                        aria-label={t('selectAll')}
-                        isSelected={allSelected}
-                        isIndeterminate={!allSelected && rows.some((agent) => selected.has(agent.id))}
-                        onChange={toggleAll}
-                      />
-                    </th>
-                    <th className="px-3 py-2.5 text-left font-medium whitespace-nowrap">{t('colName')}</th>
-                    <th className="px-3 py-2.5 text-left font-medium whitespace-nowrap">{t('colState')}</th>
-                    <th className="hidden px-3 py-2.5 text-left font-medium whitespace-nowrap md:table-cell">
-                      {t('colVersion')}
-                    </th>
-                    <th className="hidden w-28 px-3 py-2.5 text-left font-medium whitespace-nowrap xl:table-cell">
-                      {t('colCpu')}
-                    </th>
-                    <th className="hidden w-28 px-3 py-2.5 text-left font-medium whitespace-nowrap xl:table-cell">
-                      {t('colMemory')}
-                    </th>
-                    <th className="hidden w-28 px-3 py-2.5 text-left font-medium whitespace-nowrap xl:table-cell">
-                      {t('colDisk')}
-                    </th>
-                    <th className="hidden px-3 py-2.5 text-left font-medium whitespace-nowrap lg:table-cell">
-                      {t('colReport')}
-                    </th>
-                    {/*
-                      Probe load: how many monitors would go dark if this host
-                      did. Narrow and hidden below lg because it is triage
-                      information, not something every row is scanned for.
-
-                      探测负载表示主机故障时有多少监控项受影响；它用于故障分诊，
-                      不需要逐行浏览，因此窄列且在 lg 以下隐藏。
-                    */}
-                    <th className="hidden px-3 py-2.5 text-left font-medium whitespace-nowrap lg:table-cell">
-                      {t('colProbes')}
-                    </th>
-                    <th className="px-3 py-2.5 text-right font-medium whitespace-nowrap">{t('colActions')}</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  <LayoutGroup>
-                    <AnimatePresence initial={false}>
-                      {rows.map((agent) => (
-                        <AgentRow
-                          key={agent.id}
-                          agent={agent}
-                          taxonomyLabel={taxonomy.enabled ? [taxonomy.groups.find(group => group.id === agent.group_id)?.name, ...(agent.tags ?? []).map(tag => tag.name)].filter(Boolean).join(' · ') : ''}
-                          visibilityEnabled={taxonomy.enabled}
-                          onVisibility={() => void setVisibility([agent.id], agent.is_public !== 1)}
-                          t={t}
-                          selected={selected.has(agent.id)}
-                          onToggle={() => toggleOne(agent.id)}
-                          busy={busy === agent.id}
-                          updating={inProgress[agent.id] !== undefined && clock - inProgress[agent.id].queuedAt < 300 ? inProgress[agent.id].state : null}
-                          onEdit={() => setEditing(agent)}
-                          latestVersion={summary?.latestVersion ?? null}
-                          onCommandsLoaded={noteCommands}
-                          onUpdated={() => void load()}
-                          onOpen={() => openAgent(agent)}
-                          onOpenCommands={() => setCommandAgentId(agent.id)}
-                          onRemove={() => requestDelete([agent])}
-                        />
-                      ))}
-                    </AnimatePresence>
-                  </LayoutGroup>
-                </tbody>
-              </table>
-            </div>
-          )}
-
-          {/*
-            Footer strip.
-
-            With the table filling the column, its last row can sit anywhere in
-            the viewport, so a count pinned here says what the visible rows are
-            a subset of. It also closes the card: a bordered panel that ends in
-            bare table rows reads as clipped.
-
-            表格填满列时，末行可能位于视口任何位置；固定底部计数说明可见行只是
-            总数的子集，同时封住带框卡片，避免以裸表格行结尾显得被裁切。
-          */}
-          <div className="flex shrink-0 items-center gap-3 border-t border-[var(--polaris-line)] bg-[var(--polaris-well)] px-4 py-2 text-tiny text-default-500">
-            {/*
-              Only when there is something to count. With no agents enrolled the
-              strip read "Showing 0 of 0" under an empty state that already says
-              "No agents yet" - a count of nothing, repeated.
-
-              仅在有数据可计数时显示；空状态已经写明“暂无 Agent”，
-              再显示“显示 0 / 0”只是重复。
-            */}
-            {agents && agents.length > 0 ? (
-              <span className="tabular-nums">{t('footShown', { shown: rows.length, total: agents.length })}</span>
-            ) : null}
-            {selected.size > 0 ? (
-              <span className="text-primary">{t('footSelected', { n: selected.size })}</span>
-            ) : null}
-            <span className="ml-auto font-mono text-[11px] tabular-nums">
-              {summary?.latestVersion ? `${t('fieldVersion')} v${summary.latestVersion}` : ''}
-            </span>
-          </div>
-        </FillingPanel>
+                <FleetOverview
+                  agents={agents}
+                  summary={summary}
+                  now={clock}
+                  stateFilter={stateFilter}
+                  onFilter={(bucket) => setStateFilter((prev) => (prev === bucket ? null : bucket))}
+                />
+              </LayoutBlockWrapper>
+            );
+          }
+          if (block.type === 'region_distribution') {
+            if (!agents || agents.length === 0) return null;
+            return (
+              <LayoutBlockWrapper
+                key={block.id}
+                block={block}
+                label={blockLabel(block)}
+                isPreview={preview.isPreview}
+                selectedBlockId={preview.selectedBlockId}
+                hoveredBlockId={preview.hoveredBlockId}
+                onSelectBlock={preview.selectBlock}
+              >
+                <FleetInsights agents={agents} onOpen={openAgent} />
+              </LayoutBlockWrapper>
+            );
+          }
+          if (block.type === 'agent_table') {
+            return (
+              <LayoutBlockWrapper
+                key={block.id}
+                block={block}
+                label={blockLabel(block)}
+                collapsible={false}
+                isPreview={preview.isPreview}
+                selectedBlockId={preview.selectedBlockId}
+                hoveredBlockId={preview.hoveredBlockId}
+                onSelectBlock={preview.selectBlock}
+                className="flex min-h-0 flex-1 flex-col"
+              >
+                {agentTableSection}
+              </LayoutBlockWrapper>
+            );
+          }
+          return null;
+        })}
       </div>
 
       <AgentDetailDialog agent={detail} onClose={() => setDetail(null)} onEdit={(agent) => { setDetail(null); setEditing(agent); }} />
@@ -891,6 +999,7 @@ function AgentRow({
 
   const memPercent = percentOf(agent.mem_used, agent.mem_total);
   const diskPercent = percentOf(agent.disk_used, agent.disk_total);
+  const latencyMs = agentLatencyMs(agent);
   const country = countryOf(agent.region);
   const place = placeOf(agent.region);
 
@@ -978,6 +1087,16 @@ function AgentRow({
           )}
         </td>
       ))}
+
+      <td className="hidden w-24 px-3 py-3 whitespace-nowrap text-tiny xl:table-cell">
+        {latencyMs === null ? (
+          <span className="text-default-400">—</span>
+        ) : (
+          <span className="font-mono font-semibold tabular-nums text-[var(--polaris-ink-2)]">
+            {`${Math.round(latencyMs)} ms`}
+          </span>
+        )}
+      </td>
 
       <td className="hidden px-3 py-3 whitespace-nowrap text-tiny text-default-500 lg:table-cell">
         <span className="flex items-center gap-1.5">

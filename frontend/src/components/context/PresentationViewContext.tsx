@@ -1,4 +1,5 @@
-﻿import { createContext, useContext } from 'react';
+import { createContext, useContext } from 'react';
+import type { PageLayoutConfig } from '@/lib/page-layout';
 
 export interface PresentationView {
   aiEnabled: boolean; aiOnMonitorPage: boolean;
@@ -7,6 +8,7 @@ export interface PresentationView {
   columns: number; width: number; radius: number; accent: string; locale: string;
   colorMode: 'system' | 'light' | 'dark';
   showHistory: boolean; showLatency: boolean; showAvailability: boolean; showExpiry: boolean; showCountry: boolean;
+  pageLayout?: PageLayoutConfig | null;
 }
 export const PresentationViewContext = createContext<PresentationView | null>(null);
 export const usePresentationView = () => useContext(PresentationViewContext);

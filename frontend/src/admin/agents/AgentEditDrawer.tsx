@@ -1,5 +1,6 @@
 import { Drawer, Modal, Select } from '@/components/ui/MotionOverlays';
 import { Segmented } from '@/components/ui/Segmented';
+import { requestJson } from '@/api/client';
 import { useApiErrorMessage } from '@/api/useApiErrorMessage';
 import type { BillingCycle, TrafficQuotaMode } from '@/types/agent-telemetry';
 import { Button, Checkbox, DrawerBody, DrawerContent, DrawerFooter, DrawerHeader, Input, ModalBody, ModalContent, ModalFooter, ModalHeader, SelectItem, Switch } from '@heroui/react';
@@ -24,7 +25,8 @@ function quotaFormToBytes(value: string, unit: 'GB' | 'TB'): number | null {
 import { useEffect, useRef, useState } from 'react';
 import { toast } from '@/components/ui/toast';
 import { useTranslations } from 'use-intl';
-import { RefreshCw } from 'lucide-react';
+import { ArrowUpRight, CheckCircle2, Plus, RefreshCw } from 'lucide-react';
+import { Link } from 'react-router';
 import { parseAgentRuntimeConfig, type AgentConfigurationState } from '../../../../shared/agent-runtime-config';
 import { AgentRuntimeFields } from './AgentRuntimeFields';
 import { AgentReinstallDialog } from './AgentReinstallDialog';
@@ -104,6 +106,8 @@ export function AgentEditDrawer({ agent, onClose, onUpdated }: {
   const draft = configEdit?.draft ?? null;
   const [runtimeError, setRuntimeError] = useState('');
   const [reinstall, setReinstall] = useState(false);
+  const [syncingMonitor, setSyncingMonitor] = useState(false);
+  const [syncedMonitor, setSyncedMonitor] = useState(false);
   const mounted = useRef(true);
   const saving = useRef(false);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
@@ -144,6 +148,30 @@ export function AgentEditDrawer({ agent, onClose, onUpdated }: {
   const currentMetaPayload = buildMetaPayload();
   const metaChanged = JSON.stringify(currentMetaPayload) !== savedMeta;
   const changed = visibilityChanged || taxonomyChanged || metaChanged || name.trim() !== saved.name || active !== saved.active || probeEnabled !== saved.probeEnabled || configChanged;
+  const hasLinkedMonitor = syncedMonitor || (detail?.active_host_monitor_count ?? 0) > 0;
+  const syncHostMonitor = async () => {
+    if (syncingMonitor || hasLinkedMonitor) return;
+    setSyncingMonitor(true);
+    try {
+      await requestJson('/api/monitors', {
+        method: 'POST',
+        body: JSON.stringify({
+          name: name.trim() || agent.name,
+          type: 'agent',
+          target: '',
+          agent_id: agent.id,
+          is_public: isPublic,
+        }),
+      });
+      setSyncedMonitor(true);
+      toast.success(t('syncMonitorCreated'));
+    } catch (reason) {
+      toast.error(apiErrorMessage(reason));
+    } finally {
+      setSyncingMonitor(false);
+    }
+  };
+
   const save = async (confirmed = false) => {
     if (saving.current || !name.trim() || !changed || configInvalid || configChanged && (!runtime?.allowed || configConflict)) return;
     saving.current = true;
@@ -268,6 +296,38 @@ export function AgentEditDrawer({ agent, onClose, onUpdated }: {
                 />
               </div>
             ) : null}
+
+            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--polaris-line-soft)] pt-3">
+              <div className="min-w-0">
+                <p className="text-[12.5px] font-medium text-[var(--polaris-ink)]">{t('syncMonitorSection')}</p>
+                <p className="mt-0.5 text-tiny text-default-500">
+                  {hasLinkedMonitor ? t('syncMonitorLinkedHint') : t('syncMonitorHint')}
+                </p>
+              </div>
+              {hasLinkedMonitor ? (
+                <div className="flex items-center gap-2">
+                  <span className="inline-flex items-center gap-1 rounded-full bg-success/10 px-2.5 py-1 text-[11.5px] font-medium text-success-700 dark:text-success-400">
+                    <CheckCircle2 size={13} aria-hidden="true" />
+                    {t('syncMonitorLinked')}
+                  </span>
+                  <Button as={Link} to="/admin" size="sm" variant="light" endContent={<ArrowUpRight size={13} />} onPress={onClose}>
+                    {t('syncMonitorOpenList')}
+                  </Button>
+                </div>
+              ) : (
+                <Button
+                  size="sm"
+                  variant="flat"
+                  color="primary"
+                  startContent={<Plus size={13} />}
+                  isLoading={syncingMonitor}
+                  isDisabled={busy || detail === null}
+                  onPress={() => void syncHostMonitor()}
+                >
+                  {t('syncMonitorAddNow')}
+                </Button>
+              )}
+            </div>
           </section>
 
           {/* Install & lifecycle toggles / 安装与生命周期 */}

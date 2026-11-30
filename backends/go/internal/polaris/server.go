@@ -351,6 +351,7 @@ func (a *App) routes() {
 	a.monitorRoutes()
 	a.publicRoutes()
 	a.settingsRoutes()
+	a.panelLayoutRoutes()
 	a.taxonomyRoutes()
 	a.agentRoutes()
 	a.themeRoutes()

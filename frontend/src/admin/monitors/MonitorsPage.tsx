@@ -1,4 +1,8 @@
 import { AnimatePresence, LayoutGroup, motion, useIsPresent } from 'framer-motion';
+import { CustomLayoutBlock } from '@/components/layout/CustomLayoutBlocks';
+import { LayoutBlockWrapper } from '@/components/layout/LayoutBlockWrapper';
+import { usePreviewInteraction } from '@/config/preview-draft';
+import { isCustomBlockType, normalizePageLayout, type PageLayoutBlock, type PageLayoutConfig } from '@/lib/page-layout';
 import { NAV_TRANSITION, FEEDBACK_TRANSITION } from '@/lib/motion';
 import { MotionDisclosure } from '@/components/ui/MotionDisclosure';
 import { Drawer, Modal, Dropdown, Select } from '@/components/ui/MotionOverlays';
@@ -61,6 +65,7 @@ import { groupsApi } from '../groups/api';
 import type { MonitorGroup } from '../groups/types';
 import { jobsApi } from '../jobs-api';
 import { AdminPage } from '../layout/AdminPage';
+import { usePanelLayout } from '../settings/panel-layouts-api';
 import { useConsoleRefreshInterval, useOverview } from '../useConsoleData';
 import { monitorsApi } from './api';
 import { ringLatency } from './insights';
@@ -83,6 +88,18 @@ const ALL_TAGS = '\u0000all-tags';
 
 /** The buckets the status filter accepts, from the overview tiles or `?state=`. / 状态筛选接受的类别，来源为概览指标或 `?state=`。 */
 const STATE_BUCKETS = ['up', 'warn', 'pending', 'down', 'paused'] as const;
+
+const FALLBACK_ADMIN_MONITORS_LAYOUT: PageLayoutConfig = {
+  version: 1,
+  preset: 'default',
+  list: {
+    blocks: [
+      { id: 'monitor_stats', type: 'monitor_stats', visible: true, collapsed: false },
+      { id: 'filter_toolbar', type: 'filter_toolbar', visible: true, collapsed: false },
+      { id: 'monitor_table', type: 'monitor_table', visible: true, collapsed: false },
+    ],
+  },
+};
 
 
 /** 展示监控总览，并协调筛选、编辑和即时检查。 / Display the monitor overview and coordinate filtering, editing, and immediate checks. */
@@ -348,6 +365,33 @@ export function MonitorsPage() {
     .filter((bucket) => counts[bucket] > 0 || statusFilter === bucket)
     .map((bucket) => ({ value: bucket as string, label: t(`stat.${bucket}`), count: counts[bucket] }));
 
+  const panelLayout = typeof usePanelLayout === 'function' ? usePanelLayout('admin_monitors') : FALLBACK_ADMIN_MONITORS_LAYOUT;
+  const preview = typeof usePreviewInteraction === 'function'
+    ? usePreviewInteraction('admin_monitors')
+    : { isPreview: false, kind: null, draft: null, selectedBlockId: null, hoveredBlockId: null, selectBlock: () => {} };
+  const effectiveLayout = useMemo(
+    () => (typeof normalizePageLayout === 'function'
+      ? normalizePageLayout('admin_monitors', preview.draft?.pageLayout ?? panelLayout)
+      : panelLayout),
+    [preview.draft?.pageLayout, panelLayout],
+  );
+  const layoutBlocks = effectiveLayout.list?.blocks ?? [];
+
+  const blockLabel = (block: PageLayoutBlock) => {
+    if (typeof block.props?.title === 'string' && block.props.title.trim()) return block.props.title.trim();
+    if (typeof block.props?.label === 'string' && block.props.label.trim()) return block.props.label.trim();
+    switch (block.type) {
+      case 'monitor_stats': return t('themes.layoutEditor.blocks.monitor_stats');
+      case 'filter_toolbar': return t('themes.layoutEditor.blocks.filter_toolbar');
+      case 'monitor_table': return t('themes.layoutEditor.blocks.monitor_table');
+      case 'custom_notice': return t('themes.layoutEditor.customBlocks.custom_notice');
+      case 'custom_markdown': return t('themes.layoutEditor.customBlocks.custom_markdown');
+      case 'custom_html': return t('themes.layoutEditor.customBlocks.custom_html');
+      case 'divider': return t('themes.layoutEditor.customBlocks.divider');
+      default: return block.type;
+    }
+  };
+
   return (
     <AdminPage
       title={t('nav.monitors')}
@@ -371,29 +415,7 @@ export function MonitorsPage() {
       }
     >
       <div className="flex min-h-0 flex-1 flex-col gap-5">
-        {/*
-          The getting-started card, above the figures.
-
-          First in the column because on a deployment that is not set up yet it
-          is the only thing on the page that is actionable - the tiles below it
-          are four zeros. It removes itself once every step is done or the
-          operator dismisses it, so a working console pays one render, not a
-          permanent band of advice.
-
-          入门卡放在指标上方：部署尚未设置时，下方四个零值指标不能操作，
-          而此卡可以引导操作。全部步骤完成或用户关闭后自动移除，
-          已运行的控制台只承担一次渲染，不会永久显示建议栏。
-        */}
         <OnboardingChecklist onAddMonitor={() => openEditor(null)} />
-
-        <MonitorOverview
-          counts={counts}
-          monitors={monitors ?? []}
-          stateFilter={statusFilter}
-          onFilter={toggleStatusFilter}
-        />
-
-        {monitors && monitors.length > 0 ? <MonitorInsights monitors={monitors} onOpenMonitor={setQuickId} /> : null}
 
         {shownError ? (
           <div className="flex items-center gap-3 rounded-xl border border-danger/20 bg-danger/[0.04] px-4 py-2.5 text-[13px] text-danger-600">
@@ -419,147 +441,209 @@ export function MonitorsPage() {
             <Button size="sm" variant="light" className="ml-auto" isDisabled={busy === 'visibility'} onPress={() => setSelected(new Set())}>{t('list.clearSelection')}</Button>
         </MotionDisclosure>
 
-        <section className={clsx('polaris-card flex min-h-[22rem] flex-1 flex-col overflow-hidden', isValidating && data && 'polaris-sweep')}>
-          {/* Toolbar: the status filter on the left, finding and narrowing on the right. / 工具栏左侧为状态筛选，右侧用于查找和缩小范围。 */}
-          <div className="flex flex-wrap items-center gap-2 border-b border-[var(--polaris-line)] px-3 py-2.5">
-            <Segmented
-              label={t('col.status')}
-              value={statusFilter ?? 'all'}
-              onChange={(value) => setStatusFilter(value === 'all' ? null : value)}
-              options={[{ value: 'all', label: t('list.filterAll'), count: counts.total }, ...filterOptions]}
-            />
+        {layoutBlocks.map((block) => {
+          if (!block.visible) return null;
+          if (typeof isCustomBlockType === 'function' && isCustomBlockType(block.type)) {
+            return (
+              <LayoutBlockWrapper
+                key={block.id}
+                block={block}
+                label={blockLabel(block)}
+                isPreview={preview.isPreview}
+                selectedBlockId={preview.selectedBlockId}
+                hoveredBlockId={preview.hoveredBlockId}
+                onSelectBlock={preview.selectBlock}
+              >
+                <CustomLayoutBlock block={block} isPreview={preview.isPreview} />
+              </LayoutBlockWrapper>
+            );
+          }
+          if (block.type === 'monitor_stats') {
+            return (
+              <LayoutBlockWrapper
+                key={block.id}
+                block={block}
+                label={blockLabel(block)}
+                isPreview={preview.isPreview}
+                selectedBlockId={preview.selectedBlockId}
+                hoveredBlockId={preview.hoveredBlockId}
+                onSelectBlock={preview.selectBlock}
+              >
+                <div className="flex flex-col gap-5">
+                  <MonitorOverview
+                    counts={counts}
+                    monitors={monitors ?? []}
+                    stateFilter={statusFilter}
+                    onFilter={toggleStatusFilter}
+                  />
+                  {monitors && monitors.length > 0 ? <MonitorInsights monitors={monitors} onOpenMonitor={setQuickId} /> : null}
+                </div>
+              </LayoutBlockWrapper>
+            );
+          }
+          if (block.type === 'filter_toolbar') {
+            return (
+              <LayoutBlockWrapper
+                key={block.id}
+                block={block}
+                label={blockLabel(block)}
+                collapsible={false}
+                isPreview={preview.isPreview}
+                selectedBlockId={preview.selectedBlockId}
+                hoveredBlockId={preview.hoveredBlockId}
+                onSelectBlock={preview.selectBlock}
+              >
+                <div className="polaris-card flex flex-wrap items-center gap-2 px-3 py-2.5">
+                  <Segmented
+                    label={t('col.status')}
+                    value={statusFilter ?? 'all'}
+                    onChange={(value) => setStatusFilter(value === 'all' ? null : value)}
+                    options={[{ value: 'all', label: t('list.filterAll'), count: counts.total }, ...filterOptions]}
+                  />
 
-            <div className="ml-auto flex w-full flex-wrap items-center gap-2 sm:w-auto">
-              {groupsInUse.length > 0 ? (
-                <Select
-                  items={[
-                    { key: ALL_GROUPS, label: t('list.allGroups') },
-                    ...groupsInUse.map((group) => ({ key: group.id, label: group.name })),
-                  ]}
-                  size="sm"
-                  className="w-full sm:w-40"
-                  aria-label={t('list.filterGroup')}
-                  selectedKeys={[groupFilter ?? ALL_GROUPS]}
-                  disallowEmptySelection
-                  onChange={(e) => setGroupFilter(e.target.value === ALL_GROUPS ? null : e.target.value)}
-                >
-                  {(item) => <SelectItem key={item.key} textValue={item.label}>{item.label}</SelectItem>}
-                </Select>
-              ) : null}
-              {tagsInUse.length > 0 ? (
-                <Select
-                  items={[
-                    { key: ALL_TAGS, label: t('list.allTags') },
-                    ...tagsInUse.map((tag) => ({ key: tagKey(tag), label: tag.name })),
-                  ]}
-                  size="sm"
-                  className="w-full sm:w-40"
-                  aria-label={t('list.filterTag')}
-                  selectedKeys={[tagFilter ?? ALL_TAGS]}
-                  disallowEmptySelection
-                  onChange={(e) => setTagFilter(e.target.value === ALL_TAGS ? null : e.target.value)}
-                >
-                  {(item) => <SelectItem key={item.key} textValue={item.label}>{item.label}</SelectItem>}
-                </Select>
-              ) : null}
-              <Input
-                size="sm"
-                className="w-full sm:w-60"
-                placeholder={t('list.search')}
-                value={query}
-                onValueChange={setQuery}
-                startContent={<Search className="shrink-0 text-[var(--polaris-ink-4)]" size={14} />}
-                endContent={
-                  query ? (
-                    <button
-                      type="button"
-                      aria-label={t('action.cancel')}
-                      onClick={() => setQuery('')}
-                      className="text-[var(--polaris-ink-4)] transition-colors hover:text-[var(--polaris-ink)]"
-                    >
-                      <X size={14} />
-                    </button>
-                  ) : null
-                }
-                isClearable={false}
-              />
-            </div>
-          </div>
-
-          {/*
-            The table is 464px wide, so on a phone it scrolls sideways inside
-            this box. The console hides scrollbars globally to keep the chrome
-            quiet; here that would leave the "操作" column looking cut off
-            rather than scrollable, so the hint is put back.
-
-            表格宽 464px，手机上需在此容器内水平滚动。控制台全局隐藏滚动条以保持简洁；
-            此处若隐藏会使“操作”列看起来像被截断而非可滚动，因此恢复滚动提示。
-          */}
-          <div className="polaris-scroll-x min-h-0 flex-1 overflow-x-auto">
-            {visible === null ? (
-              <div className="flex flex-col gap-2 p-4">
-                {[0, 1, 2, 3, 4].map((i) => (
-                  <Skeleton key={i} className="h-14 rounded-lg" />
-                ))}
-              </div>
-            ) : monitors && monitors.length === 0 && !loadError ? (
-              <EmptyState
-                art={<PulseArt />}
-                title={t('list.empty')}
-                hint={t('list.emptyHint')}
-                action={
-                  <Button color="primary" size="sm" startContent={<Plus size={15} />} onPress={() => openEditor(null)}>
-                    {t('list.addFirst')}
-                  </Button>
-                }
-              />
-            ) : visible.length === 0 ? (
-              <EmptyState
-                art={<SearchArt />}
-                title={t('list.noMatch')}
-                action={
-                  query || statusFilter || groupFilter || tagFilter ? (
-                    <Button
+                  <div className="ml-auto flex w-full flex-wrap items-center gap-2 sm:w-auto">
+                    {groupsInUse.length > 0 ? (
+                      <Select
+                        items={[
+                          { key: ALL_GROUPS, label: t('list.allGroups') },
+                          ...groupsInUse.map((group) => ({ key: group.id, label: group.name })),
+                        ]}
+                        size="sm"
+                        className="w-full sm:w-40"
+                        aria-label={t('list.filterGroup')}
+                        selectedKeys={[groupFilter ?? ALL_GROUPS]}
+                        disallowEmptySelection
+                        onChange={(e) => setGroupFilter(e.target.value === ALL_GROUPS ? null : e.target.value)}
+                      >
+                        {(item) => <SelectItem key={item.key} textValue={item.label}>{item.label}</SelectItem>}
+                      </Select>
+                    ) : null}
+                    {tagsInUse.length > 0 ? (
+                      <Select
+                        items={[
+                          { key: ALL_TAGS, label: t('list.allTags') },
+                          ...tagsInUse.map((tag) => ({ key: tagKey(tag), label: tag.name })),
+                        ]}
+                        size="sm"
+                        className="w-full sm:w-40"
+                        aria-label={t('list.filterTag')}
+                        selectedKeys={[tagFilter ?? ALL_TAGS]}
+                        disallowEmptySelection
+                        onChange={(e) => setTagFilter(e.target.value === ALL_TAGS ? null : e.target.value)}
+                      >
+                        {(item) => <SelectItem key={item.key} textValue={item.label}>{item.label}</SelectItem>}
+                      </Select>
+                    ) : null}
+                    <Input
                       size="sm"
-                      variant="bordered"
-                      onPress={() => {
-                        setQuery('');
-                        setStatusFilter(null);
-                        setGroupFilter(null);
-                        setTagFilter(null);
-                      }}
-                    >
-                      {t('list.clearFilter')}
-                    </Button>
-                  ) : undefined
-                }
-              />
-            ) : (
-              <MonitorTable
-                rows={visible}
-                busy={busy}
-                groupNames={groupNames}
-                selected={selected}
-                onToggleSelection={toggleSelection}
-                onToggleAll={toggleAllVisible}
-                onOpen={(m) => setQuickId(m.id)}
-                onEdit={(m) => openEditor(m)}
-                onToggle={toggleActive}
-                onTogglePublic={togglePublic}
-                onDelete={(m) => setPendingDelete(m)}
-              />
-            )}
-          </div>
+                      className="w-full sm:w-60"
+                      placeholder={t('list.search')}
+                      value={query}
+                      onValueChange={setQuery}
+                      startContent={<Search className="shrink-0 text-[var(--polaris-ink-4)]" size={14} />}
+                      endContent={
+                        query ? (
+                          <button
+                            type="button"
+                            aria-label={t('action.cancel')}
+                            onClick={() => setQuery('')}
+                            className="text-[var(--polaris-ink-4)] transition-colors hover:text-[var(--polaris-ink)]"
+                          >
+                            <X size={14} />
+                          </button>
+                        ) : null
+                      }
+                      isClearable={false}
+                    />
+                  </div>
+                </div>
+              </LayoutBlockWrapper>
+            );
+          }
+          if (block.type === 'monitor_table') {
+            return (
+              <LayoutBlockWrapper
+                key={block.id}
+                block={block}
+                label={blockLabel(block)}
+                collapsible={false}
+                isPreview={preview.isPreview}
+                selectedBlockId={preview.selectedBlockId}
+                hoveredBlockId={preview.hoveredBlockId}
+                onSelectBlock={preview.selectBlock}
+                className="flex min-h-0 flex-1 flex-col"
+              >
+                <section className={clsx('polaris-card flex min-h-[22rem] flex-1 flex-col overflow-hidden', isValidating && data && 'polaris-sweep')}>
+                  <div className="polaris-scroll-x min-h-0 flex-1 overflow-x-auto">
+                    {visible === null ? (
+                      <div className="flex flex-col gap-2 p-4">
+                        {[0, 1, 2, 3, 4].map((i) => (
+                          <Skeleton key={i} className="h-14 rounded-lg" />
+                        ))}
+                      </div>
+                    ) : monitors && monitors.length === 0 && !loadError ? (
+                      <EmptyState
+                        art={<PulseArt />}
+                        title={t('list.empty')}
+                        hint={t('list.emptyHint')}
+                        action={
+                          <Button color="primary" size="sm" startContent={<Plus size={15} />} onPress={() => openEditor(null)}>
+                            {t('list.addFirst')}
+                          </Button>
+                        }
+                      />
+                    ) : visible.length === 0 ? (
+                      <EmptyState
+                        art={<SearchArt />}
+                        title={t('list.noMatch')}
+                        action={
+                          query || statusFilter || groupFilter || tagFilter ? (
+                            <Button
+                              size="sm"
+                              variant="bordered"
+                              onPress={() => {
+                                setQuery('');
+                                setStatusFilter(null);
+                                setGroupFilter(null);
+                                setTagFilter(null);
+                              }}
+                            >
+                              {t('list.clearFilter')}
+                            </Button>
+                          ) : undefined
+                        }
+                      />
+                    ) : (
+                      <MonitorTable
+                        rows={visible}
+                        busy={busy}
+                        groupNames={groupNames}
+                        selected={selected}
+                        onToggleSelection={toggleSelection}
+                        onToggleAll={toggleAllVisible}
+                        onOpen={(m) => setQuickId(m.id)}
+                        onEdit={(m) => openEditor(m)}
+                        onToggle={toggleActive}
+                        onTogglePublic={togglePublic}
+                        onDelete={(m) => setPendingDelete(m)}
+                      />
+                    )}
+                  </div>
 
-          <div className="flex shrink-0 items-center gap-4 border-t border-[var(--polaris-line)] px-4 py-2.5 text-[12px] text-[var(--polaris-ink-3)]">
-            <span className="polaris-num">{t('list.footShown', { shown: visible?.length ?? 0, total: counts.total })}</span>
-            <span className="flex items-center gap-1.5">
-              <span className="polaris-live h-1.5 w-1.5 rounded-full bg-success" />
-              {t('list.autoRefresh', { seconds: refreshInterval / 1000 })}
-            </span>
-            <span className="polaris-num ml-auto">{t('list.footActive', { n: active })}</span>
-          </div>
-        </section>
+                  <div className="flex shrink-0 items-center gap-4 border-t border-[var(--polaris-line)] px-4 py-2.5 text-[12px] text-[var(--polaris-ink-3)]">
+                    <span className="polaris-num">{t('list.footShown', { shown: visible?.length ?? 0, total: counts.total })}</span>
+                    <span className="flex items-center gap-1.5">
+                      <span className="polaris-live h-1.5 w-1.5 rounded-full bg-success" />
+                      {t('list.autoRefresh', { seconds: refreshInterval / 1000 })}
+                    </span>
+                    <span className="polaris-num ml-auto">{t('list.footActive', { n: active })}</span>
+                  </div>
+                </section>
+              </LayoutBlockWrapper>
+            );
+          }
+          return null;
+        })}
       </div>
 
       {/* Editor. A drawer rather than an inline panel: creating a monitor is a

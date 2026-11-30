@@ -553,7 +553,7 @@ func (a *App) publicConfig(w http.ResponseWriter, r *http.Request) error {
 	}
 	presentation := object(state["config"])
 	view := Object{"aiEnabled": presentation["aiEnabled"], "aiOnMonitorPage": presentation["aiOnMonitorPage"], "kind": kind, "enabled": enabled, "configured": configured}
-	for _, key := range []string{"layout", "density", "columns", "width", "radius", "accent", "colorMode", "showHistory", "showLatency", "showAvailability", "showExpiry", "showCountry", "locale"} {
+	for _, key := range []string{"layout", "density", "columns", "width", "radius", "accent", "colorMode", "showHistory", "showLatency", "showAvailability", "showExpiry", "showCountry", "locale", "pageLayout"} {
 		view[key] = page[key]
 	}
 	result := Object{"pageId": pageID, "pageIds": []string{pageID}, "defaultPageId": pageID, "siteMeta": meta, "pages": []Object{{"id": pageID, "siteMeta": meta}}, "isPlaceholder": false, "isEditThisPage": false, "isShowStarButton": false, "config": Object{"slug": pageID, "title": s["site.title"], "description": s["site.description"], "icon": s["site.icon"], "theme": "system", "published": true, "showTags": true, "customCSS": "", "footerText": "", "showPoweredBy": false, "googleAnalyticsId": nil, "showCertificateExpiry": page["showExpiry"]}, "publicGroupList": []any{}, "maintenanceList": notices, "maintenance": maintenance, "incidents": []any{}, "success": true, "status": "ok", "pageTabs": []any{}, "matrixStatus": "ok", "timestamp": time.Now().UnixMilli(), "presentation": view}

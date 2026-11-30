@@ -3,6 +3,7 @@ import { UnauthorizedError } from '@/api/errors';
 import { useAuth } from '@/auth/AuthContext';
 import { AccountAvatar } from '@/auth/AccountAvatar';
 import { useAccountAvatar } from '@/auth/useAccountAvatar';
+import { isAdminPreviewKind } from '@/config/preview-draft';
 import { ThemeSwitch } from '@/components/ui/ThemeSwitch';
 import { LocaleSwitch } from '@/i18n/LocaleSwitch';
 import { buildIconProxyUrl, resolveSiteIconUrl } from '@/lib/icon-proxy';
@@ -94,6 +95,7 @@ function useSiteBrand(): { title: string; icon: string } {
  * 以一条细线区分外壳和内容，而不是灰底。
  */
 export function AdminShell({ children }: { children: ReactNode }) {
+  const embeddedPreview = isAdminPreviewKind();
   const t = useTranslations('admin');
   const { pathname } = useLocation();
   const navigate = useNavigate();
@@ -160,6 +162,14 @@ export function AdminShell({ children }: { children: ReactNode }) {
         : { n: summary.total, alert: false }
       : undefined,
   };
+
+  if (embeddedPreview) {
+    return (
+      <div className="polaris flex min-h-dvh flex-col bg-[var(--polaris-canvas)] pb-8 text-[var(--polaris-ink)]">
+        {children}
+      </div>
+    );
+  }
 
   return (
     <div className="polaris flex min-h-dvh flex-col bg-[var(--polaris-canvas)] text-[var(--polaris-ink)] lg:h-dvh lg:overflow-hidden">

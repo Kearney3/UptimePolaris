@@ -44,7 +44,7 @@ func TestSubscriptionSummaryBeyondPage(t *testing.T) {
 func TestSubscriptionIconAccessAndCache(t *testing.T) {
 	s := newTestServer(t)
 	ctx := context.Background()
-	row := Object{"id": "source", "name": "Source", "category": "website", "isPublic": true, "archivedAt": nil, "sourceHosts": []string{"status.example.com"}}
+	row := Object{"id": "source", "name": "Source", "category": "website", "enabled": true, "isPublic": true, "archivedAt": nil, "sourceHosts": []string{"status.example.com"}}
 	for kind, entry := range map[string]Object{"subscription": row, "subscription_item": {"id": "item", "subscriptionId": "source", "selected": true, "isPublic": true, "removedAt": nil}} {
 		id := str(entry, "id")
 		if err := s.app.store.put(ctx, kind, id, entry); err != nil {

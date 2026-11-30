@@ -42,6 +42,14 @@ function quotaFormToBytes(value: string, unit: 'GB' | 'TB'): number | null {
   return Math.round(num * (unit === 'TB' ? TB_BYTES : GB_BYTES));
 }
 
+function parsePercentThreshold(raw: string): { value: number | null; invalid: boolean } {
+  const trimmed = raw.trim();
+  if (!trimmed) return { value: null, invalid: false };
+  const num = Number(trimmed);
+  if (!Number.isFinite(num) || num <= 0 || num > 100) return { value: null, invalid: true };
+  return { value: num, invalid: false };
+}
+
 /** 配置并创建 Agent，展示安装命令并等待首次上报。 / Configure and create an Agent, display installation commands, and wait for its first report. */
 export function AddAgentPanel({
   open,
@@ -67,6 +75,12 @@ export function AddAgentPanel({
   const [step, setStep] = useState<'configure' | 'install'>(agent ? 'install' : 'configure');
   const [name, setName] = useState('');
   const [probeEnabled, setProbeEnabled] = useState(true);
+  const [syncMonitor, setSyncMonitor] = useState(false);
+  const [syncMonitorPublic, setSyncMonitorPublic] = useState(true);
+  const [syncCpuThreshold, setSyncCpuThreshold] = useState('');
+  const [syncMemoryThreshold, setSyncMemoryThreshold] = useState('');
+  const [syncDiskThreshold, setSyncDiskThreshold] = useState('');
+  const [monitorSyncWarning, setMonitorSyncWarning] = useState('');
 
   // Billing & expiry state / 账单与到期提醒状态
   const [billingAmount, setBillingAmount] = useState('');
@@ -132,6 +146,12 @@ export function AddAgentPanel({
     setTaxonomyPending(false);
     setMetaPending(false);
     setProbeEnabled(true);
+    setSyncMonitor(false);
+    setSyncMonitorPublic(true);
+    setSyncCpuThreshold('');
+    setSyncMemoryThreshold('');
+    setSyncDiskThreshold('');
+    setMonitorSyncWarning('');
     setBillingAmount('');
     setBillingCurrency('USD');
     setBillingCycle('');
@@ -242,7 +262,13 @@ export function AddAgentPanel({
 
   useEffect(() => () => stopPolling(), [stopPolling]);
 
-  const canContinue = name.trim() !== '' && !cadenceInvalid;
+  const parsedCpuThreshold = parsePercentThreshold(syncCpuThreshold);
+  const parsedMemoryThreshold = parsePercentThreshold(syncMemoryThreshold);
+  const parsedDiskThreshold = parsePercentThreshold(syncDiskThreshold);
+  const syncThresholdsInvalid =
+    syncMonitor && (parsedCpuThreshold.invalid || parsedMemoryThreshold.invalid || parsedDiskThreshold.invalid);
+
+  const canContinue = name.trim() !== '' && !cadenceInvalid && !syncThresholdsInvalid;
 
   const buildMetaPayload = () => {
     const parsedAmount = billingAmount.trim() === '' ? null : Number(billingAmount);
@@ -294,6 +320,36 @@ export function AddAgentPanel({
       if (hasMetaInput()) {
         try { await agentsApi.updateAgentMeta(result.id, buildMetaPayload()); }
         catch (reason) { setMetaPending(true); setError(apiErrorMessage(reason)); }
+      }
+      if (syncMonitor) {
+        try {
+          const alerts: Record<string, { enabled: boolean; threshold: number; duration_sec: number; recovery_pct: number }> = {};
+          if (parsedCpuThreshold.value !== null) {
+            alerts.cpu = { enabled: true, threshold: parsedCpuThreshold.value, duration_sec: 300, recovery_pct: 90 };
+          }
+          if (parsedMemoryThreshold.value !== null) {
+            alerts.memory = { enabled: true, threshold: parsedMemoryThreshold.value, duration_sec: 300, recovery_pct: 90 };
+          }
+          if (parsedDiskThreshold.value !== null) {
+            alerts.disk = { enabled: true, threshold: parsedDiskThreshold.value, duration_sec: 300, recovery_pct: 90 };
+          }
+          const monitorPayload: Record<string, unknown> = {
+            name: name.trim(),
+            type: 'agent',
+            target: '',
+            agent_id: result.id,
+            is_public: syncMonitorPublic,
+          };
+          if (Object.keys(alerts).length > 0) {
+            monitorPayload.options_json = JSON.stringify({ alerts });
+          }
+          await requestJson('/api/monitors', {
+            method: 'POST',
+            body: JSON.stringify(monitorPayload),
+          });
+        } catch (reason) {
+          setMonitorSyncWarning(t('syncMonitorFailed', { reason: apiErrorMessage(reason) }));
+        }
       }
       await onCreated();
     } catch (e) {
@@ -361,6 +417,93 @@ export function AddAgentPanel({
                   <p id="add-agent-probe-hint" className="mt-0.5 text-tiny text-default-500">{t('addProbeNodeHint')}</p>
                 </div>
                 <Switch size="sm" aria-label={t('addProbeNode')} aria-describedby="add-agent-probe-hint" classNames={{ base: 'shrink-0' }} isSelected={probeEnabled} onValueChange={setProbeEnabled} />
+              </div>
+
+              <div className="polaris-well flex flex-col gap-2.5 px-3.5 py-3">
+                <div className="flex items-center justify-between gap-4">
+                  <div className="min-w-0">
+                    <p className="text-tiny font-medium">{t('syncMonitorToggle')}</p>
+                    <p id="add-agent-sync-monitor-hint" className="mt-0.5 text-tiny text-default-500">{t('syncMonitorHint')}</p>
+                  </div>
+                  <Switch
+                    size="sm"
+                    aria-label={t('syncMonitorToggle')}
+                    aria-describedby="add-agent-sync-monitor-hint"
+                    classNames={{ base: 'shrink-0' }}
+                    isSelected={syncMonitor}
+                    onValueChange={setSyncMonitor}
+                  />
+                </div>
+                {syncMonitor ? (
+                  <>
+                    <div className="flex items-center justify-between gap-4 border-t border-[var(--polaris-line-soft)] pt-2.5">
+                      <p className="text-tiny text-default-600">{t('syncMonitorPublic')}</p>
+                      <Switch
+                        size="sm"
+                        aria-label={t('syncMonitorPublic')}
+                        classNames={{ base: 'shrink-0' }}
+                        isSelected={syncMonitorPublic}
+                        onValueChange={setSyncMonitorPublic}
+                      />
+                    </div>
+                    <div className="flex flex-col gap-2 border-t border-[var(--polaris-line-soft)] pt-2.5">
+                      <div>
+                        <p className="text-tiny font-medium text-default-700">{t('syncMonitorThresholds')}</p>
+                        <p className="mt-0.5 text-tiny text-default-500">{t('syncMonitorThresholdsHint')}</p>
+                      </div>
+                      <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                        <Input
+                          type="number"
+                          size="sm"
+                          variant="bordered"
+                          min={1}
+                          max={100}
+                          step="1"
+                          label={ta('form.agentAlert.cpu')}
+                          placeholder={t('syncMonitorThresholdPlaceholder')}
+                          value={syncCpuThreshold}
+                          onValueChange={setSyncCpuThreshold}
+                          isDisabled={busy}
+                          isInvalid={parsedCpuThreshold.invalid}
+                          endContent={<span className="text-tiny text-default-400">%</span>}
+                        />
+                        <Input
+                          type="number"
+                          size="sm"
+                          variant="bordered"
+                          min={1}
+                          max={100}
+                          step="1"
+                          label={ta('form.agentAlert.memory')}
+                          placeholder={t('syncMonitorThresholdPlaceholder')}
+                          value={syncMemoryThreshold}
+                          onValueChange={setSyncMemoryThreshold}
+                          isDisabled={busy}
+                          isInvalid={parsedMemoryThreshold.invalid}
+                          endContent={<span className="text-tiny text-default-400">%</span>}
+                        />
+                        <Input
+                          type="number"
+                          size="sm"
+                          variant="bordered"
+                          min={1}
+                          max={100}
+                          step="1"
+                          label={ta('form.agentAlert.disk')}
+                          placeholder={t('syncMonitorThresholdPlaceholder')}
+                          value={syncDiskThreshold}
+                          onValueChange={setSyncDiskThreshold}
+                          isDisabled={busy}
+                          isInvalid={parsedDiskThreshold.invalid}
+                          endContent={<span className="text-tiny text-default-400">%</span>}
+                        />
+                      </div>
+                      {syncThresholdsInvalid ? (
+                        <p role="alert" className="text-tiny text-danger">{t('syncMonitorThresholdInvalid')}</p>
+                      ) : null}
+                    </div>
+                  </>
+                ) : null}
               </div>
 
               <div className="flex flex-col gap-3">
@@ -611,6 +754,11 @@ export function AddAgentPanel({
             </>
           ) : created ? (
             <>
+              {monitorSyncWarning ? (
+                <p role="status" className="rounded-lg border border-warning/30 bg-warning/[0.08] px-3 py-2 text-tiny text-warning-700">
+                  {monitorSyncWarning}
+                </p>
+              ) : null}
               <div
                 className={clsx(
                   'flex items-start gap-3.5 rounded-xl border p-4 transition-colors duration-200 motion-reduce:transition-none',

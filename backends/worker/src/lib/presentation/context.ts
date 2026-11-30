@@ -23,6 +23,7 @@ export const presentationScope: MiddlewareHandler<{ Bindings: Env }> = async (c,
   const agent = /^\/api\/public\/(?:servers(?:\/[^/]+)?|agents(?:\/[^/]+(?:\/latency)?)?)$/.test(path);
   const ai = path === '/api/public/ai/models' || path.startsWith('/api/public/ai/models/');
   const subscriptions = path.startsWith('/api/public/subscriptions/');
+  if (subscriptions) c.header('cache-control','private, no-store');
   const config = path === '/api/public/config' || path === '/api/public/theme';
   const operations = path.startsWith('/api/public/badge/') || path === '/api/public/incidents' || path === '/api/public/feed.rss' || path === '/api/public/feed.atom';
   if (operations) c.header('cache-control','private, no-store');

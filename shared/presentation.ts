@@ -1,4 +1,5 @@
 import { validateBuiltinThemeOptions } from './builtin-theme';
+import { validatePageLayout, type PageLayoutConfig } from './page-layout';
 
 export type PageKind = 'monitor' | 'agent' | 'ai';
 export const PAGE_KINDS: PageKind[] = ['monitor', 'agent', 'ai'];
@@ -20,7 +21,10 @@ export interface PageSettings {
 
 export const HEAD_CODE_MAX_BYTES = 16 * 1024;
 export const CONTENT_HTML_MAX_BYTES = 32 * 1024;
+export const THEME_OPTIONS_MAX_BYTES = 4 * 1024 * 1024;
 export const utf8Length = (value: string) => new TextEncoder().encode(value).length;
+// Count Go's HTML-safe JSON encoding on both backends.
+export const themeOptionsSize = (value: unknown) => utf8Length(JSON.stringify(value).replace(/[<>&\u2028\u2029]/g, c => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0')));
 export interface PresentationConfig {
   agentEnabled: boolean;
   aiEnabled: boolean;
@@ -56,6 +60,7 @@ export const DEFAULT_PAGE_VIEW = {
   showOs: true,
   metrics: ['cpu', 'memory', 'disk', 'load', 'network', 'traffic', 'uptime'],
   historyHours: 24,
+  pageLayout: null as PageLayoutConfig | null,
 };
 export type PageView = typeof DEFAULT_PAGE_VIEW;
 export function defaultPresentation(): PresentationConfig {
@@ -169,9 +174,10 @@ export function parsePresentation(value: unknown): PresentationConfig | null {
       !page.themeOptions ||
       typeof page.themeOptions !== 'object' ||
       Array.isArray(page.themeOptions) ||
-      JSON.stringify(page.themeOptions).length > 32000
+      themeOptionsSize(page.themeOptions) > THEME_OPTIONS_MAX_BYTES
     )
       return null;
+    if (Object.hasOwn(page.themeOptions, 'pageLayout') && page.themeOptions.pageLayout !== null && !validatePageLayout(kind, page.themeOptions.pageLayout)) return null;
     if (page.theme === null && !validateBuiltinThemeOptions(kind, page.themeOptions)) return null;
     pages[kind] = structuredClone(page);
   }

@@ -8,12 +8,16 @@ import { effectiveCheckType, effectiveStream, formatTpsValue, formatTtftMs } fro
 import { aiLiveLabelKey, aiLiveTone } from '@/components/ai/status';
 import { usePageConfig } from '@/components/context/PageConfigContext';
 import { usePresentationView } from '@/components/context/PresentationViewContext';
+import { CustomLayoutBlock } from '@/components/layout/CustomLayoutBlocks';
+import { LayoutBlockWrapper } from '@/components/layout/LayoutBlockWrapper';
 import { GlyphTile } from '@/components/ui/GlyphTile';
 import { TONE_TEXT } from '@/components/ui/StatusDot';
+import { usePreviewInteraction } from '@/config/preview-draft';
 import { useTimeAgo } from '@/hooks/useTimeAgo';
+import { isCustomBlockType, normalizePageLayout, type PageLayoutBlock } from '@/lib/page-layout';
 import clsx from 'clsx';
 import { ArrowLeft, Bot, CloudOff, RotateCw } from 'lucide-react';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router';
 import useSWR from 'swr';
 import { useFormatter, useTranslations } from 'use-intl';
@@ -28,13 +32,21 @@ function availabilityInk(value: number | null) {
 
 export function AiModelDetailContent({ modelId }: { modelId: string }) {
   const t = useTranslations('ai');
+  const p = useTranslations('presentation');
   const format = useFormatter();
   const ago = useTimeAgo();
   const navigate = useNavigate();
   const location = useLocation();
   const { pageId } = usePageConfig();
   const presentation = usePresentationView();
+  const preview = usePreviewInteraction('ai');
   const [refreshing, setRefreshing] = useState(false);
+
+  const layout = useMemo(
+    () => normalizePageLayout('ai', preview.draft?.pageLayout ?? presentation?.pageLayout),
+    [preview.draft?.pageLayout, presentation?.pageLayout],
+  );
+  const blocks = layout.detail?.blocks ?? [];
 
   const detailUrl = modelId ? publicApiUrl(`/api/public/ai/models/${encodeURIComponent(modelId)}`, pageId) : null;
   const resource = useSWR<{ model: PublicAiModel }>(
@@ -187,107 +199,218 @@ export function AiModelDetailContent({ modelId }: { modelId: string }) {
       : undefined,
   });
 
+  const blockLabel = (block: PageLayoutBlock) => {
+    if (typeof block.props?.title === 'string' && block.props.title.trim()) return block.props.title.trim();
+    if (typeof block.props?.label === 'string' && block.props.label.trim()) return block.props.label.trim();
+    switch (block.type) {
+      case 'ai_model_header': return model.name;
+      case 'ai_latency_charts': return t('recentTitle');
+      case 'ai_specialized_checks': return p('layoutBlockAiSpecializedChecks');
+      case 'ai_check_history': return p('layoutBlockAiCheckHistory');
+      case 'custom_notice': return p('layoutBlockNotice');
+      case 'custom_markdown': return p('layoutBlockMarkdown');
+      case 'custom_html': return p('layoutBlockHtml');
+      case 'divider': return p('layoutBlockDivider');
+      default: return block.type;
+    }
+  };
+
+  const renderBlock = (block: PageLayoutBlock) => {
+    if (!block.visible) return null;
+
+    if (isCustomBlockType(block.type)) {
+      return (
+        <LayoutBlockWrapper
+          key={block.id}
+          block={block}
+          label={blockLabel(block)}
+          isPreview={preview.isPreview}
+          selectedBlockId={preview.selectedBlockId}
+          hoveredBlockId={preview.hoveredBlockId}
+          onSelectBlock={preview.selectBlock}
+        >
+          <CustomLayoutBlock block={block} isPreview={preview.isPreview} />
+        </LayoutBlockWrapper>
+      );
+    }
+
+    if (block.type === 'ai_model_header') {
+      return (
+        <LayoutBlockWrapper
+          key={block.id}
+          block={block}
+          label={blockLabel(block)}
+          collapsible={false}
+          isPreview={preview.isPreview}
+          selectedBlockId={preview.selectedBlockId}
+          hoveredBlockId={preview.hoveredBlockId}
+          onSelectBlock={preview.selectBlock}
+        >
+          <header className="flex flex-col gap-4 sm:flex-row sm:items-center">
+            <div className="flex min-w-0 items-center gap-4">
+              <GlyphTile size="lg" badge={tone}>
+                <Bot size={22} />
+              </GlyphTile>
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-2">
+                  <h1 className="truncate text-[24px] leading-tight font-semibold tracking-[-0.025em] text-[var(--polaris-ink)] sm:text-[28px]">
+                    {model.name}
+                  </h1>
+                  <AiCheckBadges checkType={effectiveCheckType(model)} stream={isStream} />
+                </div>
+                <div className="mt-1 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-[13px] text-[var(--polaris-ink-3)]">
+                  <span className={clsx('inline-flex items-center gap-1.5 font-medium', tone === 'idle' ? 'text-[var(--polaris-ink-3)]' : TONE_TEXT[tone])}>
+                    <span
+                      aria-hidden="true"
+                      className={clsx(
+                        'h-2 w-2 rounded-full',
+                        tone === 'up' ? 'bg-success' : tone === 'down' ? 'bg-danger' : tone === 'warn' ? 'bg-warning' : 'bg-default-300',
+                      )}
+                    />
+                    {t(aiLiveLabelKey(live, Boolean(resource.error)))}
+                  </span>
+                  <span aria-hidden="true" className="text-[var(--polaris-ink-4)]">·</span>
+                  <span className="truncate text-[var(--polaris-ink-2)]">{model.channel.name}</span>
+                  {live.checkedAt ? (
+                    <>
+                      <span aria-hidden="true" className="text-[var(--polaris-ink-4)]">·</span>
+                      <span className="polaris-num text-[var(--polaris-ink-4)]">{ago(live.checkedAt)}</span>
+                    </>
+                  ) : null}
+                </div>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => void handleRefresh()}
+              disabled={refreshing}
+              className="inline-flex h-8 w-max shrink-0 items-center gap-1.5 rounded-lg border border-[var(--polaris-line)] bg-[var(--polaris-card)] px-3 text-[12.5px] font-medium text-[var(--polaris-ink-2)] transition-colors hover:border-[var(--polaris-line-strong)] hover:text-[var(--polaris-ink)] disabled:opacity-60 sm:ml-auto"
+            >
+              <RotateCw size={13} className={clsx(refreshing && 'animate-spin')} aria-hidden="true" />
+              {t('retry')}
+            </button>
+          </header>
+
+          {resource.error ? (
+            <p role="status" className="mt-4 flex items-center gap-2 text-[13px] text-warning-700">
+              <CloudOff size={15} aria-hidden="true" />
+              {t('staleData')}
+            </p>
+          ) : null}
+
+          <dl
+            className={clsx(
+              'polaris-card mt-5 grid grid-cols-2 overflow-hidden',
+              kpis.length === 3 ? 'sm:grid-cols-3' : kpis.length === 4 ? 'sm:grid-cols-4' : 'sm:grid-cols-5',
+            )}
+          >
+            {kpis.map((item, idx) => (
+              <div
+                key={item.label}
+                className={clsx(
+                  'min-w-0 px-4 py-3.5',
+                  idx > 0 && 'border-l border-[var(--polaris-line-soft)]',
+                  idx >= 2 && 'border-t border-[var(--polaris-line-soft)] sm:border-t-0',
+                )}
+              >
+                <dt className="truncate text-[12px] text-[var(--polaris-ink-3)]">{item.label}</dt>
+                <dd className={clsx('polaris-num mt-1 truncate text-[17px] leading-snug font-semibold tracking-[-0.02em]', item.ink ?? 'text-[var(--polaris-ink)]')}>
+                  {item.value}
+                </dd>
+                {item.sub ? (
+                  <p className="polaris-num mt-0.5 truncate text-[11px] text-[var(--polaris-ink-4)]">{item.sub}</p>
+                ) : null}
+              </div>
+            ))}
+          </dl>
+        </LayoutBlockWrapper>
+      );
+    }
+
+    if (block.type === 'ai_latency_charts') {
+      if ((!model.recent || model.recent.length === 0) && !preview.isPreview) return null;
+      return (
+        <LayoutBlockWrapper
+          key={block.id}
+          block={block}
+          label={blockLabel(block)}
+          isPreview={preview.isPreview}
+          selectedBlockId={preview.selectedBlockId}
+          hoveredBlockId={preview.hoveredBlockId}
+          onSelectBlock={preview.selectBlock}
+        >
+          <section className="polaris-card p-4 sm:p-5">
+            <div className="mb-3 flex items-baseline justify-between gap-2">
+              <h2 className="text-[13.5px] font-semibold text-[var(--polaris-ink)]">{t('recentTitle')}</h2>
+              <span className="polaris-num text-[12px] text-[var(--polaris-ink-4)]">
+                {t('railLabel', { count: model.recent?.length ?? 0 })}
+              </span>
+            </div>
+            {model.recent && model.recent.length > 0 ? (
+              <AiRail checks={model.recent} max={60} height="h-7" />
+            ) : (
+              <p className="text-[12px] text-[var(--polaris-ink-4)]">{p('layoutPreviewOptionalBlock')}</p>
+            )}
+          </section>
+        </LayoutBlockWrapper>
+      );
+    }
+
+    if (block.type === 'ai_specialized_checks') {
+      const checkType = effectiveCheckType(model);
+      if (checkType === 'chat' && !isStream && !preview.isPreview) return null;
+      return (
+        <LayoutBlockWrapper
+          key={block.id}
+          block={block}
+          label={blockLabel(block)}
+          isPreview={preview.isPreview}
+          selectedBlockId={preview.selectedBlockId}
+          hoveredBlockId={preview.hoveredBlockId}
+          onSelectBlock={preview.selectBlock}
+        >
+          <section className="polaris-card flex flex-wrap items-center justify-between gap-3 p-4 sm:p-5">
+            <div>
+              <h2 className="text-[13.5px] font-semibold text-[var(--polaris-ink)]">{p('layoutBlockAiSpecializedChecks')}</h2>
+              <p className="mt-0.5 text-[12px] text-[var(--polaris-ink-3)]">{model.channel.name}</p>
+            </div>
+            <AiCheckBadges checkType={checkType} stream={isStream} />
+          </section>
+        </LayoutBlockWrapper>
+      );
+    }
+
+    if (block.type === 'ai_check_history') {
+      return (
+        <LayoutBlockWrapper
+          key={block.id}
+          block={block}
+          label={blockLabel(block)}
+          isPreview={preview.isPreview}
+          selectedBlockId={preview.selectedBlockId}
+          hoveredBlockId={preview.hoveredBlockId}
+          onSelectBlock={preview.selectBlock}
+        >
+          <section className="polaris-card p-4 sm:p-6">
+            <AiHistory
+              recent={model.recent}
+              url={(days) => publicApiUrl(`/api/public/ai/models/${encodeURIComponent(model.id)}/history?days=${days}`, pageId)}
+            />
+          </section>
+        </LayoutBlockWrapper>
+      );
+    }
+
+    return null;
+  };
+
   return (
     <div className="pt-8 pb-6">
       {backButton}
-
-      <header className="flex flex-col gap-4 sm:flex-row sm:items-center">
-        <div className="flex min-w-0 items-center gap-4">
-          <GlyphTile size="lg" badge={tone}>
-            <Bot size={22} />
-          </GlyphTile>
-          <div className="min-w-0">
-            <div className="flex flex-wrap items-center gap-2">
-              <h1 className="truncate text-[24px] leading-tight font-semibold tracking-[-0.025em] text-[var(--polaris-ink)] sm:text-[28px]">
-                {model.name}
-              </h1>
-              <AiCheckBadges checkType={effectiveCheckType(model)} stream={isStream} />
-            </div>
-            <div className="mt-1 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-[13px] text-[var(--polaris-ink-3)]">
-              <span className={clsx('inline-flex items-center gap-1.5 font-medium', tone === 'idle' ? 'text-[var(--polaris-ink-3)]' : TONE_TEXT[tone])}>
-                <span
-                  aria-hidden="true"
-                  className={clsx(
-                    'h-2 w-2 rounded-full',
-                    tone === 'up' ? 'bg-success' : tone === 'down' ? 'bg-danger' : tone === 'warn' ? 'bg-warning' : 'bg-default-300',
-                  )}
-                />
-                {t(aiLiveLabelKey(live, Boolean(resource.error)))}
-              </span>
-              <span aria-hidden="true" className="text-[var(--polaris-ink-4)]">·</span>
-              <span className="truncate text-[var(--polaris-ink-2)]">{model.channel.name}</span>
-              {live.checkedAt ? (
-                <>
-                  <span aria-hidden="true" className="text-[var(--polaris-ink-4)]">·</span>
-                  <span className="polaris-num text-[var(--polaris-ink-4)]">{ago(live.checkedAt)}</span>
-                </>
-              ) : null}
-            </div>
-          </div>
-        </div>
-
-        <button
-          type="button"
-          onClick={() => void handleRefresh()}
-          disabled={refreshing}
-          className="inline-flex h-8 w-max shrink-0 items-center gap-1.5 rounded-lg border border-[var(--polaris-line)] bg-[var(--polaris-card)] px-3 text-[12.5px] font-medium text-[var(--polaris-ink-2)] transition-colors hover:border-[var(--polaris-line-strong)] hover:text-[var(--polaris-ink)] disabled:opacity-60 sm:ml-auto"
-        >
-          <RotateCw size={13} className={clsx(refreshing && 'animate-spin')} aria-hidden="true" />
-          {t('retry')}
-        </button>
-      </header>
-
-      {resource.error ? (
-        <p role="status" className="mt-4 flex items-center gap-2 text-[13px] text-warning-700">
-          <CloudOff size={15} aria-hidden="true" />
-          {t('staleData')}
-        </p>
-      ) : null}
-
-      <dl
-        className={clsx(
-          'polaris-card mt-6 grid grid-cols-2 overflow-hidden',
-          kpis.length === 3 ? 'sm:grid-cols-3' : kpis.length === 4 ? 'sm:grid-cols-4' : 'sm:grid-cols-5',
-        )}
-      >
-        {kpis.map((item, idx) => (
-          <div
-            key={item.label}
-            className={clsx(
-              'min-w-0 px-4 py-3.5',
-              idx > 0 && 'border-l border-[var(--polaris-line-soft)]',
-              idx >= 2 && 'border-t border-[var(--polaris-line-soft)] sm:border-t-0',
-            )}
-          >
-            <dt className="truncate text-[12px] text-[var(--polaris-ink-3)]">{item.label}</dt>
-            <dd className={clsx('polaris-num mt-1 truncate text-[17px] leading-snug font-semibold tracking-[-0.02em]', item.ink ?? 'text-[var(--polaris-ink)]')}>
-              {item.value}
-            </dd>
-            {item.sub ? (
-              <p className="polaris-num mt-0.5 truncate text-[11px] text-[var(--polaris-ink-4)]">{item.sub}</p>
-            ) : null}
-          </div>
-        ))}
-      </dl>
-
-      {model.recent && model.recent.length > 0 ? (
-        <section className="polaris-card mt-6 p-4 sm:p-5">
-          <div className="mb-3 flex items-baseline justify-between gap-2">
-            <h2 className="text-[13.5px] font-semibold text-[var(--polaris-ink)]">{t('recentTitle')}</h2>
-            <span className="polaris-num text-[12px] text-[var(--polaris-ink-4)]">
-              {t('railLabel', { count: model.recent.length })}
-            </span>
-          </div>
-          <AiRail checks={model.recent} max={60} height="h-7" />
-        </section>
-      ) : null}
-
-      <section className="polaris-card mt-6 p-4 sm:p-6">
-        <AiHistory
-          recent={model.recent}
-          url={(days) => publicApiUrl(`/api/public/ai/models/${encodeURIComponent(model.id)}/history?days=${days}`, pageId)}
-        />
-      </section>
+      <div className="flex flex-col gap-5">
+        {blocks.map(renderBlock)}
+      </div>
     </div>
   );
 }

@@ -29,6 +29,7 @@ import { themeRoutes } from './lib/theme/routes';
 import type { Env } from './types';
 import { presentationScope } from './lib/presentation/context';
 import { presentationRoutes } from './lib/presentation/routes';
+import { panelLayoutHeaders, panelLayoutRoutes } from './lib/presentation/panel-layouts';
 import { agentTaxonomyRoutes } from './lib/presentation/taxonomy';
 import { serverRoutes } from './lib/presentation/servers';
 import type { BackendCapabilities } from '../../../shared/backend-capabilities';
@@ -40,6 +41,7 @@ export const api = new Hono<{ Bindings: Env }>();
 
 api.use('*', dbScopeMiddleware);
 api.use('/api/*', presentationScope);
+api.use('/api/admin/panel-layouts', panelLayoutHeaders);
 
 // 错误响应不进入共享缓存。
 // Error responses must not enter the shared cache.
@@ -96,6 +98,7 @@ api.use('/api/*', async (c, next) => {
     path === '/api/groups' || path.startsWith('/api/groups/') ||
     path === '/api/tags' || path.startsWith('/api/tags/') ||
     path === '/api/admin/settings' || path.startsWith('/api/admin/settings/') ||
+    path === '/api/admin/subscriptions' || path.startsWith('/api/admin/subscriptions/') ||
     path.startsWith('/api/admin/agents/') ||
     path.startsWith('/api/admin/presentation') || path.startsWith('/api/admin/agent-groups') || path.startsWith('/api/admin/agent-tags') ||
     path === '/api/themes' || path.startsWith('/api/themes/')
@@ -232,6 +235,7 @@ api.route('/', checkQueueRoutes);
 api.route('/', agentRoutes);
 api.route('/', hostRoutes);
 api.route('/', presentationRoutes);
+api.route('/', panelLayoutRoutes);
 api.route('/', agentTaxonomyRoutes);
 api.route('/', serverRoutes);
 

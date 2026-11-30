@@ -1,18 +1,28 @@
+import { usePresentationView } from '@/components/context/PresentationViewContext';
+import { CustomLayoutBlock } from '@/components/layout/CustomLayoutBlocks';
+import { LayoutBlockWrapper } from '@/components/layout/LayoutBlockWrapper';
 import { Segmented } from '@/components/ui/Segmented';
-import { useReducedMotion } from '@/lib/useReducedMotion';
+import { usePreviewInteraction } from '@/config/preview-draft';
+import { useLocale } from '@/i18n/IntlProvider';
 import { NAV_TRANSITION } from '@/lib/motion';
+import {
+  isCustomBlockType,
+  normalizePageLayout,
+  resolveServerCardFields,
+  type PageLayoutBlock,
+} from '@/lib/page-layout';
+import { useReducedMotion } from '@/lib/useReducedMotion';
 import clsx from 'clsx';
 import { AnimatePresence, motion } from 'framer-motion';
-import { useLocale } from '@/i18n/IntlProvider';
 import { ChevronDown, GitCompareArrows, Search, Server, SlidersHorizontal, Star, X } from 'lucide-react';
 import { useId, useMemo, useState, type ReactNode } from 'react';
 import { useTranslations } from 'use-intl';
 import { useMediaQuery } from 'usehooks-ts';
 import type { PublicServer } from '../../../../shared/public-servers';
+import { FilterSelect } from './FilterSelect';
 import { FleetStrip } from './FleetStrip';
 import { countryCode, countryName } from './geo';
 import { MapOverview, MapView } from './MapView';
-import { FilterSelect } from './FilterSelect';
 import { COMPARE_LIMIT, NO_REGION, regionKey, selectServers, serverSorts, serverStates, stateOf, type ServerFilters, type ServerSort, type ServerView } from './model';
 import { ServerCard } from './ServerCard';
 import { ServerTable, type TableSection } from './ServerTable';
@@ -29,13 +39,15 @@ export interface ListProps {
 }
 
 /**
- * The list route: fleet overview, a sticky toolbar, pinned machines, then the fleet by group as cards or a table.
- * 列表页：机群概览、吸顶工具栏、收藏机器，然后按分组以卡片或表格展示。
+ * The list route: renders blocks dynamically according to agent.list pageLayout
+ * (fleet summary, world map, toolbar, server collection, and any custom blocks).
  */
 export function ServerList(props: ListProps) {
   const t = useTranslations('presentation');
   const { servers, visible, filters, view, pins, selection, href, change } = props;
   const { locale } = useLocale();
+  const presentation = usePresentationView();
+  const preview = usePreviewInteraction('agent');
   const narrow = useMediaQuery('(max-width: 767px)');
   const hasRegion = servers.some(server => countryCode(server.region) !== null);
   const regions = useMemo(() => hasRegion ? [...new Set(servers.map(regionKey))].sort((a, b) => (a === NO_REGION ? 1 : 0) - (b === NO_REGION ? 1 : 0) || countryName(a, locale).localeCompare(countryName(b, locale), locale)) : [], [servers, hasRegion, locale]);
@@ -58,13 +70,14 @@ export function ServerList(props: ListProps) {
     return [...map.values()];
   }, [rest, filters.sort, groups.length, t]);
 
+  const layout = useMemo(
+    () => normalizePageLayout('agent', preview.draft?.pageLayout ?? presentation?.pageLayout),
+    [preview.draft?.pageLayout, presentation?.pageLayout],
+  );
+  const blocks = layout.list?.blocks ?? [];
+
   const common = { now: props.now, selectionFull: selection.length >= COMPARE_LIMIT, onPin: props.onPin, onSelect: props.onSelect, onTag: (tag: string) => change('tag', tag) };
   const toggle = (key: string) => setCollapsed(previous => { const next = new Set(previous); if (next.has(key)) next.delete(key); else next.add(key); return next; });
-  const cards = (rows: PublicServer[]) => (
-    <div className="server-grid grid gap-4" style={{ '--server-columns': props.columns } as React.CSSProperties}>
-      {rows.map(server => <ServerCard key={server.id} server={server} href={href(server.id)} samples={props.live[server.id]} pinned={pins.includes(server.id)} selected={selection.includes(server.id)} density={props.density} {...common} />)}
-    </div>
-  );
   const table = view === 'list';
   const tableSections: TableSection[] = [
     ...(pinned.length ? [{ key: 'pinned', label: t('pinned'), pinned: true, online: 0, rows: pinned, collapsed: false }] : []),
@@ -72,33 +85,156 @@ export function ServerList(props: ListProps) {
       collapsed: collapsed.has(section.key), onToggle: section.label ? () => toggle(section.key) : undefined })),
   ];
 
+  const blockLabel = (block: PageLayoutBlock) => {
+    if (typeof block.props?.title === 'string' && block.props.title.trim()) return block.props.title.trim();
+    if (typeof block.props?.label === 'string' && block.props.label.trim()) return block.props.label.trim();
+    switch (block.type) {
+      case 'fleet_summary': return t('layoutBlockFleetSummary');
+      case 'world_map': return t('regionDistribution');
+      case 'filter_toolbar': return t('layoutBlockFilterToolbar');
+      case 'server_collection': return t('machines');
+      case 'custom_notice': return t('layoutBlockNotice');
+      case 'custom_markdown': return t('layoutBlockMarkdown');
+      case 'custom_html': return t('layoutBlockHtml');
+      case 'divider': return t('layoutBlockDivider');
+      default: return block.type;
+    }
+  };
+
+  const renderBlock = (block: PageLayoutBlock) => {
+    if (!block.visible) return null;
+
+    if (isCustomBlockType(block.type)) {
+      return (
+        <LayoutBlockWrapper
+          key={block.id}
+          block={block}
+          label={blockLabel(block)}
+          isPreview={preview.isPreview}
+          selectedBlockId={preview.selectedBlockId}
+          hoveredBlockId={preview.hoveredBlockId}
+          onSelectBlock={preview.selectBlock}
+        >
+          <CustomLayoutBlock block={block} isPreview={preview.isPreview} />
+        </LayoutBlockWrapper>
+      );
+    }
+
+    if (block.type === 'fleet_summary') {
+      return (
+        <LayoutBlockWrapper
+          key={block.id}
+          block={block}
+          label={blockLabel(block)}
+          isPreview={preview.isPreview}
+          selectedBlockId={preview.selectedBlockId}
+          hoveredBlockId={preview.hoveredBlockId}
+          onSelectBlock={preview.selectBlock}
+        >
+          <FleetStrip servers={servers} live={props.live} status={filters.status} onStatus={status => change('status', status)} href={id => href(id)} />
+        </LayoutBlockWrapper>
+      );
+    }
+
+    if (block.type === 'world_map') {
+      if (narrow && view === 'map') return null;
+      return (
+        <LayoutBlockWrapper
+          key={block.id}
+          block={block}
+          label={blockLabel(block)}
+          isPreview={preview.isPreview}
+          selectedBlockId={preview.selectedBlockId}
+          hoveredBlockId={preview.hoveredBlockId}
+          onSelectBlock={preview.selectBlock}
+        >
+          <MapOverview
+            servers={overviewServers}
+            region={filters.region}
+            onRegion={code => change('region', code)}
+            expanded={block.props?.expanded === true}
+            collapsible={narrow && !block.collapsed}
+          />
+        </LayoutBlockWrapper>
+      );
+    }
+
+    if (block.type === 'filter_toolbar') {
+      return (
+        <LayoutBlockWrapper
+          key={block.id}
+          block={block}
+          label={blockLabel(block)}
+          collapsible={false}
+          isPreview={preview.isPreview}
+          selectedBlockId={preview.selectedBlockId}
+          hoveredBlockId={preview.hoveredBlockId}
+          onSelectBlock={preview.selectBlock}
+        >
+          <Toolbar {...props} groups={groups} tags={tags} counts={counts} regions={regions} hasRegion={hasRegion} />
+          <p className="server-results flex items-center gap-2 text-[12px] text-[var(--polaris-ink-3)]" aria-live="polite">
+            <span className="polaris-num">{t('resultCount', { n: visible.length, total: servers.length })}</span>
+            {filtered ? <button type="button" onClick={props.clear} className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[var(--polaris-ink-2)] transition-colors hover:bg-[var(--polaris-hover)] hover:text-[var(--polaris-ink)]">{t('clearFilters')}<X size={12} /></button> : null}
+            <span className="ml-auto hidden items-center gap-1.5 sm:flex"><kbd className="polaris-kbd">?</kbd>{t('shortcuts')}</span>
+          </p>
+        </LayoutBlockWrapper>
+      );
+    }
+
+    if (block.type === 'server_collection') {
+      const cardFields = resolveServerCardFields(block);
+      const cards = (rows: PublicServer[]) => (
+        <div className="server-grid grid gap-4" style={{ '--server-columns': props.columns } as React.CSSProperties}>
+          {rows.map(server => (
+            <ServerCard
+              key={server.id}
+              server={server}
+              href={href(server.id)}
+              samples={props.live[server.id]}
+              pinned={pins.includes(server.id)}
+              selected={selection.includes(server.id)}
+              density={props.density}
+              cardFields={cardFields}
+              {...common}
+            />
+          ))}
+        </div>
+      );
+      return (
+        <LayoutBlockWrapper
+          key={block.id}
+          block={block}
+          label={blockLabel(block)}
+          collapsible={false}
+          isPreview={preview.isPreview}
+          selectedBlockId={preview.selectedBlockId}
+          hoveredBlockId={preview.hoveredBlockId}
+          onSelectBlock={preview.selectBlock}
+        >
+          {!servers.length ? <Empty title={t('empty')} hint={t('emptyHint')} />
+            : view === 'map' && hasRegion && visible.length > 0 ? <MapView servers={overviewServers} region={filters.region} onRegion={code => change('region', code)} href={id => href(id)} now={props.now} />
+            : !visible.length ? <Empty title={t('noMatches')} hint={t('noMatchesHint')} action={<button type="button" className="server-button" onClick={props.clear}>{t('clearFilters')}</button>} />
+            : table ? <ServerTable sections={tableSections} hrefOf={id => href(id)} samplesOf={id => props.live[id]} pins={pins} selection={selection} sort={filters.sort} onSort={(sort: ServerSort) => change('sort', sort === 'default' ? '' : sort)} {...common} />
+            : <div className="flex flex-col gap-7">
+              {pinned.length ? <Section icon={<Star size={14} className="fill-amber-400 text-amber-500" />} label={t('pinned')} count={pinned.length}>{cards(pinned)}</Section> : null}
+              {sections.map(section => section.rows.length ? (
+                section.label
+                  ? <Section key={section.key} label={section.label} count={section.rows.length} online={section.rows.filter(server => server.online === true).length} collapsed={collapsed.has(section.key)} onToggle={() => toggle(section.key)}>{cards(section.rows)}</Section>
+                  : <div key={section.key}>{cards(section.rows)}</div>
+              ) : null)}
+            </div>}
+        </LayoutBlockWrapper>
+      );
+    }
+
+    return null;
+  };
+
   return (
-    <>
-      <div className="server-overview-grid">
-        {narrow ? <FleetStrip servers={servers} live={props.live} status={filters.status} onStatus={status => change('status', status)} href={id => href(id)} /> : null}
-        {!narrow || view !== 'map' ? <MapOverview servers={overviewServers} region={filters.region} onRegion={code => change('region', code)} collapsible={narrow} /> : null}
-        {!narrow ? <FleetStrip servers={servers} live={props.live} status={filters.status} onStatus={status => change('status', status)} href={id => href(id)} /> : null}
-      </div>
-      <Toolbar {...props} groups={groups} tags={tags} counts={counts} regions={regions} hasRegion={hasRegion} />
-      <p className="server-results mb-3 flex items-center gap-2 text-[12px] text-[var(--polaris-ink-3)]" aria-live="polite">
-        <span className="polaris-num">{t('resultCount', { n: visible.length, total: servers.length })}</span>
-        {filtered ? <button type="button" onClick={props.clear} className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[var(--polaris-ink-2)] transition-colors hover:bg-[var(--polaris-hover)] hover:text-[var(--polaris-ink)]">{t('clearFilters')}<X size={12} /></button> : null}
-        <span className="ml-auto hidden items-center gap-1.5 sm:flex"><kbd className="polaris-kbd">?</kbd>{t('shortcuts')}</span>
-      </p>
-      {!servers.length ? <Empty title={t('empty')} hint={t('emptyHint')} />
-        : view === 'map' && hasRegion && visible.length > 0 ? <MapView servers={overviewServers} region={filters.region} onRegion={code => change('region', code)} href={id => href(id)} now={props.now} />
-        : !visible.length ? <Empty title={t('noMatches')} hint={t('noMatchesHint')} action={<button type="button" className="server-button" onClick={props.clear}>{t('clearFilters')}</button>} />
-        : table ? <ServerTable sections={tableSections} hrefOf={id => href(id)} samplesOf={id => props.live[id]} pins={pins} selection={selection} sort={filters.sort} onSort={(sort: ServerSort) => change('sort', sort === 'default' ? '' : sort)} {...common} />
-        : <div className="flex flex-col gap-7">
-          {pinned.length ? <Section icon={<Star size={14} className="fill-amber-400 text-amber-500" />} label={t('pinned')} count={pinned.length}>{cards(pinned)}</Section> : null}
-          {sections.map(section => section.rows.length ? (
-            section.label
-              ? <Section key={section.key} label={section.label} count={section.rows.length} online={section.rows.filter(server => server.online === true).length} collapsed={collapsed.has(section.key)} onToggle={() => toggle(section.key)}>{cards(section.rows)}</Section>
-              : <div key={section.key}>{cards(section.rows)}</div>
-          ) : null)}
-        </div>}
+    <div className="flex flex-col gap-4">
+      {blocks.map(renderBlock)}
       <CompareTray servers={servers} selection={selection} onRemove={props.onSelect} onClear={props.onClearSelection} onCompare={props.onCompare} />
-    </>
+    </div>
   );
 }
 
@@ -111,7 +247,7 @@ function Toolbar({ servers, filters, view, change, searchRef, groups, tags, coun
   const [filtersOpen, setFiltersOpen] = useState(false);
   const filterCount = [filters.group, filters.tag, filters.region, filters.sort !== 'default'].filter(Boolean).length;
   return (
-    <div className="server-toolbar sticky top-14 z-30 -mx-4 mt-5 mb-3 border-b border-transparent bg-[var(--polaris-canvas)]/88 px-4 py-2.5 backdrop-blur-md sm:-mx-6 sm:px-6">
+    <div className="server-toolbar sticky top-14 z-30 -mx-4 mb-2 border-b border-transparent bg-[var(--polaris-canvas)]/88 px-4 py-2.5 backdrop-blur-md sm:-mx-6 sm:px-6">
       <div className="server-toolbar-layout flex flex-wrap items-center gap-2">
         <div className="server-search-row">
           <label className="server-search flex h-8 w-full min-w-0 items-center gap-2 rounded-lg border border-[var(--polaris-line-strong)] bg-[var(--polaris-card)] px-2.5 shadow-[0_1px_1px_rgb(0_0_0/0.03)] transition-shadow focus-within:border-[var(--polaris-field-focus)] focus-within:shadow-[0_0_0_3px_var(--polaris-ring)] sm:w-60">

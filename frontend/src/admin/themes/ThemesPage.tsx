@@ -1,6 +1,7 @@
 import { useMotionList } from '@/lib/useMotionList';
 import { useBackendCapabilities } from '@/api/backend';
 import { Modal } from '@/components/ui/MotionOverlays';
+import { Segmented } from '@/components/ui/Segmented';
 import { UnauthorizedError } from '@/api/errors';
 import { useApiErrorMessage } from '@/api/useApiErrorMessage';
 import { Button, Input, ModalBody, ModalContent, ModalFooter, ModalHeader, Skeleton } from '@heroui/react';
@@ -8,22 +9,25 @@ import clsx from 'clsx';
 import {
   ArrowDownToLine,
   ArrowUpFromLine,
+  Bot,
   Check,
   Eye,
   FileArchive,
   Layers,
   Loader2,
+  Monitor,
   Package,
+  Plus,
   RefreshCw,
+  Server,
+  SlidersHorizontal,
   Trash2,
 } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { toast } from '@/components/ui/toast';
 import { useTranslations } from 'use-intl';
-import { EmptyState } from '../components/ConsolePrimitives';
-import { SwatchArt } from '../components/illustrations';
-import { Panel, PanelHeader } from '../components/Panel';
+import { Panel } from '../components/Panel';
 import { AdminPage } from '../layout/AdminPage';
 import { themesApi } from './api';
 import { ThemePreviewFrame } from './ThemePreviewFrame';
@@ -37,7 +41,7 @@ import {
 import type { PageKind, PageTheme } from '../../../../shared/presentation';
 import type { InstalledTheme, ThemePreview } from './types';
 
-/** 管理已安装主题及其安装、预览和版本操作。 / Manage installed themes, installation, previews, and versions. */
+/** 管理全站视觉布局、已安装主题及其安装、预览和版本操作。 / Manage site visual layouts, installed themes, installation, previews, and versions. */
 export function ThemesPage() {
   const backend = useBackendCapabilities();
   const versions = useMotionList<HTMLUListElement>();
@@ -49,6 +53,8 @@ export function ThemesPage() {
   const [storageReady, setStorageReady] = useState(false);
   const [checkingStorage, setCheckingStorage] = useState(false);
   const loadRequest = useRef(0);
+  const [installModalMode, setInstallModalMode] = useState<'url' | 'zip' | null>(null);
+  const [editorTrigger, setEditorTrigger] = useState(0);
   const [url, setUrl] = useState('');
   const [file, setFile] = useState<File | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
@@ -138,6 +144,7 @@ export function ThemesPage() {
       await action();
       setUrl('');
       setFile(null);
+      setInstallModalMode(null);
       await Promise.all([load(), mutate(PRESENTATION_KEY)]);
       toast.success(t('installDone'));
     } catch (error) {
@@ -215,24 +222,51 @@ export function ThemesPage() {
     }
   }
 
+  const canInstall = storageReady && !r2Unavailable && !checkingStorage && busy === null;
+
   return (
     <AdminPage
       title={t('title')}
-      description={t('subtitle')}
+      description={t('studio.subtitle')}
       actions={
-        <Button
-          size="sm"
-          variant="flat"
-          startContent={<RefreshCw size={15} />}
-          isLoading={checkingStorage}
-          isDisabled={busy !== null}
-          onPress={() => void checkStorage()}
-        >
-          {t(r2Unavailable ? 'checkStorage' : 'refresh')}
-        </Button>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            size="sm"
+            variant="light"
+            isIconOnly={!r2Unavailable}
+            aria-label={t(r2Unavailable ? 'checkStorage' : 'refresh')}
+            startContent={<RefreshCw size={14} />}
+            isLoading={checkingStorage}
+            isDisabled={busy !== null}
+            onPress={() => void checkStorage()}
+          >
+            {r2Unavailable ? t('checkStorage') : null}
+          </Button>
+          {!r2Unavailable ? (
+            <Button
+              size="sm"
+              variant="bordered"
+              className="border-[var(--polaris-line-strong)] bg-[var(--polaris-card)]"
+              startContent={<Plus size={14} />}
+              isDisabled={!canInstall}
+              onPress={() => setInstallModalMode('url')}
+            >
+              {t('studio.installTheme')}
+            </Button>
+          ) : null}
+          <Button
+            size="sm"
+            color="primary"
+            startContent={<SlidersHorizontal size={14} />}
+            isDisabled={busy !== null}
+            onPress={() => setEditorTrigger((n) => n + 1)}
+          >
+            {t('studio.openEditor')}
+          </Button>
+        </div>
       }
     >
-      <div className="flex flex-col gap-4">
+      <div className="flex flex-col gap-6">
         {loadError ? (
           <Panel>
             <p role="alert" className="text-small text-danger">
@@ -240,130 +274,225 @@ export function ThemesPage() {
             </p>
           </Panel>
         ) : null}
+
         {r2Unavailable ? (
-          <Panel>
-            <PanelHeader icon={<Package />} title={t('storageUnavailableTitle')} />
-            <p role="status" className="max-w-2xl text-small leading-relaxed text-[var(--polaris-ink-3)]">
-              {t('storageUnavailable')}
-            </p>
-          </Panel>
+          <div role="status" className="flex items-start gap-3 rounded-xl border border-warning/30 bg-warning/10 px-4 py-3 text-small text-warning-800 dark:text-warning-400">
+            <Package size={16} className="mt-0.5 shrink-0" />
+            <div className="min-w-0">
+              <p className="font-medium">{t('storageUnavailableTitle')}</p>
+              <p className="mt-0.5 text-[12.5px] opacity-90">{t('storageUnavailable')}</p>
+            </div>
+          </div>
         ) : !storageReady && themes !== null && backend.data?.themes.storage === 'filesystem' ? (
           <div role="status" className="rounded-xl border border-warning/30 bg-warning/10 px-4 py-3 text-small text-warning-700">
             {t('storageUnavailableFilesystem')}
           </div>
         ) : null}
+
         {themes ? (
           <PageThemes
             themes={r2Unavailable ? [] : themes}
             busy={busy !== null || checkingStorage}
+            editorTrigger={editorTrigger}
             onReset={(kind) => void applyTheme(kind, null)}
             onPreview={(short, version, theme) =>
               void openPreview(short, version, theme)
             }
           />
-        ) : null}
-        {!r2Unavailable ? <Panel>
-          <PanelHeader
-            icon={<Package />}
-            hue="pink"
-            title={t('installTitle')}
-            description={t('installHint')}
-          />
-          <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-            <div className="flex flex-col gap-2 sm:flex-row sm:items-stretch">
-              <Input
-                size="sm"
-                type="url"
-                value={url}
-                onValueChange={setUrl}
-                placeholder="https://example.com/theme.zip"
-                aria-label={t('urlLabel')}
-                isDisabled={!storageReady || busy !== null || checkingStorage}
-                classNames={{
-                  base: 'min-w-0 flex-1',
-                  mainWrapper: 'h-full',
-                  inputWrapper: 'h-full min-h-14',
-                  input: 'text-tiny',
-                }}
-                startContent={
-                  <ArrowDownToLine
-                    className="shrink-0 text-default-400"
-                    size={15}
+        ) : (
+          <Skeleton className="h-56 rounded-xl" />
+        )}
+
+        {/* Installed Theme Library / 主题库 */}
+        {!r2Unavailable || (themes?.length ?? 0) > 0 ? (
+          <section className="flex flex-col gap-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <h2 className="flex items-center gap-2 text-[14px] font-semibold text-[var(--polaris-ink)]">
+                  <Layers size={15} className="text-[var(--polaris-ink-3)]" />
+                  {t('installedTitle')}
+                </h2>
+                {themes ? (
+                  <span className="polaris-num rounded-full border border-[var(--polaris-line)] bg-[var(--polaris-well)] px-2 py-0.5 text-[11px] font-medium text-[var(--polaris-ink-3)]">
+                    {themes.length}
+                  </span>
+                ) : null}
+              </div>
+              <span className="text-[12px] text-[var(--polaris-ink-4)]">
+                {t('installedHint')}
+              </span>
+            </div>
+
+            {themes === null && loadError ? null : themes === null ? (
+              <Panel padded={false}>
+                <div className="flex flex-col gap-2 p-4">
+                  <Skeleton className="h-24 rounded-xl" />
+                </div>
+              </Panel>
+            ) : themes.length === 0 ? (
+              <Panel padded={false}>
+                <div className="flex flex-wrap items-center justify-between gap-4 px-5 py-5">
+                  <div className="flex min-w-0 items-center gap-3">
+                    <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-[var(--polaris-line)] bg-[var(--polaris-well)] text-[var(--polaris-ink-3)]">
+                      <Package size={18} />
+                    </span>
+                    <div className="min-w-0">
+                      <p className="text-[13.5px] font-medium text-[var(--polaris-ink)]">
+                        {t('empty')}
+                      </p>
+                      <p className="mt-0.5 text-[12px] text-[var(--polaris-ink-3)]">
+                        {t('installHint')}
+                      </p>
+                    </div>
+                  </div>
+                  {!r2Unavailable ? (
+                    <div className="flex shrink-0 flex-wrap items-center gap-2">
+                      <Button
+                        size="sm"
+                        variant="bordered"
+                        className="border-[var(--polaris-line-strong)] bg-[var(--polaris-card)]"
+                        startContent={<ArrowDownToLine size={14} />}
+                        isDisabled={!canInstall}
+                        onPress={() => setInstallModalMode('url')}
+                      >
+                        {t('installTitle')}
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="flat"
+                        startContent={<ArrowUpFromLine size={14} />}
+                        isDisabled={!canInstall}
+                        onPress={() => setInstallModalMode('zip')}
+                      >
+                        {t('studio.uploadTheme')}
+                      </Button>
+                    </div>
+                  ) : null}
+                </div>
+              </Panel>
+            ) : (
+              <ul
+                ref={versions}
+                className={clsx(
+                  'grid grid-cols-1 gap-4',
+                  themes.length > 1 && '2xl:grid-cols-2',
+                )}
+              >
+                {themes.map((theme) => (
+                  <ThemeCard
+                    key={theme.id}
+                    theme={theme}
+                    storageReady={storageReady && !r2Unavailable}
+                    presentation={presentation.data}
+                    busy={busy ?? (checkingStorage ? 'refresh' : null)}
+                    previewBusy={previewBusy}
+                    openPreview={openPreview}
+                    applyTheme={applyTheme}
+                    updateTheme={updateTheme}
+                    onDelete={(item) => {
+                      setDeleteError(null);
+                      setPendingDelete(item);
+                    }}
                   />
-                }
-              />
+                ))}
+              </ul>
+            )}
+          </section>
+        ) : null}
+      </div>
+
+      {/* Install Theme Modal / 安装主题弹窗 */}
+      <Modal
+        isOpen={installModalMode !== null}
+        onClose={() => {
+          if (busy !== 'install') setInstallModalMode(null);
+        }}
+        isDismissable={busy !== 'install'}
+        isKeyboardDismissDisabled={busy === 'install'}
+        hideCloseButton={busy === 'install'}
+        size="md"
+      >
+        <ModalContent>
+          <ModalHeader className="flex items-center gap-2">
+            <Package size={16} className="text-[var(--polaris-ink-3)]" />
+            <span>{t('studio.installTheme')}</span>
+          </ModalHeader>
+          <ModalBody className="flex flex-col gap-4">
+            <Segmented
+              className="w-full justify-center"
+              label={t('studio.installTheme')}
+              value={installModalMode ?? 'url'}
+              onChange={(next) => setInstallModalMode(next as 'url' | 'zip')}
+              options={[
+                { value: 'url', label: t('installTitle') },
+                { value: 'zip', label: t('studio.uploadTheme') },
+              ]}
+            />
+            {installModalMode === 'url' ? (
+              <div className="flex flex-col gap-2">
+                <Input
+                  autoFocus
+                  size="sm"
+                  type="url"
+                  variant="bordered"
+                  label={t('urlLabel')}
+                  value={url}
+                  onValueChange={setUrl}
+                  placeholder="https://example.com/theme.zip"
+                  isDisabled={!storageReady || busy !== null || checkingStorage}
+                  startContent={<ArrowDownToLine className="shrink-0 text-default-400" size={14} />}
+                />
+                <p className="text-[12px] text-[var(--polaris-ink-3)]">{t('installHint')}</p>
+              </div>
+            ) : (
+              <div className="flex flex-col gap-2">
+                <ZipDropZone
+                  file={file}
+                  disabled={!storageReady || busy !== null || checkingStorage}
+                  onFile={setFile}
+                />
+                <p className="text-[12px] text-[var(--polaris-ink-3)]">{t('installHint')}</p>
+              </div>
+            )}
+          </ModalBody>
+          <ModalFooter>
+            <Button
+              size="sm"
+              variant="flat"
+              isDisabled={busy === 'install'}
+              onPress={() => setInstallModalMode(null)}
+            >
+              {t('cancel')}
+            </Button>
+            {installModalMode === 'url' ? (
               <Button
                 size="sm"
                 color="primary"
-                className="h-auto min-h-14 shrink-0"
-                startContent={
-                  busy === 'install' ? (
-                    <Loader2 className="animate-spin" size={15} />
-                  ) : (
-                    <ArrowDownToLine size={15} />
-                  )
-                }
+                startContent={busy === 'install' ? <Loader2 className="animate-spin" size={14} /> : <ArrowDownToLine size={14} />}
                 isDisabled={!storageReady || !url.trim() || busy !== null || checkingStorage}
-                onPress={() =>
-                  void install(() => themesApi.install(url.trim()))
-                }
+                onPress={() => void install(() => themesApi.install(url.trim()))}
               >
                 {t('installUrl')}
               </Button>
-            </div>
-            <div className="flex flex-col gap-2 sm:flex-row sm:items-stretch">
-              <ZipDropZone
-                file={file}
-                disabled={!storageReady || busy !== null || checkingStorage}
-                onFile={setFile}
-              />
+            ) : (
               <Button
                 size="sm"
-                variant="flat"
-                className="h-auto min-h-14 shrink-0"
-                startContent={<ArrowUpFromLine size={15} />}
+                color="primary"
+                startContent={busy === 'install' ? <Loader2 className="animate-spin" size={14} /> : <ArrowUpFromLine size={14} />}
                 isDisabled={!storageReady || !file || busy !== null || checkingStorage}
-                onPress={() =>
-                  file && void install(() => themesApi.upload(file))
-                }
+                onPress={() => file && void install(() => themesApi.upload(file))}
               >
                 {t('uploadZip')}
               </Button>
-            </div>
-          </div>
-        </Panel> : null}
+            )}
+          </ModalFooter>
+        </ModalContent>
+      </Modal>
 
-        {!r2Unavailable || (themes?.length ?? 0) > 0 ? <Panel padded={false}>
-          <div className="p-4 pb-0 sm:p-5 sm:pb-0">
-            <PanelHeader
-              icon={<Layers />}
-              hue="pink"
-              title={t('installedTitle')}
-              description={t('installedHint')}
-            />
-          </div>
-          {themes === null && loadError ? null : themes === null ? (
-            <div className="flex flex-col gap-2 p-4">
-              <Skeleton className="h-20 rounded-xl" />
-              <Skeleton className="h-20 rounded-xl" />
-            </div>
-          ) : themes.length === 0 ? (
-            <EmptyState
-              art={<SwatchArt />}
-              title={t('empty')}
-              hint={t('installHint')}
-              className="py-10"
-            />
-          ) : (
-            <ul ref={versions} className="polaris-divide border-t border-[var(--polaris-line)]">
-              {themes.map((theme) => <ThemeCard key={theme.id} theme={theme} storageReady={storageReady && !r2Unavailable} presentation={presentation.data} busy={busy ?? (checkingStorage ? 'refresh' : null)} previewBusy={previewBusy} openPreview={openPreview} applyTheme={applyTheme} updateTheme={updateTheme} onDelete={(theme) => { setDeleteError(null); setPendingDelete(theme); }} />)}
-            </ul>
-          )}
-        </Panel> : null}
-      </div>
       {preview ? (
         <ThemePreviewFrame preview={preview} onClose={() => { previewRequest.current++; setPreviewBusy(null); setPreview(null); }} />
       ) : null}
+
       <Modal
         isOpen={pendingDelete !== null}
         onClose={() => {
@@ -422,16 +551,6 @@ function isZipFile(file: File) {
   return /\.zip$/i.test(file.name) && (!type || type.includes('zip'));
 }
 
-/**
- * ZIP picker that also accepts a drag and drop.
- *
- * A browser never forwards a drop on a `<label>` to the file input inside it, so
- * the zone handles the drag itself and feeds the same `file` state as the picker.
- * The inner input stays for click-to-pick and keyboard access.
- *
- * 浏览器不会把拖到 label 上的文件转交给内部文件输入框，因此由区域接收拖放，
- * 并与点击选择共用同一份文件状态；内部输入框继续负责点击和键盘操作。
- */
 function ZipDropZone({ file, disabled, onFile }: {
   file: File | null;
   disabled: boolean;
@@ -475,7 +594,7 @@ function ZipDropZone({ file, disabled, onFile }: {
         onFile(files[0]);
       }}
       className={clsx(
-        'flex min-h-14 min-w-0 flex-1 items-center gap-3 rounded-xl border border-dashed px-3.5 py-2.5 transition-colors',
+        'flex min-h-20 min-w-0 flex-1 items-center gap-3 rounded-xl border border-dashed px-4 py-3.5 transition-colors',
         disabled
           ? 'cursor-not-allowed border-[var(--polaris-line-strong)] bg-[var(--polaris-well)] opacity-60'
           : active
@@ -515,17 +634,6 @@ function ZipDropZone({ file, disabled, onFile }: {
   );
 }
 
-/**
- * A small stand-in for a theme's look.
- *
- * Themes ship no screenshot, so the card gets a miniature status page tinted by
- * a hue derived from the theme's short name - stable for a theme, different
- * between themes, and plainly a placeholder rather than a claim about the
- * theme's actual design.
- *
- * 主题不附带截图，因此用主题 short 名称推导稳定色调，绘制微型状态页作为占位图；
- * 同一主题保持一致，不同主题有所区别，并明确不代表主题的实际设计。
- */
 function ThemeThumb({ seed }: { seed: string }) {
   let hash = 0;
   for (let i = 0; i < seed.length; i++)
@@ -534,21 +642,23 @@ function ThemeThumb({ seed }: { seed: string }) {
   return (
     <div
       aria-hidden="true"
-      className="flex h-16 w-24 shrink-0 flex-col gap-1.5 overflow-hidden rounded-lg p-2 ring-1 ring-[var(--polaris-line)]"
+      className="flex h-12 w-16 shrink-0 flex-col justify-between overflow-hidden rounded-lg p-1.5 ring-1 ring-[var(--polaris-line)]"
       style={{
-        background: `linear-gradient(160deg, hsl(${hue} 40% 97%), hsl(${(hue + 40) % 360} 35% 92%))`,
+        background: `linear-gradient(155deg, hsl(${hue} 42% 97%), hsl(${(hue + 38) % 360} 36% 91%))`,
       }}
     >
       <span
-        className="h-1.5 w-10 rounded-full"
-        style={{ background: `hsl(${hue} 45% 42%)` }}
+        className="h-1.5 w-7 rounded-full"
+        style={{ background: `hsl(${hue} 48% 42%)` }}
       />
-      {[0, 1, 2].map((row) => (
-        <span key={row} className="flex items-center gap-1">
-          <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
-          <span className="h-1 flex-1 rounded-full bg-white/80" />
-        </span>
-      ))}
+      <span className="flex flex-col gap-1">
+        {[0, 1].map((row) => (
+          <span key={row} className="flex items-center gap-1">
+            <span className="h-1.5 w-1.5 rounded-full bg-emerald-500/90" />
+            <span className="h-1 flex-1 rounded-full bg-white/85" />
+          </span>
+        ))}
+      </span>
     </div>
   );
 }
@@ -565,64 +675,95 @@ function ThemeCard({ theme, storageReady, presentation, busy, previewBusy, openP
   onDelete: (theme: InstalledTheme) => void;
 }) {
   const t = useTranslations('admin.themes');
-  return (
-    <li
-      key={theme.id}
-      className="flex flex-wrap items-center gap-4 p-4 sm:p-5"
-    >
-      <ThemeThumb seed={theme.short} />
-      <div className="min-w-0 flex-1">
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="text-small font-semibold">
-            {theme.name}
-          </span>
-        </div>
-        <p className="mt-1 break-all font-mono text-[11.5px] text-default-400">
-          {theme.short} · {theme.version}
-          {theme.author ? ` · ${theme.author}` : ''}
-        </p>
-        {!theme.supported ? (
-          <p className="mt-1 text-tiny text-warning-700">
-            {t('unsupported')}
-          </p>
-        ) : null}
-      </div>
-      <div className="flex flex-wrap items-center gap-2">
-        {theme.versions.flatMap((version) => version.themes.map((definition) => <VersionRow key={`${version.versionKey}:${definition.id}`} theme={theme} version={version} definition={definition} storageReady={storageReady} presentation={presentation} busy={busy} previewBusy={previewBusy} openPreview={openPreview} applyTheme={applyTheme} />))}
+  const multiVersion = theme.versions.length > 1;
+  const variants = theme.versions.flatMap((version) =>
+    version.themes.map((definition) => ({ version, definition })),
+  );
 
-        {theme.sourceUrl ? (
+  return (
+    <li className="polaris-card flex flex-col gap-4 p-4 sm:p-5">
+      {/* Header row: theme identity + package actions / 顶部：主题信息与包级操作 */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex min-w-0 items-center gap-3.5">
+          <ThemeThumb seed={theme.short} />
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
+              <h3 className="truncate text-[15px] font-semibold text-[var(--polaris-ink)]">
+                {theme.name}
+              </h3>
+              <span className="polaris-num shrink-0 rounded-full border border-[var(--polaris-line)] bg-[var(--polaris-well)] px-2 py-0.5 font-mono text-[11px] font-medium text-[var(--polaris-ink-3)]">
+                v{theme.version}
+              </span>
+            </div>
+            <p className="mt-0.5 truncate font-mono text-[11.5px] text-[var(--polaris-ink-4)]">
+              {theme.short}
+              {theme.author ? ` · ${theme.author}` : ''}
+            </p>
+            {!theme.supported ? (
+              <p className="mt-1 text-tiny text-warning-700">
+                {t('unsupported')}
+              </p>
+            ) : null}
+          </div>
+        </div>
+
+        <div className="flex shrink-0 items-center gap-1.5">
+          {theme.sourceUrl ? (
+            <Button
+              size="sm"
+              variant="flat"
+              className="h-7 px-2.5 text-[12px]"
+              isDisabled={!storageReady || busy !== null}
+              isLoading={busy === `update:${theme.short}`}
+              onPress={() => void updateTheme(theme)}
+            >
+              {t('checkUpdate')}
+            </Button>
+          ) : null}
           <Button
             size="sm"
-            variant="flat"
-            isDisabled={!storageReady || busy !== null}
-            isLoading={busy === `update:${theme.short}`}
-            onPress={() => void updateTheme(theme)}
+            color="danger"
+            variant="light"
+            className="h-7 px-2.5 text-[12px]"
+            startContent={<Trash2 size={13} />}
+            aria-label={t('deleteTitle', { name: theme.name })}
+            isDisabled={busy !== null}
+            onPress={() => onDelete(theme)}
           >
-            {t('checkUpdate')}
+            {t('delete')}
           </Button>
-        ) : null}
-        <Button
-          size="sm"
-          color="danger"
-          variant="light"
-          startContent={<Trash2 size={14} />}
-          aria-label={t('deleteTitle', { name: theme.name })}
-          isDisabled={busy !== null}
-          onPress={() => {
-            onDelete(theme);
-          }}
-        >
-          {t('delete')}
-        </Button>
+        </div>
       </div>
+
+      {/* Variant targets grid / 适配页面变体卡片区 */}
+      {variants.length > 0 ? (
+        <div className="grid grid-cols-1 gap-2.5 border-t border-[var(--polaris-line-soft)] pt-3.5 sm:grid-cols-2 lg:grid-cols-3">
+          {variants.map(({ version, definition }) => (
+            <VersionRow
+              key={`${version.versionKey}:${definition.id}`}
+              theme={theme}
+              version={version}
+              definition={definition}
+              showVersion={multiVersion}
+              storageReady={storageReady}
+              presentation={presentation}
+              busy={busy}
+              previewBusy={previewBusy}
+              openPreview={openPreview}
+              applyTheme={applyTheme}
+            />
+          ))}
+        </div>
+      ) : null}
     </li>
   );
 }
 
-function VersionRow({ theme, version, definition, storageReady, presentation, busy, previewBusy, openPreview, applyTheme }: {
+function VersionRow({ theme, version, definition, showVersion, storageReady, presentation, busy, previewBusy, openPreview, applyTheme }: {
   theme: InstalledTheme;
   version: InstalledTheme['versions'][number];
   definition: InstalledTheme['versions'][number]['themes'][number];
+  showVersion: boolean;
   storageReady: boolean;
   presentation: ReturnType<typeof usePresentation>['data'];
   busy: string | null;
@@ -642,45 +783,58 @@ function VersionRow({ theme, version, definition, storageReady, presentation, bu
     definition.target === 'monitor' ||
     (definition.target === 'ai' ? presentation?.config.aiEnabled : presentation?.config.agentEnabled);
   if (!canApply) return null;
+
+  const TargetIcon =
+    definition.target === 'monitor' ? Monitor : definition.target === 'ai' ? Bot : Server;
+  const trimmedName = definition.name.startsWith(`${theme.name} · `)
+    ? definition.name.slice(theme.name.length + 3)
+    : definition.name;
+
   return (
     <div
-      key={`${version.versionKey}:${definition.id}`}
-      className="flex flex-wrap items-center gap-2 rounded-lg border border-[var(--polaris-line)] bg-[var(--polaris-well)] px-3 py-2"
+      className={clsx(
+        'flex items-center justify-between gap-2.5 rounded-xl border px-3 py-2.5 transition-colors',
+        selected
+          ? 'border-primary/40 bg-primary/[0.04]'
+          : 'border-[var(--polaris-line)] bg-[var(--polaris-well)]/70 hover:border-[var(--polaris-line-strong)]',
+      )}
     >
-      <span
-        className="max-w-64 break-words text-small"
-        title={version.versionKey}
-      >
-        {definition.name} · {version.version} ·{' '}
-        {p(definition.target)}
-      </span>
-      <Button
-        size="sm"
-        isIconOnly
-        variant="light"
-        aria-label={t('previewVersion')}
-        isDisabled={
-          busy !== null || !storageReady || !definition.available
-        }
-        isLoading={
-          previewBusy ===
-          `${theme.short}:${version.versionKey}:${definition.id}`
-        }
-        onPress={() =>
-          void openPreview(
-            theme.short,
-            version.versionKey,
-            definition.id,
-          )
-        }
-      >
-        <Eye size={14} />
-      </Button>
-      {canApply ? (
+      <div className="flex min-w-0 items-center gap-2.5">
+        <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-[var(--polaris-line-soft)] bg-[var(--polaris-card)] text-[var(--polaris-ink-3)]">
+          <TargetIcon size={14} />
+        </span>
+        <div className="min-w-0">
+          <p className="truncate text-[13px] font-medium text-[var(--polaris-ink)]" title={definition.name}>
+            {p(definition.target)}
+          </p>
+          <p className="truncate text-[11.5px] text-[var(--polaris-ink-4)]" title={version.versionKey}>
+            {trimmedName}
+            {showVersion ? ` · v${version.version}` : ''}
+          </p>
+        </div>
+      </div>
+
+      <div className="flex shrink-0 items-center gap-1">
         <Button
           size="sm"
-          variant="flat"
-          color="primary"
+          isIconOnly
+          variant="light"
+          className="h-7 w-7 min-w-7"
+          aria-label={t('previewVersion')}
+          isDisabled={busy !== null || !storageReady || !definition.available}
+          isLoading={previewBusy === `${theme.short}:${version.versionKey}:${definition.id}`}
+          onPress={() => void openPreview(theme.short, version.versionKey, definition.id)}
+        >
+          <Eye size={14} />
+        </Button>
+        <Button
+          size="sm"
+          variant={selected ? 'flat' : 'bordered'}
+          color={selected ? 'primary' : 'default'}
+          className={clsx(
+            'h-7 px-2.5 text-[12px] font-medium',
+            !selected && 'border-[var(--polaris-line-strong)] bg-[var(--polaris-card)]',
+          )}
           isDisabled={
             busy !== null ||
             !storageReady ||
@@ -688,10 +842,7 @@ function VersionRow({ theme, version, definition, storageReady, presentation, bu
             !presentation ||
             selected
           }
-          isLoading={
-            busy ===
-            `apply:${theme.short}:${version.versionKey}:${definition.id}`
-          }
+          isLoading={busy === `apply:${theme.short}:${version.versionKey}:${definition.id}`}
           onPress={() =>
             void applyTheme(definition.target, {
               short: theme.short,
@@ -702,14 +853,14 @@ function VersionRow({ theme, version, definition, storageReady, presentation, bu
         >
           {selected ? (
             <>
-              <Check size={14} />
+              <Check size={13} />
               {t('applied')}
             </>
           ) : (
             t('apply')
           )}
         </Button>
-      ) : null}
+      </div>
     </div>
   );
 }

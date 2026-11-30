@@ -220,7 +220,7 @@ for (const admin of [true, false]) subscriptionRoutes.get(admin ? '/api/admin/su
   c.header('cache-control', 'private, no-store');
   const store = new SubscriptionStore(getDB(c.env)), subscription = await store.get(c.req.param('id'));
   if (!admin) {
-    if (!subscription.isPublic || subscription.archivedAt !== null || !await publicAllowed(c.env, c.req.raw, subscription.category)) throw new SubscriptionError('not_found', 404);
+    if (!subscription.enabled || !subscription.isPublic || subscription.archivedAt !== null || !await publicAllowed(c.env, c.req.raw, subscription.category)) throw new SubscriptionError('not_found', 404);
     if (!(await store.itemIndex(subscription.id, true)).some(item => item.removedAt === null)) throw new SubscriptionError('not_found', 404);
   }
   if (!await readSetting(c.env, 'site.syncMonitorIcons')) throw new SubscriptionError('not_found', 404);
@@ -391,17 +391,17 @@ async function publicAllowed(env: Env, request: Request, kind: SubscriptionCateg
   return context.enabled && context.configured && (kind === 'website' ? context.kind === 'monitor' : context.config.aiEnabled && (context.kind === 'ai' || context.kind === 'monitor' && context.config.aiOnMonitorPage));
 }
 subscriptionRoutes.get('/api/public/subscriptions/items', async c => {
-  c.header('cache-control', 'no-store');
+  c.header('cache-control', 'private, no-store');
   const kind = category(c.req.query('category'));
   if (!await publicAllowed(c.env, c.req.raw, kind)) throw new SubscriptionError('not_found', 404);
-  const store = new SubscriptionStore(getDB(c.env)), subscriptions = new Map((await store.list()).filter(row => row.isPublic && row.archivedAt === null && row.category === kind).map(row => [row.id, row]));
+  const store = new SubscriptionStore(getDB(c.env)), subscriptions = new Map((await store.list()).filter(row => row.enabled && row.isPublic && row.archivedAt === null && row.category === kind).map(row => [row.id, row]));
   const items = (await store.itemIndex(undefined, true)).filter(item => item.removedAt === null && subscriptions.has(item.subscriptionId)).sort((a, b) => a.sortOrder - b.sortOrder || (a.localName || a.name).localeCompare(b.localName || b.name) || a.id.localeCompare(b.id));
   const result = page(items, c.req.query('offset'), c.req.query('limit'));
   return c.json({ ...result, items: (await store.itemsById(result.items.map(item => item.id))).filter(item => item.selected && item.isPublic && item.removedAt === null).map(item => publicItem(item, subscriptions.get(item.subscriptionId)!)) });
 });
 for (const history of [false, true]) subscriptionRoutes.get(`/api/public/subscriptions/items/:id${history ? '/history' : ''}`, async c => {
-  c.header('cache-control', 'no-store');
+  c.header('cache-control', 'private, no-store');
   const store = new SubscriptionStore(getDB(c.env)), item = await store.item(c.req.param('id')!), subscription = await store.get(item.subscriptionId);
-  if (!item.selected || !item.isPublic || item.removedAt !== null || !subscription.isPublic || subscription.archivedAt !== null || !await publicAllowed(c.env, c.req.raw, subscription.category)) throw new SubscriptionError('not_found', 404);
+  if (!item.selected || !item.isPublic || item.removedAt !== null || !subscription.enabled || !subscription.isPublic || subscription.archivedAt !== null || !await publicAllowed(c.env, c.req.raw, subscription.category)) throw new SubscriptionError('not_found', 404);
   return c.json(history ? { days: item.days, recent: item.recent, availability: item.availability, mode: item.mode } : { item: publicItem(item, subscription) });
 });

@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
 import {spawn} from 'node:child_process';
-import {mkdtempSync,writeFileSync} from 'node:fs';
+import {mkdtempSync,rmdirSync,unlinkSync,writeFileSync} from 'node:fs';
 import {join,resolve} from 'node:path';
 import workerd from 'workerd';
 import {build} from 'esbuild';
 
-const directory=mkdtempSync(resolve('artifacts/tmp/subscription-egress-'));
+const directory=mkdtempSync(join(import.meta.dirname,'.tmp-egress-'));
 let reached=0;
 const privateServer=createServer((_request,response)=>{reached++;response.end('private data');});
 await new Promise(resolve=>privateServer.listen(0,'127.0.0.1',resolve));
@@ -30,4 +30,10 @@ try{
  assert.equal(reached,0,`workerd contacted a loopback destination: ${JSON.stringify(result)}`);
  assert.ok(result.every(row=>row.blocked || row.status>=400),JSON.stringify(result));
  console.log('PASS subscription destination validation blocks literal, localhost and DNS-resolved loopback addresses inside workerd');
-}finally{process.kill();await new Promise(resolve=>privateServer.close(resolve));}
+}finally{
+ process.kill();
+ if(process.exitCode===null&&process.signalCode===null)await new Promise(resolve=>process.once('exit',resolve));
+ await new Promise(resolve=>privateServer.close(resolve));
+ for(const name of ['worker.js','config.capnp'])unlinkSync(join(directory,name));
+ rmdirSync(directory);
+}

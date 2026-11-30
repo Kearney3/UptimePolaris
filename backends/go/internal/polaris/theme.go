@@ -113,6 +113,12 @@ func validateBuiltinThemeOptions(kind string, values Object) bool {
 		specs[str(option, "key")] = option
 	}
 	for key, value := range values {
+		if key == "pageLayout" {
+			if value != nil && !validatePageLayout(kind, value) {
+				return false
+			}
+			continue
+		}
 		if kind == "ai" && (key == "title" || key == "description") {
 			s, ok := value.(string)
 			limit := 1000
@@ -142,6 +148,7 @@ func resolveBuiltinPageView(kind string, page Object) Object {
 	for key, value := range page {
 		view[key] = value
 	}
+	view["pageLayout"] = object(page["themeOptions"])["pageLayout"]
 	if page["theme"] == nil {
 		for _, option := range builtinThemeOptions(kind) {
 			key := str(option, "key")

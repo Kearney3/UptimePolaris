@@ -11,11 +11,13 @@ function route(file, resource) {
   const source = transformSync(readFileSync(`frontend/src/routes/${file}.tsx`, 'utf8'), { loader: 'tsx', format: 'cjs', jsx: 'transform' }).code;
   const module = { exports: {} }, components = new Proxy({}, { get: (_, name) => name });
   const modules = {
-    react: { lazy: () => 'Lazy', Suspense: 'Suspense', useEffect() {} },
+    react: { lazy: () => 'Lazy', Suspense: 'Suspense', useEffect() {}, useMemo: factory => factory() },
     'react-router': { useParams: () => ({}) },
     '@/api/errors': { ApiError },
     '@/config/usePublicConfig': { usePublicConfig: () => resource },
     '@/config/api': { toPageConfig: data => data },
+    '@/config/preview-draft': { usePreviewInteraction: () => ({ isPreview: false, kind: null, draft: null, selectedBlockId: null, hoveredBlockId: null, selectBlock() {} }) },
+    '@/lib/page-layout': { normalizePageLayout: () => ({ list: { blocks: [] } }), isCustomBlockType: () => false },
     'next-themes': { useTheme: () => ({ setTheme() {} }) },
     '@/i18n/IntlProvider': { useLocale: () => ({ applyDefaultLocale() {} }) },
   };

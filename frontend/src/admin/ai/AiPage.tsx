@@ -3,6 +3,10 @@ import { useApiErrorMessage } from '@/api/useApiErrorMessage';
 import { AiCheckBadges } from '@/components/ai/AiBadges';
 import { AiHistory } from '@/components/ai/AiHistory';
 import { effectiveCheckType, effectiveStream } from '@/components/ai/performance';
+import { CustomLayoutBlock } from '@/components/layout/CustomLayoutBlocks';
+import { LayoutBlockWrapper } from '@/components/layout/LayoutBlockWrapper';
+import { usePreviewInteraction } from '@/config/preview-draft';
+import { isCustomBlockType, normalizePageLayout, type PageLayoutBlock, type PageLayoutConfig } from '@/lib/page-layout';
 import { Drawer, Modal } from '@/components/ui/MotionOverlays';
 import { toast } from '@/components/ui/toast';
 import { Button, DrawerBody, DrawerContent, DrawerHeader, ModalBody, ModalContent, ModalFooter, ModalHeader, Skeleton } from '@heroui/react';
@@ -13,6 +17,7 @@ import { useTranslations } from 'use-intl';
 import type { AiChannel, AiModel } from '../../../../shared/ai-management';
 import { EmptyState } from '../components/ConsolePrimitives';
 import { AdminPage } from '../layout/AdminPage';
+import { usePanelLayout } from '../settings/panel-layouts-api';
 import { updatePresentation, usePresentation } from '../settings/presentation-api';
 import { useConsoleRefreshInterval } from '../useConsoleData';
 import { AiChannelList, ChannelSummary } from './AiChannels';
@@ -31,6 +36,18 @@ type Confirmation =
   | { kind: 'bulkDelete'; models: AiModel[] };
 
 const SORT_KEY = 'uptime-polaris.ai.sort';
+
+const FALLBACK_ADMIN_AI_LAYOUT: PageLayoutConfig = {
+  version: 1,
+  preset: 'default',
+  list: {
+    blocks: [
+      { id: 'ai_stats', type: 'ai_stats', visible: true, collapsed: false },
+      { id: 'ai_channels', type: 'ai_channels', visible: true, collapsed: false },
+      { id: 'ai_models_table', type: 'ai_models_table', visible: true, collapsed: false },
+    ],
+  },
+};
 
 function storedSort(): AiSort {
   try {
@@ -51,6 +68,17 @@ export function AiPage() {
   const interval = useConsoleRefreshInterval();
   const feature = usePresentation();
   const enabled = feature.data?.config.aiEnabled === true;
+  const panelLayout = typeof usePanelLayout === 'function' ? usePanelLayout('admin_ai') : FALLBACK_ADMIN_AI_LAYOUT;
+  const preview = typeof usePreviewInteraction === 'function'
+    ? usePreviewInteraction('admin_ai')
+    : { isPreview: false, kind: null, draft: null, selectedBlockId: null, hoveredBlockId: null, selectBlock: () => {} };
+  const effectiveLayout = useMemo(
+    () => (typeof normalizePageLayout === 'function'
+      ? normalizePageLayout('admin_ai', preview.draft?.pageLayout ?? panelLayout)
+      : panelLayout),
+    [preview.draft?.pageLayout, panelLayout],
+  );
+  const layoutBlocks = effectiveLayout.list?.blocks ?? [];
   const resource = useAiData(enabled, interval);
   const revoked = resource.error instanceof ApiError && [401, 403, 404].includes(resource.error.status);
   const data = revoked ? undefined : resource.data;
@@ -285,6 +313,21 @@ export function AiPage() {
   const scopeModels = channel ? channelModels : (data?.models ?? []);
   const confirmTitle = confirmation?.kind === 'paid' ? t('confirmCheck') : confirmation?.kind === 'bulkDelete' ? t('confirmBulkDelete', { count: confirmation.models.length }) : t('confirmDelete');
 
+  const blockLabel = (block: PageLayoutBlock) => {
+    if (typeof block.props?.title === 'string' && block.props.title.trim()) return block.props.title.trim();
+    if (typeof block.props?.label === 'string' && block.props.label.trim()) return block.props.label.trim();
+    switch (block.type) {
+      case 'ai_stats': return t('layoutBlockAiStats');
+      case 'ai_channels': return t('layoutBlockAiChannels');
+      case 'ai_models_table': return t('layoutBlockAiModelsTable');
+      case 'custom_notice': return t('layoutBlockNotice');
+      case 'custom_markdown': return t('layoutBlockMarkdown');
+      case 'custom_html': return t('layoutBlockHtml');
+      case 'divider': return t('layoutBlockDivider');
+      default: return block.type;
+    }
+  };
+
   return (
     <AdminPage
       title={channel?.name ?? t('title')}
@@ -330,63 +373,130 @@ export function AiPage() {
                 onDelete={() => openConfirm({ kind: 'channels', channel, modelCount: channelModels.length })}
               />
             ) : null}
-            <AiOverview models={scopeModels} channels={channel ? null : data.channels.length} unavailable={unavailable} filter={filter} onFilter={setFilter} />
-            {channel ? (
-              <AiModelList
-                channel={channel}
-                models={channelModels}
-                unavailable={unavailable}
-                filter={filter}
-                onFilter={setFilter}
-                query={query}
-                onQuery={setQuery}
-                sort={sort}
-                onSort={setSort}
-                selected={selected}
-                onSelect={(ids, on) =>
-                  setSelected((previous) => {
-                    const next = new Set(previous);
-                    for (const id of ids) on ? next.add(id) : next.delete(id);
-                    return next;
-                  })
-                }
-                onBulk={bulk}
-                bulkProgress={bulkProgress}
-                refreshInterval={interval}
-                results={results}
-                busy={busy}
-                focusId={focusId}
-                onAdd={() => setEditingModel(null)}
-                onImport={() => setImporting(true)}
-                onHistory={(model) => setHistoryId(model.id)}
-                onCheck={(model) => openConfirm({ kind: 'paid', model, channel })}
-                onEdit={(model) => setEditingModel(model)}
-                onDuplicate={(model) => {
-                  setTemplate(model);
-                  setEditingModel(null);
-                }}
-                onToggle={(model) => patchModel(model, { enabled: !model.enabled }, t(model.enabled ? 'pausedToast' : 'resumedToast'))}
-                onTogglePublic={(model) => patchModel(model, { isPublic: !model.isPublic }, t(model.isPublic ? 'privateToast' : 'publicToast'))}
-                onDelete={(model) => openConfirm({ kind: 'models', model })}
-              />
-            ) : (
-              <AiChannelList
-                channels={data.channels}
-                models={data.models}
-                unavailable={unavailable}
-                filter={filter}
-                onFilter={setFilter}
-                query={query}
-                onQuery={setQuery}
-                refreshInterval={interval}
-                results={results}
-                busy={busy}
-                onAdd={() => setEditingChannel(null)}
-                onTest={testChannel}
-                onEdit={(item) => setEditingChannel(item)}
-                onDelete={(item) => openConfirm({ kind: 'channels', channel: item, modelCount: data.models.filter((model) => model.channelId === item.id).length })}
-              />
-            )}
+            {layoutBlocks.map((block) => {
+              if (!block.visible) return null;
+              if (typeof isCustomBlockType === 'function' && isCustomBlockType(block.type)) {
+                return (
+                  <LayoutBlockWrapper
+                    key={block.id}
+                    block={block}
+                    label={blockLabel(block)}
+                    isPreview={preview.isPreview}
+                    selectedBlockId={preview.selectedBlockId}
+                    hoveredBlockId={preview.hoveredBlockId}
+                    onSelectBlock={preview.selectBlock}
+                  >
+                    <CustomLayoutBlock block={block} isPreview={preview.isPreview} />
+                  </LayoutBlockWrapper>
+                );
+              }
+              if (block.type === 'ai_stats') {
+                return (
+                  <LayoutBlockWrapper
+                    key={block.id}
+                    block={block}
+                    label={blockLabel(block)}
+                    isPreview={preview.isPreview}
+                    selectedBlockId={preview.selectedBlockId}
+                    hoveredBlockId={preview.hoveredBlockId}
+                    onSelectBlock={preview.selectBlock}
+                  >
+                    <AiOverview models={scopeModels} channels={channel ? null : data.channels.length} unavailable={unavailable} filter={filter} onFilter={setFilter} />
+                  </LayoutBlockWrapper>
+                );
+              }
+              if (block.type === 'ai_channels') {
+                if (channel) return null;
+                return (
+                  <LayoutBlockWrapper
+                    key={block.id}
+                    block={block}
+                    label={blockLabel(block)}
+                    isPreview={preview.isPreview}
+                    selectedBlockId={preview.selectedBlockId}
+                    hoveredBlockId={preview.hoveredBlockId}
+                    onSelectBlock={preview.selectBlock}
+                  >
+                    <AiChannelList
+                      channels={data.channels}
+                      models={data.models}
+                      unavailable={unavailable}
+                      filter={filter}
+                      onFilter={setFilter}
+                      query={query}
+                      onQuery={setQuery}
+                      refreshInterval={interval}
+                      results={results}
+                      busy={busy}
+                      onAdd={() => setEditingChannel(null)}
+                      onTest={testChannel}
+                      onEdit={(item) => setEditingChannel(item)}
+                      onDelete={(item) => openConfirm({ kind: 'channels', channel: item, modelCount: data.models.filter((model) => model.channelId === item.id).length })}
+                    />
+                  </LayoutBlockWrapper>
+                );
+              }
+              if (block.type === 'ai_models_table') {
+                if (!channel && !preview.isPreview) return null;
+                return (
+                  <LayoutBlockWrapper
+                    key={block.id}
+                    block={block}
+                    label={blockLabel(block)}
+                    collapsible={false}
+                    isPreview={preview.isPreview}
+                    selectedBlockId={preview.selectedBlockId}
+                    hoveredBlockId={preview.hoveredBlockId}
+                    onSelectBlock={preview.selectBlock}
+                  >
+                    {channel ? (
+                      <AiModelList
+                        channel={channel}
+                        models={channelModels}
+                        unavailable={unavailable}
+                        filter={filter}
+                        onFilter={setFilter}
+                        query={query}
+                        onQuery={setQuery}
+                        sort={sort}
+                        onSort={setSort}
+                        selected={selected}
+                        onSelect={(ids, on) =>
+                          setSelected((previous) => {
+                            const next = new Set(previous);
+                            for (const id of ids) on ? next.add(id) : next.delete(id);
+                            return next;
+                          })
+                        }
+                        onBulk={bulk}
+                        bulkProgress={bulkProgress}
+                        refreshInterval={interval}
+                        results={results}
+                        busy={busy}
+                        focusId={focusId}
+                        onAdd={() => setEditingModel(null)}
+                        onImport={() => setImporting(true)}
+                        onHistory={(model) => setHistoryId(model.id)}
+                        onCheck={(model) => openConfirm({ kind: 'paid', model, channel })}
+                        onEdit={(model) => setEditingModel(model)}
+                        onDuplicate={(model) => {
+                          setTemplate(model);
+                          setEditingModel(null);
+                        }}
+                        onToggle={(model) => patchModel(model, { enabled: !model.enabled }, t(model.enabled ? 'pausedToast' : 'resumedToast'))}
+                        onTogglePublic={(model) => patchModel(model, { isPublic: !model.isPublic }, t(model.isPublic ? 'privateToast' : 'publicToast'))}
+                        onDelete={(model) => openConfirm({ kind: 'models', model })}
+                      />
+                    ) : (
+                      <div className="polaris-card px-4 py-3 text-[12px] text-[var(--polaris-ink-4)]">
+                        {t('layoutPreviewModelsSlot')}
+                      </div>
+                    )}
+                  </LayoutBlockWrapper>
+                );
+              }
+              return null;
+            })}
           </>
         )}
       </div>
