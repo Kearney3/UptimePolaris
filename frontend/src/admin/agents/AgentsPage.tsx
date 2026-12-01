@@ -100,7 +100,7 @@ function batchEligibility(agent: FleetAgent): 'ok' | 'offline' | 'unsupported' |
 type BatchResultRow = { id: string; name: string; ok: boolean; error?: string };
 type BatchResultState = { action: BatchCommandAction; rows: BatchResultRow[] };
 type UpgradeProgress = { queuedAt: number; state: 'pending' | 'leased' };
-type AgentSortKey = 'default' | 'cpu' | 'memory' | 'disk' | 'latency';
+type AgentSortKey = 'default' | 'cpu' | 'memory' | 'disk' | 'latency' | 'load' | 'uptime';
 
 const FALLBACK_ADMIN_AGENTS_LAYOUT: PageLayoutConfig = {
   version: 1,
@@ -122,6 +122,22 @@ function agentLatencyMs(agent: FleetAgent): number | null {
     .filter((value): value is number => typeof value === 'number' && Number.isFinite(value));
   if (values.length === 0) return null;
   return values.reduce((sum, value) => sum + value, 0) / values.length;
+}
+
+/** Compact uptime for the table cell: "3d", "7h", "12m". / 表格单元格用的紧凑运行时间：“3d”“7h”“12m”。 */
+function formatUptimeCompact(seconds: number | null): string {
+  if (seconds === null || seconds <= 0) return '—';
+  if (seconds >= 86400) return `${Math.floor(seconds / 86400)}d`;
+  if (seconds >= 3600) return `${Math.floor(seconds / 3600)}h`;
+  return `${Math.max(1, Math.floor(seconds / 60))}m`;
+}
+
+/** Full uptime for the tooltip: "3d 4h". / 悬停提示用的完整运行时间：“3d 4h”。 */
+function formatUptimeFull(seconds: number | null): string {
+  if (seconds === null || seconds <= 0) return '—';
+  const days = Math.floor(seconds / 86400);
+  const hours = Math.floor((seconds % 86400) / 3600);
+  return days ? `${days}d ${hours}h` : hours ? `${hours}h` : `${Math.max(1, Math.floor(seconds / 60))}m`;
 }
 
 /** 展示 Agent 清单与状态，协调筛选、批量命令和详情操作。 / Display the Agent fleet and status, coordinating filters, batch commands, and details. */
@@ -247,6 +263,8 @@ function AgentFleetPage() {
       if (sortBy === 'cpu') return agent.cpu_usage !== null && Number.isFinite(agent.cpu_usage) ? agent.cpu_usage : null;
       if (sortBy === 'memory') return percentOf(agent.mem_used, agent.mem_total);
       if (sortBy === 'disk') return percentOf(agent.disk_used, agent.disk_total);
+      if (sortBy === 'load') return agent.load_1;
+      if (sortBy === 'uptime') return agent.uptime_sec;
       return agentLatencyMs(agent);
     };
     const factor = sortDir === 'asc' ? 1 : -1;
@@ -259,6 +277,12 @@ function AgentFleetPage() {
       return (av - bv) * factor;
     });
   }, [agents, query, stateFilter, taxonomy.enabled, groupFilter, tagFilter, sortBy, sortDir]);
+
+  /** The latency column only earns its width when at least one row has a reading. / 至少一行有延迟读数时才显示延迟列。 */
+  const hasLatency = useMemo(
+    () => (agents ?? []).some((agent) => agentLatencyMs(agent) !== null),
+    [agents],
+  );
 
 
   const allSelected = rows.length > 0 && rows.every((agent) => selected.has(agent.id));
@@ -517,20 +541,6 @@ function AgentFleetPage() {
           </Button>
         ) : null}
 
-        <div className="ml-auto flex items-center gap-2">
-          <Button
-            isIconOnly
-            size="sm"
-            variant="light"
-            aria-label={t('refresh')}
-            onPress={() => void load()}
-          >
-            <RefreshCw size={16} />
-          </Button>
-          <Button color="primary" size="sm" startContent={<Plus size={16} />} onPress={() => setAddOpen(true)}>
-            {t('enroll')}
-          </Button>
-        </div>
       </div>
 
       {batchResult ? (
@@ -612,10 +622,6 @@ function AgentFleetPage() {
                   />
                 </th>
                 <th className="px-3 py-2.5 text-left font-medium whitespace-nowrap">{t('colName')}</th>
-                <th className="px-3 py-2.5 text-left font-medium whitespace-nowrap">{t('colState')}</th>
-                <th className="hidden px-3 py-2.5 text-left font-medium whitespace-nowrap md:table-cell">
-                  {t('colVersion')}
-                </th>
                 <th className="hidden w-28 px-3 py-2.5 text-left font-medium whitespace-nowrap xl:table-cell">
                   {sortHeader('cpu', t('colCpu'))}
                 </th>
@@ -625,9 +631,17 @@ function AgentFleetPage() {
                 <th className="hidden w-28 px-3 py-2.5 text-left font-medium whitespace-nowrap xl:table-cell">
                   {sortHeader('disk', t('colDisk'))}
                 </th>
-                <th className="hidden w-24 px-3 py-2.5 text-left font-medium whitespace-nowrap xl:table-cell">
-                  {sortHeader('latency', t('colLatency'))}
+                <th className="hidden px-3 py-2.5 text-left font-medium whitespace-nowrap lg:table-cell">
+                  {sortHeader('load', t('colLoad'))}
                 </th>
+                <th className="hidden px-3 py-2.5 text-left font-medium whitespace-nowrap xl:table-cell">
+                  {sortHeader('uptime', t('colUptime'))}
+                </th>
+                {hasLatency || sortBy === 'latency' ? (
+                  <th className="hidden w-24 px-3 py-2.5 text-left font-medium whitespace-nowrap xl:table-cell">
+                    {sortHeader('latency', t('colLatency'))}
+                  </th>
+                ) : null}
                 <th className="hidden px-3 py-2.5 text-left font-medium whitespace-nowrap lg:table-cell">
                   {t('colReport')}
                 </th>
@@ -659,6 +673,7 @@ function AgentFleetPage() {
                       onOpen={() => openAgent(agent)}
                       onOpenCommands={() => setCommandAgentId(agent.id)}
                       onRemove={() => requestDelete([agent])}
+                      showLatency={hasLatency || sortBy === 'latency'}
                     />
                   ))}
                 </AnimatePresence>
@@ -686,8 +701,25 @@ function AgentFleetPage() {
     <AdminPage
       title={t('title')}
       description={t('description')}
+      actions={
+        <>
+          <Button
+            size="sm"
+            variant="bordered"
+            className="border-[var(--polaris-line-strong)] bg-[var(--polaris-card)]"
+            isLoading={fleet.isValidating}
+            startContent={fleet.isValidating ? null : <RefreshCw size={14} />}
+            onPress={() => void load()}
+          >
+            {t('refresh')}
+          </Button>
+          <Button color="primary" size="sm" startContent={<Plus size={15} />} onPress={() => setAddOpen(true)}>
+            {t('enroll')}
+          </Button>
+        </>
+      }
     >
-      <div className="flex min-h-0 flex-1 flex-col gap-4">
+      <div className="flex min-h-0 flex-1 flex-col gap-5">
         {addOpen ? (
           <AddAgentPanel
             key={installing?.id ?? 'new'}
@@ -946,6 +978,7 @@ function AgentRow({
   onOpen,
   onOpenCommands,
   onRemove,
+  showLatency,
 }: {
   visibilityEnabled: boolean;
   onVisibility: () => void;
@@ -971,6 +1004,8 @@ function AgentRow({
   onOpen: () => void;
   onOpenCommands: () => void;
   onRemove: () => void;
+  /** Whether the latency cell renders; the header hides it in step. / 是否渲染延迟单元格；表头同步隐藏。 */
+  showLatency: boolean;
 }) {
   const present = useIsPresent();
   const adminT = useTranslations('admin');
@@ -1003,6 +1038,17 @@ function AgentRow({
   const country = countryOf(agent.region);
   const place = placeOf(agent.region);
 
+  /*
+    1m load against the core count: the absolute number means nothing without
+    knowing how many cores are carrying it. The dot carries the verdict, the
+    digits the detail.
+    1 分钟负载需对照核心数才有意义：圆点给出结论，数字给出细节。
+  */
+  const loadPerCore = agent.load_1 !== null && Number.isFinite(agent.load_1) && agent.cpu_cores ? agent.load_1 / agent.cpu_cores : null;
+
+  const uptimeCompact = formatUptimeCompact(agent.uptime_sec);
+  const uptimeFull = formatUptimeFull(agent.uptime_sec);
+
   return (
     <motion.tr
       inert={!present}
@@ -1030,15 +1076,34 @@ function AgentRow({
 
       <td className="max-w-[20rem] px-3 py-3">
         <div className="flex min-w-0 items-center gap-3">
-            <OsBadge os={agent.os} />
+            <OsBadge os={agent.os} badge={state === 'online' ? 'up' : state === 'offline' ? 'down' : state === 'never' ? 'idle' : undefined} />
             <div className="flex min-w-0 flex-col">
-              <button
-                type="button"
-                onClick={onOpen}
-                className="truncate text-left font-medium transition-colors hover:text-primary"
-              >
-                {agent.name}
-              </button>
+              <div className="flex min-w-0 items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={onOpen}
+                  className="truncate text-left font-medium transition-colors hover:text-primary"
+                >
+                  {agent.name}
+                </button>
+                {updating ? (
+                  <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-primary/25 bg-primary/[0.06] px-1.5 text-[11px] font-medium text-primary">
+                    <Loader2 size={10} className="animate-spin" aria-hidden="true" />
+                    {updating === 'leased' ? t('updateInProgress') : `${t('command_upgrade')} · ${t('commandQueued')}`}
+                  </span>
+                ) : null}
+                {state !== 'online' && !updating ? (
+                  <StatusPill
+                    className="h-[18px] shrink-0 px-1.5 text-[11px]"
+                    tone={stateTone}
+                    label={stateLabel}
+                    pulse={state === 'offline'}
+                  />
+                ) : null}
+                {!needsInstall ? (
+                  <AgentVersionPopover compact agent={agent} latestVersion={latestVersion} onCommandsLoaded={onCommandsLoaded} onUpdated={onUpdated} />
+                ) : null}
+              </div>
               {/* The secondary line carries what identifies the host: where it
                   is, and its address. It is what an operator matches a name
                   against when the name is wrong.
@@ -1054,25 +1119,8 @@ function AgentRow({
               {agent.active && agent.is_public === 1 && needsInstall ? <span className="truncate text-tiny text-default-500">{t('publicAfterFirstReport')}</span> : null}
               {taxonomyLabel ? <span className="truncate text-tiny text-default-500">{taxonomyLabel}</span> : null}
               {visibilityEnabled && agent.is_public !== 1 ? <span className="flex items-center gap-1 text-tiny text-default-500"><EyeOff size={12} />{adminT('list.private')}</span> : null}
-              {!needsInstall ? <div className="mt-1 md:hidden">
-                <AgentVersionPopover agent={agent} latestVersion={latestVersion} onCommandsLoaded={onCommandsLoaded} onUpdated={onUpdated} />
-              </div> : null}
             </div>
           </div>
-      </td>
-
-      <td className="px-3 py-3 whitespace-nowrap">
-        <StatusPill tone={stateTone} label={stateLabel} pulse={state === 'offline'} />
-        {updating ? (
-          <span className="mt-1 flex items-center gap-1 text-[11px] text-primary">
-            <Loader2 size={10} className="animate-spin" />
-            {updating === 'leased' ? t('updateInProgress') : `${t('command_upgrade')} · ${t('commandQueued')}`}
-          </span>
-        ) : null}
-      </td>
-
-      <td className="hidden px-3 py-3 whitespace-nowrap md:table-cell">
-        {needsInstall ? <span className="text-default-400">—</span> : <AgentVersionPopover agent={agent} latestVersion={latestVersion} onCommandsLoaded={onCommandsLoaded} onUpdated={onUpdated} />}
       </td>
 
       {[agent.cpu_usage, memPercent, diskPercent].map((value, index) => (
@@ -1088,15 +1136,50 @@ function AgentRow({
         </td>
       ))}
 
-      <td className="hidden w-24 px-3 py-3 whitespace-nowrap text-tiny xl:table-cell">
-        {latencyMs === null ? (
+      <td className="hidden px-3 py-3 whitespace-nowrap text-tiny lg:table-cell">
+        {agent.load_1 === null || !Number.isFinite(agent.load_1) ? (
           <span className="text-default-400">—</span>
         ) : (
-          <span className="font-mono font-semibold tabular-nums text-[var(--polaris-ink-2)]">
-            {`${Math.round(latencyMs)} ms`}
+          <span
+            className="inline-flex items-center gap-1.5 font-mono tabular-nums"
+            title={t('loadTooltip', { load: agent.load_1.toFixed(2), cores: agent.cpu_cores ?? '?' })}
+          >
+            <span
+              aria-hidden="true"
+              className={clsx(
+                'h-1.5 w-1.5 shrink-0 rounded-full',
+                loadPerCore === null ? 'bg-default-300'
+                  : loadPerCore < 0.7 ? 'bg-success'
+                  : loadPerCore < 1.0 ? 'bg-warning'
+                  : 'bg-danger',
+              )}
+            />
+            {agent.load_1.toFixed(2)}
           </span>
         )}
       </td>
+
+      <td className="hidden px-3 py-3 whitespace-nowrap text-tiny xl:table-cell">
+        {agent.uptime_sec === null || agent.uptime_sec <= 0 ? (
+          <span className="text-default-400">—</span>
+        ) : (
+          <span className="polaris-num" title={uptimeFull}>
+            {uptimeCompact}
+          </span>
+        )}
+      </td>
+
+      {showLatency ? (
+        <td className="hidden w-24 px-3 py-3 whitespace-nowrap text-tiny xl:table-cell">
+          {latencyMs === null ? (
+            <span className="text-default-400">—</span>
+          ) : (
+            <span className="font-mono font-semibold tabular-nums text-[var(--polaris-ink-2)]">
+              {`${Math.round(latencyMs)} ms`}
+            </span>
+          )}
+        </td>
+      ) : null}
 
       <td className="hidden px-3 py-3 whitespace-nowrap text-tiny text-default-500 lg:table-cell">
         <span className="flex items-center gap-1.5">

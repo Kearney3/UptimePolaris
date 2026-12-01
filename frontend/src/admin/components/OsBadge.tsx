@@ -19,6 +19,7 @@ import {
 import type { GlyphSize } from '../../components/ui/GlyphTile';
 import { GlyphTile } from '../../components/ui/GlyphTile';
 import { SimpleMark } from '../notifications/ProviderLogo';
+import type { Tone } from '../../types/tone';
 
 /**
  * A host's operating system, as the distribution's own mark on a white tile.
@@ -65,15 +66,18 @@ export function OsBadge({
   os,
   size = 'md',
   className,
+  badge,
 }: {
   os: string | null;
   size?: 'sm' | 'md' | 'lg';
   className?: string;
+  /** A status light on the tile's corner, as GlyphTile draws it. / 方块角落的状态灯，由 GlyphTile 绘制。 */
+  badge?: Tone | 'maintenance';
 }) {
   const hit = os ? OS_MARKS.find((entry) => entry.test.test(os)) : undefined;
   const px = PX[size];
   return (
-    <GlyphTile size={SIZE[size]} className={className}>
+    <GlyphTile size={SIZE[size]} className={className} badge={badge}>
       {!hit ? (
         <Server size={Math.round(px * 0.9)} />
       ) : hit.icon === 'windows' ? (

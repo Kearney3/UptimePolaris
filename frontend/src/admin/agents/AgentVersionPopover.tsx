@@ -36,11 +36,19 @@ function formatCommandTime(timestamp: number | null | undefined, locale: string)
   }
 }
 
-export function AgentVersionPopover({ agent, latestVersion, onCommandsLoaded, onUpdated }: {
+/** The version with its `v` prefix, as the KPI card and footer show it. / 带有 `v` 前缀的版本号，与 KPI 卡和页脚一致。 */
+function versionLabel(version: string | null): string {
+  if (version === null) return '—';
+  return version.startsWith('v') || version.startsWith('V') ? version : `v${version}`;
+}
+
+export function AgentVersionPopover({ agent, latestVersion, onCommandsLoaded, onUpdated, compact = false }: {
   agent: FleetAgent;
   latestVersion: string | null;
   onCommandsLoaded: (id: string, commands: AgentCommandRecord[]) => void;
   onUpdated: () => void;
+  /** Inline-on-the-name-line variant: no min height, tighter padding. / 名称行内嵌变体：无最小高度，间距更紧凑。 */
+  compact?: boolean;
 }) {
   const t = useTranslations('admin.agents');
   const adminT = useTranslations('admin');
@@ -100,14 +108,15 @@ export function AgentVersionPopover({ agent, latestVersion, onCommandsLoaded, on
           type="button"
           aria-label={t('versionDetails', { name: agent.name })}
           className={clsx(
-            'inline-flex min-h-7 items-center gap-1.5 rounded-md px-2 text-[11.5px] transition-colors focus-visible:outline-2 focus-visible:outline-primary',
+            'inline-flex items-center rounded-md text-[11.5px] transition-colors focus-visible:outline-2 focus-visible:outline-primary',
+            compact ? 'shrink-0 gap-1 px-1.5' : 'min-h-7 gap-1.5 px-2',
             behind
               ? 'bg-warning/15 font-medium text-warning-700 hover:bg-warning/25'
-              : 'text-default-600 hover:bg-default-100',
+              : 'text-default-500 hover:bg-default-100',
           )}
         >
-          {behind ? <ArrowUpCircle size={13} aria-hidden="true" /> : null}
-          <span className="font-mono">{agent.version ?? '—'}</span>
+          {behind ? <ArrowUpCircle size={12} aria-hidden="true" className="shrink-0" /> : null}
+          <span className="font-mono">{versionLabel(agent.version)}</span>
           {behind ? <span>{t('updateAvailable')}</span> : null}
         </button>
       </PopoverTrigger>
@@ -144,7 +153,7 @@ export function AgentVersionPopover({ agent, latestVersion, onCommandsLoaded, on
             <div className="min-w-0">
               <p className="truncate text-[10.5px] text-[var(--polaris-ink-4)]">{t('fieldVersion')}</p>
               <p className="polaris-num mt-0.5 truncate font-mono text-[13px] font-semibold text-[var(--polaris-ink)]">
-                {agent.version ?? '—'}
+                {versionLabel(agent.version)}
               </p>
             </div>
             <ArrowRight size={14} className="shrink-0 text-[var(--polaris-ink-4)]" aria-hidden="true" />
