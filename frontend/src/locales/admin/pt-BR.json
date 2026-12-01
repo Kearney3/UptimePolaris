@@ -1143,6 +1143,7 @@
     "fieldPublicIpv6": "IPv6 público",
     "fieldIsp": "Provedor",
     "fieldRegion": "Região",
+    "fieldOs": "SO",
     "fieldTransport": "Transporte",
     "fieldUptime": "Tempo ativo",
     "fieldLoad": "Carga (1 min)",

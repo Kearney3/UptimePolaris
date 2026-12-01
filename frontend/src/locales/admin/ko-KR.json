@@ -1143,6 +1143,7 @@
     "fieldPublicIpv6": "공인 IPv6",
     "fieldIsp": "통신사",
     "fieldRegion": "지역",
+    "fieldOs": "OS",
     "fieldTransport": "전송 방식",
     "fieldUptime": "가동 시간",
     "fieldLoad": "부하(1분)",

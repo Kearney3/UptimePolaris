@@ -51,7 +51,7 @@ import { useTranslations } from 'use-intl';
 import { Meter } from '../../components/ui/MetricMeters';
 import type { Tone } from '../../types/tone';
 import { EmptyState } from '../components/ConsolePrimitives';
-import { CountryFlag, countryOf, placeOf } from '../components/CountryFlag';
+import { CountryFlag, placeOf } from '../components/CountryFlag';
 import { IconTile } from '../components/IconTile';
 import { RackArt, SearchArt } from '../components/illustrations';
 import { OsBadge } from '../components/OsBadge';
@@ -67,7 +67,7 @@ import { AgentEditDrawer } from './AgentEditDrawer';
 import { AgentVersionPopover } from './AgentVersionPopover';
 import { agentsApi } from './api';
 import { useAgentTaxonomy } from './Taxonomy';
-import { FleetInsights, FleetOverview } from './FleetOverview';
+import { FleetInsights, FleetOverview, countryOf } from './FleetOverview';
 import { useAgentUpdateCheck } from './useAgentUpdateCheck';
 import type { AgentCommandRecord, BatchCommandAction, FleetAgent } from './types';
 
@@ -108,7 +108,7 @@ const FALLBACK_ADMIN_AGENTS_LAYOUT: PageLayoutConfig = {
   list: {
     blocks: [
       { id: 'fleet_stats', type: 'fleet_stats', visible: true, collapsed: false },
-      { id: 'region_distribution', type: 'region_distribution', visible: true, collapsed: false },
+      { id: 'region_distribution', type: 'region_distribution', visible: false, collapsed: false },
       { id: 'agent_table', type: 'agent_table', visible: true, collapsed: false },
     ],
   },
@@ -142,6 +142,7 @@ function AgentFleetPage() {
   const error = fleet.error ? apiErrorMessage(fleet.error) : '';
   const [query, setQuery] = useState('');
   const [stateFilter, setStateFilter] = useState<string | null>(null);
+  const [regionFilter, setRegionFilter] = useState<string | null>(null);
   const [sortBy, setSortBy] = useState<AgentSortKey>('default');
   const [sortDir, setSortDir] = useState<'desc' | 'asc'>('desc');
   const [selected, setSelected] = useState<Set<string>>(new Set());
@@ -231,6 +232,7 @@ function AgentFleetPage() {
       }
       if (taxonomy.enabled && groupFilter && (groupFilter === '__ungrouped' ? agent.group_id !== null : agent.group_id !== groupFilter)) return false;
       if (taxonomy.enabled && tagFilter && !(agent.tags ?? []).some(tag => tag.id === tagFilter)) return false;
+      if (regionFilter !== null && (countryOf(agent.region) ?? '?') !== regionFilter) return false;
       if (stateFilter !== null) {
         if (stateFilter === 'online' && !(agent.active && agent.online === true)) return false;
         if (stateFilter === 'offline' && !(agent.active && agent.online === false)) return false;
@@ -258,7 +260,7 @@ function AgentFleetPage() {
       if (bv === null) return -1;
       return (av - bv) * factor;
     });
-  }, [agents, query, stateFilter, taxonomy.enabled, groupFilter, tagFilter, sortBy, sortDir]);
+  }, [agents, query, stateFilter, regionFilter, taxonomy.enabled, groupFilter, tagFilter, sortBy, sortDir]);
 
 
   const allSelected = rows.length > 0 && rows.every((agent) => selected.has(agent.id));
@@ -501,13 +503,14 @@ function AgentFleetPage() {
           </Select>
         </> : null}
 
-        {(query || stateFilter || groupFilter || tagFilter || sortBy !== 'default') ? (
+        {(query || stateFilter || regionFilter || groupFilter || tagFilter || sortBy !== 'default') ? (
           <Button
             size="sm"
             variant="light"
             onPress={() => {
               setQuery('');
               setStateFilter(null);
+              setRegionFilter(null);
               setGroupFilter(null);
               setTagFilter(null);
               setSortBy('default');
@@ -795,6 +798,8 @@ function AgentFleetPage() {
                   now={clock}
                   stateFilter={stateFilter}
                   onFilter={(bucket) => setStateFilter((prev) => (prev === bucket ? null : bucket))}
+                  regionFilter={regionFilter}
+                  onRegionFilter={(code) => setRegionFilter((prev) => (prev === code ? null : code))}
                 />
               </LayoutBlockWrapper>
             );

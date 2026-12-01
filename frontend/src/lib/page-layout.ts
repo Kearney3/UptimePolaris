@@ -74,6 +74,7 @@ export interface BuiltinBlockMeta {
   descriptionKey: string;
   collapsible?: boolean;
   removable?: boolean;
+  defaultVisible?: boolean;
 }
 
 export interface LayoutPresetDefinition {
@@ -140,7 +141,7 @@ export const BUILTIN_BLOCKS: Record<LayoutTargetKey, Partial<Record<LayoutViewKe
   admin_agents: {
     list: [
       { type: 'fleet_stats', labelKey: 'blocks.fleet_stats', descriptionKey: 'blockDesc.fleet_stats', collapsible: true },
-      { type: 'region_distribution', labelKey: 'blocks.region_distribution', descriptionKey: 'blockDesc.region_distribution', collapsible: true },
+      { type: 'region_distribution', labelKey: 'blocks.region_distribution', descriptionKey: 'blockDesc.region_distribution', collapsible: true, defaultVisible: false },
       { type: 'agent_table', labelKey: 'blocks.agent_table', descriptionKey: 'blockDesc.agent_table', collapsible: false },
     ],
   },
@@ -197,7 +198,7 @@ export function defaultBlocksFor(target: LayoutTargetKey, view: LayoutViewKey): 
   return defs.map((def) => ({
     id: def.type,
     type: def.type,
-    visible: true,
+    visible: def.defaultVisible ?? true,
     collapsed: false,
     ...(def.type === 'server_collection' ? { props: { ...DEFAULT_SERVER_CARD_FIELDS } } : {}),
   }));
@@ -334,7 +335,7 @@ export const LAYOUT_PRESETS: Partial<Record<LayoutTargetKey, LayoutPresetDefinit
           blocks: [
             { id: 'agent_table', type: 'agent_table', visible: true, collapsed: false },
             { id: 'fleet_stats', type: 'fleet_stats', visible: true, collapsed: true },
-            { id: 'region_distribution', type: 'region_distribution', visible: true, collapsed: true },
+            { id: 'region_distribution', type: 'region_distribution', visible: false, collapsed: true },
           ],
         },
       }),
