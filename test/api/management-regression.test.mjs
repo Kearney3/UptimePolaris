@@ -145,7 +145,8 @@ function callback(file, name) {
   const setDraft = (update) => { draft = update; };
   const setSavingGroups = (update) => { saving = update(saving); };
   const setSpecs = () => {};
-  const setSavedAt = () => {}, setSaveError = () => {}, t = (key) => key;
+  const setSavedAt = () => {}, setSaveError = () => {}, t = (key) => key, mutate = () => {};
+  class ApiError extends Error {}
   const requests = [];
   const settingsApi = { updateSettings: (payload) => new Promise((resolve) => requests.push({ payload, resolve })) };
   const save = eval(callback('frontend/src/admin/settings/SettingsSections.tsx', 'save'));
@@ -181,7 +182,8 @@ function callback(file, name) {
   const setValues = (update) => { values = update(values); };
   const setSpecs = (update) => { specs = update(specs); };
   const setDraft = () => {}, setSavingGroups = () => {}, setSavedAt = () => {}, setSaveError = () => {};
-  const t = (key) => key, toast = { error: assert.fail }, schedule = () => {};
+  const t = (key) => key, toast = { error: assert.fail }, schedule = () => {}, mutate = () => {};
+  class ApiError extends Error {}
   const requests = [];
   const settingsApi = {
     updateSettings: (payload) => new Promise((resolve) => requests.push({ type: 'save', payload, resolve })),

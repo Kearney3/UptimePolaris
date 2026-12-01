@@ -25,7 +25,7 @@ function quotaFormToBytes(value: string, unit: 'GB' | 'TB'): number | null {
 import { useEffect, useRef, useState } from 'react';
 import { toast } from '@/components/ui/toast';
 import { useTranslations } from 'use-intl';
-import { ArrowUpRight, CheckCircle2, Plus, RefreshCw } from 'lucide-react';
+import { ArrowUpRight, Calendar, CheckCircle2, Plus, RefreshCw } from 'lucide-react';
 import { Link } from 'react-router';
 import { parseAgentRuntimeConfig, type AgentConfigurationState } from '../../../../shared/agent-runtime-config';
 import { AgentRuntimeFields } from './AgentRuntimeFields';
@@ -108,6 +108,8 @@ export function AgentEditDrawer({ agent, onClose, onUpdated }: {
   const [reinstall, setReinstall] = useState(false);
   const [syncingMonitor, setSyncingMonitor] = useState(false);
   const [syncedMonitor, setSyncedMonitor] = useState(false);
+  const [latencyChanged, setLatencyChanged] = useState(false);
+  const datePickerRef = useRef<HTMLInputElement | null>(null);
   const mounted = useRef(true);
   const saving = useRef(false);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
@@ -147,7 +149,7 @@ export function AgentEditDrawer({ agent, onClose, onUpdated }: {
   const visibilityChanged = taxonomy.enabled && isPublic !== savedPublic;
   const currentMetaPayload = buildMetaPayload();
   const metaChanged = JSON.stringify(currentMetaPayload) !== savedMeta;
-  const changed = visibilityChanged || taxonomyChanged || metaChanged || name.trim() !== saved.name || active !== saved.active || probeEnabled !== saved.probeEnabled || configChanged;
+  const changed = latencyChanged || visibilityChanged || taxonomyChanged || metaChanged || name.trim() !== saved.name || active !== saved.active || probeEnabled !== saved.probeEnabled || configChanged;
   const hasLinkedMonitor = syncedMonitor || (detail?.active_host_monitor_count ?? 0) > 0;
   const syncHostMonitor = async () => {
     if (syncingMonitor || hasLinkedMonitor) return;
@@ -233,10 +235,11 @@ export function AgentEditDrawer({ agent, onClose, onUpdated }: {
     setSaved(baseline);
     setBusy(false);
     saving.current = false;
-    if (failures.length < results.length) onUpdated();
+    if (failures.length < results.length || latencyChanged) onUpdated();
     if (failures.length) {
       setError([...(failures.length < results.length ? [t('savePartial')] : []), ...failures].join('\n'));
     } else {
+      setLatencyChanged(false);
       toast.success(t('savedToast'));
       onClose();
     }
@@ -418,15 +421,62 @@ export function AgentEditDrawer({ agent, onClose, onUpdated }: {
                   </SelectItem>
                 ))}
               </Select>
-              <Input
-                type="date"
-                size="sm"
-                variant="bordered"
-                label={t('billingExpiresAt')}
-                value={billingExpiresAt}
-                onValueChange={setBillingExpiresAt}
-                isDisabled={busy}
-              />
+              <div className="relative">
+                <Input
+                  type="text"
+                  inputMode="numeric"
+                  size="sm"
+                  variant="bordered"
+                  label={t('billingExpiresAt')}
+                  placeholder={billingCycle === 'free' ? t('billingExpiresLongTermPlaceholder') : 'YYYY-MM-DD'}
+                  value={billingExpiresAt}
+                  onValueChange={setBillingExpiresAt}
+                  isDisabled={busy}
+                  endContent={
+                    <div className="inline-flex shrink-0 items-center gap-1">
+                      {billingCycle === 'free' ? (
+                        billingExpiresAt.trim() ? (
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => setBillingExpiresAt('')}
+                            className="rounded-md border border-[var(--polaris-line)] bg-[var(--polaris-well)] px-1.5 py-0.5 text-[11px] font-medium text-[var(--polaris-ink-2)] transition-colors hover:text-[var(--polaris-ink)]"
+                          >
+                            {t('billingSetLongTerm')}
+                          </button>
+                        ) : (
+                          <span className="rounded-md bg-success/10 px-1.5 py-0.5 text-[11px] font-medium text-success-700 dark:text-success-400">
+                            {t('billingLongTerm')}
+                          </span>
+                        )
+                      ) : null}
+                      <button
+                        type="button"
+                        disabled={busy}
+                        aria-label={t('billingPickDate')}
+                        onClick={() => {
+                          const el = datePickerRef.current;
+                          if (!el) return;
+                          if (typeof el.showPicker === 'function') el.showPicker();
+                          else el.focus();
+                        }}
+                        className="inline-flex h-6 w-6 items-center justify-center rounded-md text-[var(--polaris-ink-3)] transition-colors hover:bg-[var(--polaris-hover)] hover:text-[var(--polaris-ink)]"
+                      >
+                        <Calendar size={14} aria-hidden="true" />
+                      </button>
+                    </div>
+                  }
+                />
+                <input
+                  ref={datePickerRef}
+                  type="date"
+                  tabIndex={-1}
+                  aria-hidden="true"
+                  value={/^\d{4}-\d{2}-\d{2}$/.test(billingExpiresAt.trim()) ? billingExpiresAt.trim() : ''}
+                  onChange={(e) => setBillingExpiresAt(e.target.value)}
+                  className="pointer-events-none absolute right-2 bottom-1 h-0 w-0 opacity-0"
+                />
+              </div>
               <Input
                 type="number"
                 size="sm"
@@ -456,7 +506,7 @@ export function AgentEditDrawer({ agent, onClose, onUpdated }: {
               <h3 className="text-[13px] font-semibold text-[var(--polaris-ink)]">{t('trafficSection')}</h3>
               <p className="mt-0.5 text-tiny text-default-500">{t('trafficSectionHint')}</p>
             </div>
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
               <Input
                 type="number"
                 size="sm"
@@ -517,24 +567,23 @@ export function AgentEditDrawer({ agent, onClose, onUpdated }: {
                 onValueChange={setQuotaResetDay}
                 isDisabled={busy}
               />
-              <div className="flex flex-col justify-between gap-1.5 rounded-xl border border-[var(--polaris-line)] bg-[var(--polaris-well)]/55 px-3 py-2">
-                <span className="text-[11px] font-medium text-[var(--polaris-ink-3)]">{t('trafficQuotaMode')}</span>
-                <Segmented<TrafficQuotaMode>
-                  value={quotaMode}
-                  onChange={setQuotaMode}
-                  label={t('trafficQuotaMode')}
-                  options={TRAFFIC_QUOTA_MODES.map((mode) => ({
-                    value: mode,
-                    label: t(`trafficModeOption.${mode}`),
-                  }))}
-                  className="self-start"
-                />
-              </div>
+            </div>
+            <div className="polaris-well flex flex-wrap items-center justify-between gap-2.5 rounded-xl px-3.5 py-2.5">
+              <span className="text-[12px] font-medium text-[var(--polaris-ink-2)]">{t('trafficQuotaMode')}</span>
+              <Segmented<TrafficQuotaMode>
+                value={quotaMode}
+                onChange={setQuotaMode}
+                label={t('trafficQuotaMode')}
+                options={TRAFFIC_QUOTA_MODES.map((mode) => ({
+                  value: mode,
+                  label: t(`trafficModeOption.${mode}`),
+                }))}
+              />
             </div>
           </section>
 
           {/* Outbound latency targets / 出向延迟探测目标 */}
-          <AgentLatencySection agentId={agent.id} disabled={busy} />
+          <AgentLatencySection agentId={agent.id} disabled={busy} onChanged={() => { setLatencyChanged(true); onUpdated(); }} />
 
           {/* Runtime configuration / 当前配置 */}
           <section className="polaris-card flex flex-col gap-3 p-4" aria-label={t('configTitle')}>

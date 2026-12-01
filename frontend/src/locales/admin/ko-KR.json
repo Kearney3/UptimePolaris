@@ -1384,7 +1384,11 @@
     "monitorStatusDown": "장애",
     "monitorStatusPending": "대기",
     "visibilityPublic": "공개",
-    "visibilityPrivate": "비공개"
+    "visibilityPrivate": "비공개",
+    "billingLongTerm": "무기한",
+    "billingSetLongTerm": "무기한 설정",
+    "billingExpiresLongTermPlaceholder": "무기한 (또는 YYYY-MM-DD)",
+    "billingPickDate": "만료일 선택"
   },
   "quick": {
     "lastPush": "마지막 수신",

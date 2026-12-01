@@ -44,7 +44,15 @@ function emptyTargetDraft(agentId: string, sortOrder: number): AgentLatencyTarge
  * Per-agent outbound latency target manager inside AgentEditDrawer.
  * Lists targets bound to this agent, supports inline CRUD, and lets operators instantiate templates from Settings.
  */
-export function AgentLatencySection({ agentId, disabled = false }: { agentId: string; disabled?: boolean }) {
+export function AgentLatencySection({
+  agentId,
+  disabled = false,
+  onChanged,
+}: {
+  agentId: string;
+  disabled?: boolean;
+  onChanged?: () => void;
+}) {
   const t = useTranslations('admin.agents');
   const adminT = useTranslations('admin');
   const apiErrorMessage = useApiErrorMessage();
@@ -129,6 +137,7 @@ export function AgentLatencySection({ agentId, disabled = false }: { agentId: st
         sort_order: nextSortOrder(),
       });
       await targetsQuery.mutate();
+      onChanged?.();
       toast.success(t('latencyTargetSaved'));
     } catch (e) {
       toast.error(apiErrorMessage(e));
@@ -163,6 +172,7 @@ export function AgentLatencySection({ agentId, disabled = false }: { agentId: st
         await latencyTargetsApi.create(payload);
       }
       await targetsQuery.mutate();
+      onChanged?.();
       toast.success(t('latencyTargetSaved'));
       setModalOpen(false);
     } catch (e) {
@@ -177,6 +187,7 @@ export function AgentLatencySection({ agentId, disabled = false }: { agentId: st
     try {
       await latencyTargetsApi.update(target.id, patch);
       await targetsQuery.mutate();
+      onChanged?.();
     } catch (e) {
       toast.error(apiErrorMessage(e));
     } finally {
@@ -196,6 +207,7 @@ export function AgentLatencySection({ agentId, disabled = false }: { agentId: st
         await latencyTargetsApi.remove(pendingDelete.id);
       }
       await targetsQuery.mutate();
+      onChanged?.();
       toast.success(t('latencyTargetDeleted'));
       setPendingDelete(null);
     } catch (e) {

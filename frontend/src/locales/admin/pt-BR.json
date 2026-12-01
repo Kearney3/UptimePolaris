@@ -1384,7 +1384,11 @@
     "monitorStatusDown": "Fora do ar",
     "monitorStatusPending": "Pendente",
     "visibilityPublic": "Público",
-    "visibilityPrivate": "Privado"
+    "visibilityPrivate": "Privado",
+    "billingLongTerm": "Permanente",
+    "billingSetLongTerm": "Definir permanente",
+    "billingExpiresLongTermPlaceholder": "Permanente (ou YYYY-MM-DD)",
+    "billingPickDate": "Escolher data"
   },
   "quick": {
     "lastPush": "Último sinal",

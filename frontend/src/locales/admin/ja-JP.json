@@ -1384,7 +1384,11 @@
     "monitorStatusDown": "障害",
     "monitorStatusPending": "待機中",
     "visibilityPublic": "公開",
-    "visibilityPrivate": "非公開"
+    "visibilityPrivate": "非公開",
+    "billingLongTerm": "無期限",
+    "billingSetLongTerm": "無期限にする",
+    "billingExpiresLongTermPlaceholder": "無期限（または YYYY-MM-DD）",
+    "billingPickDate": "有効期限を選択"
   },
   "quick": {
     "lastPush": "最終受信",

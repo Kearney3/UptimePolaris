@@ -19,6 +19,20 @@
   gap: 16px;
   align-items: stretch;
 }
+.server-overview-grid > * {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  height: 100%;
+}
+.server-overview-grid .server-overview-map,
+.server-overview-grid .server-fleet-strip {
+  flex: 1;
+  height: 100%;
+}
+.server-overview-grid .server-fleet-strip {
+  grid-auto-rows: 1fr;
+}
 .server-fleet-strip {
   container-type: inline-size;
   display: grid;

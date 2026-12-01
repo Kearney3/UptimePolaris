@@ -1384,7 +1384,11 @@
     "monitorStatusDown": "Down",
     "monitorStatusPending": "Pending",
     "visibilityPublic": "Public",
-    "visibilityPrivate": "Private"
+    "visibilityPrivate": "Private",
+    "billingLongTerm": "Permanent",
+    "billingSetLongTerm": "Set permanent",
+    "billingExpiresLongTermPlaceholder": "Permanent (or YYYY-MM-DD)",
+    "billingPickDate": "Pick expiry date"
   },
   "quick": {
     "lastPush": "Last heartbeat",

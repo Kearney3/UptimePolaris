@@ -1384,7 +1384,11 @@
     "monitorStatusDown": "Сбой",
     "monitorStatusPending": "Ожидание",
     "visibilityPublic": "Публичный",
-    "visibilityPrivate": "Приватный"
+    "visibilityPrivate": "Приватный",
+    "billingLongTerm": "Бессрочно",
+    "billingSetLongTerm": "Сделать бессрочным",
+    "billingExpiresLongTermPlaceholder": "Бессрочно (или YYYY-MM-DD)",
+    "billingPickDate": "Выбрать дату"
   },
   "quick": {
     "lastPush": "Последний сигнал",

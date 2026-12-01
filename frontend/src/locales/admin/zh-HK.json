@@ -1384,7 +1384,11 @@
     "monitorStatusDown": "故障",
     "monitorStatusPending": "待定",
     "visibilityPublic": "公開",
-    "visibilityPrivate": "私密"
+    "visibilityPrivate": "私密",
+    "billingLongTerm": "長期",
+    "billingSetLongTerm": "設為長期",
+    "billingExpiresLongTermPlaceholder": "長期有效（或 YYYY-MM-DD）",
+    "billingPickDate": "選擇到期日期"
   },
   "quick": {
     "lastPush": "最近上報",
