@@ -939,10 +939,11 @@ function GpuSummaryBadge({ agent, t, summary }: { agent: FleetAgent; t: ReturnTy
   const tempTone = tone === 'danger'
     ? 'text-danger-600 dark:text-danger-400'
     : tone === 'warning' ? 'text-warning-700 dark:text-warning-400' : 'text-default-500';
-  const metricsText = [
-    summary.util_pct === null ? null : `${summary.util_pct.toFixed(1)}%`,
-    summary.mem_used_bytes === null && summary.mem_total_bytes === null ? null : `${formatBytes(summary.mem_used_bytes)} / ${formatBytes(summary.mem_total_bytes)}`,
-  ].filter(Boolean).join(' · ');
+  const utilText = summary.util_pct === null ? null : `${summary.util_pct.toFixed(1)}%`;
+  const memText = summary.mem_used_bytes === null && summary.mem_total_bytes === null
+    ? null
+    : `${formatBytes(summary.mem_used_bytes)} / ${formatBytes(summary.mem_total_bytes)}`;
+  const hasLeadingMetric = utilText !== null || memText !== null;
   return (
     <Tooltip
       delay={300}
@@ -966,16 +967,25 @@ function GpuSummaryBadge({ agent, t, summary }: { agent: FleetAgent; t: ReturnTy
       }
     >
       <span
-        className="flex items-center gap-1.5 text-tiny tabular-nums text-default-500"
+        tabIndex={0}
+        className="inline-flex w-fit max-w-full cursor-default flex-wrap items-center gap-x-1.5 gap-y-0.5 text-tiny tabular-nums text-default-500 outline-none focus-visible:rounded-sm focus-visible:ring-1 focus-visible:ring-primary"
         aria-label={t('gpuSummaryFor', { name: agent.name })}
       >
-        <Gpu size={12} className="shrink-0" aria-hidden="true" />
-        <span className="font-medium text-[var(--polaris-ink-2)]">{t('gpuSummaryLabel')}{summary.count > 1 ? ` ${summary.count}×` : ''}</span>
-        {metricsText ? <span>{metricsText}</span> : null}
+        <span className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap font-medium text-[var(--polaris-ink-2)]">
+          <Gpu size={12} className="shrink-0" aria-hidden="true" />
+          {t('gpuSummaryLabel')}{summary.count > 1 ? ` ${summary.count}×` : ''}
+        </span>
+        {utilText ? <span className="whitespace-nowrap">{utilText}</span> : null}
+        {memText ? (
+          <>
+            {utilText ? <span aria-hidden="true">·</span> : null}
+            <span className="whitespace-nowrap">{memText}</span>
+          </>
+        ) : null}
         {summary.temp_c === null ? null : (
           <>
-            {metricsText ? <span aria-hidden="true">·</span> : null}
-            <span className={clsx('inline-flex items-center gap-1', tempTone)}>
+            {hasLeadingMetric ? <span aria-hidden="true">·</span> : null}
+            <span className={clsx('inline-flex shrink-0 items-center gap-1 whitespace-nowrap', tempTone)}>
               {tone === 'normal' ? null : <AlertTriangle size={11} className="shrink-0" aria-hidden="true" />}
               {tone === 'normal' ? null : <span className="sr-only">{t('hardwareHighTemperature')}</span>}
               {t('hardwareTemperatureValue', { value: formatOneDecimal(summary.temp_c) })}

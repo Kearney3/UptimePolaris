@@ -85,15 +85,16 @@ const tooltip = summary => { render(summary); return renderToStaticMarkup(toolti
 
 let html = render(single);
 assert.match(html, /aria-label="GPU summary for gpu-host"/);
-assert.match(html, /GPU<\/span><span>37\.3% · 6\.0 GB \/ 24\.0 GB<\/span>/);
-assert.match(html, /·<\/span><span class="inline-flex items-center gap-1 text-default-500">64\.4 °C/);
+assert.match(html, /flex-wrap/);
+assert.match(html, /GPU<\/span><span class="whitespace-nowrap">37\.3%<\/span><span aria-hidden="true">·<\/span><span class="whitespace-nowrap">6\.0 GB \/ 24\.0 GB<\/span>/);
+assert.match(html, /·<\/span><span class="inline-flex shrink-0 items-center gap-1 whitespace-nowrap text-default-500">64\.4 °C/);
 assert.doesNotMatch(html, /×|High temperature|text-warning-700|text-danger-600|AlertTriangle/);
 assert.match(tooltip(single), /NVIDIA RTX 4090/);
 assert.match(tooltip(single), /37\.3% · 6\.0 GB \/ 24\.0 GB · 64\.4 °C/);
 assert.doesNotMatch(tooltip(single), /NVIDIA NVIDIA| · NVIDIA/, 'vendor is not part of the fleet tooltip');
 
 html = render(multi);
-assert.match(html, /GPU 3×<\/span><span>95\.5% · 600 B \/ 2\.9 KB/, '3000 bytes formats with the shared byte formatter');
+assert.match(html, /GPU 3×<\/span><span class="whitespace-nowrap">95\.5%<\/span><span aria-hidden="true">·<\/span><span class="whitespace-nowrap">600 B \/ 2\.9 KB<\/span>/, '3000 bytes formats with the shared byte formatter');
 assert.match(html, /text-warning-700 dark:text-warning-400/);
 assert.match(html, /class="sr-only">High temperature/);
 assert.match(html, /88 °C/);
@@ -105,7 +106,7 @@ assert.match(html, /96\.3 °C/);
 html = render({ ...multi, temp_c: 84.9 });
 assert.doesNotMatch(html, /High temperature|text-warning-700|text-danger-600/);
 html = render(partial);
-assert.match(html, /GPU 3×<\/span><span>12\.5% · 5 B \/ 10 B<\/span><span aria-hidden="true">·<\/span><span class="inline-flex items-center gap-1 text-default-500">60 °C/);
+assert.match(html, /GPU 3×<\/span><span class="whitespace-nowrap">12\.5%<\/span><span aria-hidden="true">·<\/span><span class="whitespace-nowrap">5 B \/ 10 B<\/span><span aria-hidden="true">·<\/span><span class="inline-flex shrink-0 items-center gap-1 whitespace-nowrap text-default-500">60 °C/);
 assert.match(tooltip(partial), /Minimal<\/span><span[^>]*>No readings</);
 assert.match(tooltip(partial), /Has memory<\/span><span[^>]*>5 B \/ 10 B/);assert.match(tooltip(partial), /Has util<\/span><span[^>]*>12\.5% · 60 °C/);
 html = render(nullable);
@@ -114,7 +115,7 @@ assert.doesNotMatch(html, /°C| \/ /);
 const tempOnly = gpuSummary(JSON.stringify([{ index: 0, name: 'Thermal Only', temp_c: 68 }]));
 html = render(tempOnly);
 assert.doesNotMatch(html, /·/, 'temperature-only GPU omits leading dot separator');
-assert.match(html, /GPU<\/span><span class="inline-flex items-center gap-1 text-default-500">68 °C/);
+assert.match(html, /GPU<\/span><span class="inline-flex shrink-0 items-center gap-1 whitespace-nowrap text-default-500">68 °C/);
 const identicalDual = gpuSummary(JSON.stringify([{ index: 0, name: 'RTX 4090', util_pct: 20 }, { index: 1, name: 'RTX 4090', util_pct: 80 }]));
 assert.deepEqual(identicalDual.lines.map(line => line.index), [0, 1]);
 assert.match(tooltip(identicalDual), /RTX 4090[\s\S]*20\.0%[\s\S]*RTX 4090[\s\S]*80\.0%/);
