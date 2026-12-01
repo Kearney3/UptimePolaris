@@ -42,20 +42,47 @@ function isDark(hex: string): boolean {
 }
 
 /**
- * Mixes a hex colour toward white; mid-dark brand tones (e.g. Debian's
- * `#A81D33`, luminance 60.1) sink into dark tiles, so dark mode lifts them to
- * a readable tint while light mode keeps the vendor colour untouched.
+ * Lifts a mid-dark brand colour in HSL while preserving its saturation.
  *
- * 将颜色向白色混合：中等亮度的品牌色（如 Debian 的 `#A81D33`，亮度 60.1）
- * 在深色背景上会沉入暗色块，深色模式下提亮显示，浅色模式保持原色。
+ * Mixing linearly toward white washes hues like Debian's `#A81D33` (luminance
+ * 60.1) into a dusty pink on dark tiles; raising HSL lightness to ~58% keeps
+ * the brand chroma crisp in dark mode while light mode stays untouched.
+ *
+ * 在 HSL 空间保持饱和度提亮中等偏暗的品牌色。直接向白色线性混合会把 Debian 的
+ * `#A81D33`（亮度 60.1）洗成发灰的淡粉色；抬升 HSL 亮度到约 58% 可在深色块中
+ * 保持品牌色鲜明通透，浅色模式保持原色。
  */
 function liftForDark(hex: string): string {
   const n = Number.parseInt(hex, 16);
-  const mix = (channel: number) => Math.round(channel + (255 - channel) * 0.45);
-  const r = mix((n >> 16) & 255);
-  const g = mix((n >> 8) & 255);
-  const b = mix(n & 255);
-  return `#${((r << 16) | (g << 8) | b).toString(16).padStart(6, '0')}`;
+  const r = ((n >> 16) & 255) / 255;
+  const g = ((n >> 8) & 255) / 255;
+  const b = (n & 255) / 255;
+  const max = Math.max(r, g, b);
+  const min = Math.min(r, g, b);
+  let h = 0;
+  let s = 0;
+  const l = (max + min) / 2;
+  if (max !== min) {
+    const d = max - min;
+    s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
+    h = max === r ? (g - b) / d + (g < b ? 6 : 0) : max === g ? (b - r) / d + 2 : (r - g) / d + 4;
+    h /= 6;
+  }
+  const nextL = Math.max(l, 0.58);
+  const nextS = Math.min(1, s * 1.08);
+  const q = nextL < 0.5 ? nextL * (1 + nextS) : nextL + nextS - nextL * nextS;
+  const p2 = 2 * nextL - q;
+  const hue = (t: number) => {
+    const u = t < 0 ? t + 1 : t > 1 ? t - 1 : t;
+    if (u < 1 / 6) return p2 + (q - p2) * 6 * u;
+    if (u < 1 / 2) return q;
+    if (u < 2 / 3) return p2 + (q - p2) * (2 / 3 - u) * 6;
+    return p2;
+  };
+  const rr = Math.round(hue(h + 1 / 3) * 255);
+  const gg = Math.round(hue(h) * 255);
+  const bb = Math.round(hue(h - 1 / 3) * 255);
+  return `#${((rr << 16) | (gg << 8) | bb).toString(16).padStart(6, '0')}`;
 }
 
 const LIFT_THRESHOLD = 90;

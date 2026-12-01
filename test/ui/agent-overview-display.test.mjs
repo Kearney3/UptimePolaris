@@ -191,4 +191,46 @@ const overview = (agents, summ = summary({ total: agents.length })) =>
   assert.equal(markOf('Linux 6.1'), 'Linux', 'plain linux still falls through to the generic mark');
 }
 
+// 6. SimpleMark lifts mid-dark brand marks (e.g. Debian #A81D33) in HSL in dark mode so saturation stays crisp.
+{
+  const source = readFileSync('frontend/src/admin/notifications/ProviderLogo.tsx', 'utf8');
+  const compiledLogo = await esbuild.build({
+    stdin: {
+      contents: source
+        .replace(/^import[\s\S]*?;\r?\n/gm, '')
+        .replace(/^export type .*?;\r?\n/gm, '')
+        .replace(/export function /g, 'function ') + '\nexport { SimpleMark };',
+      resolveDir: process.cwd(),
+      loader: 'tsx',
+    },
+    write: false, format: 'cjs', jsx: 'transform',
+  });
+  let currentTheme = 'dark';
+  const logoBindings = {
+    React,
+    Bird: () => null,
+    Megaphone: () => null,
+    Webhook: () => null,
+    useTheme: () => ({ resolvedTheme: currentTheme }),
+    GlyphTile: ({ children }) => React.createElement('span', null, children),
+    ...require('simple-icons'),
+  };
+  const logoModule = { exports: {} };
+  Function('module', 'exports', ...Object.keys(logoBindings), compiledLogo.outputFiles[0].text)(logoModule, logoModule.exports, ...Object.values(logoBindings));
+  const { SimpleMark } = logoModule.exports;
+  const { siDebian, siApple, siUbuntu } = require('simple-icons');
+
+  currentTheme = 'dark';
+  const darkDebian = renderToStaticMarkup(React.createElement(SimpleMark, { icon: siDebian, px: 17 }));
+  assert.match(darkDebian, /fill="#e6425c"/i, 'Debian lifts to vivid crimson-rose in dark mode instead of desaturated dusty pink');
+  const darkUbuntu = renderToStaticMarkup(React.createElement(SimpleMark, { icon: siUbuntu, px: 17 }));
+  assert.match(darkUbuntu, /fill="#E95420"/i, 'bright brand colours stay untouched in dark mode');
+  const darkApple = renderToStaticMarkup(React.createElement(SimpleMark, { icon: siApple, px: 17 }));
+  assert.match(darkApple, /fill="currentColor"/, 'near-black marks still use currentColor ink');
+
+  currentTheme = 'light';
+  const lightDebian = renderToStaticMarkup(React.createElement(SimpleMark, { icon: siDebian, px: 17 }));
+  assert.match(lightDebian, /fill="#A81D33"/i, 'light mode keeps Debian vendor colour untouched');
+}
+
 console.log('PASS fleet overview: OS mix truncation, stale_for_sec recency, discrete region lights, and new OS marks');
