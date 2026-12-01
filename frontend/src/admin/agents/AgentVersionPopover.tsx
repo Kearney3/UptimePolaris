@@ -108,11 +108,17 @@ export function AgentVersionPopover({ agent, latestVersion, onCommandsLoaded, on
           type="button"
           aria-label={t('versionDetails', { name: agent.name })}
           className={clsx(
-            'inline-flex items-center rounded-md text-[11.5px] transition-colors focus-visible:outline-2 focus-visible:outline-primary',
+            'inline-flex items-center rounded-md text-[11.5px] transition-[color,background-color,opacity] focus-visible:outline-2 focus-visible:outline-primary',
             compact ? 'shrink-0 gap-1 px-1.5' : 'min-h-7 gap-1.5 px-2',
             behind
               ? 'bg-warning/15 font-medium text-warning-700 hover:bg-warning/25'
               : 'text-default-500 hover:bg-default-100',
+            /* When every up-to-date row shows the same version inline after
+               variable-length hostnames, the column zig-zags with repeated noise;
+               keep behind/unknown always visible and reveal current on hover/focus.
+               当最新主机在长短不一的主机名后重复显示同一版本号时，整列会左右错落；
+               落后/未知版本常驻高亮，最新版本平时隐藏、悬停或聚焦该行时浮现。 */
+            compact && current && !open && 'opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100',
           )}
         >
           {behind ? <ArrowUpCircle size={12} aria-hidden="true" className="shrink-0" /> : null}
