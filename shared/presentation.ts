@@ -1,5 +1,6 @@
 import { validateBuiltinThemeOptions } from './builtin-theme';
 import { validatePageLayout, type PageLayoutConfig } from './page-layout';
+import { validateThemePageLayoutShape } from './theme-layout';
 
 export type PageKind = 'monitor' | 'agent' | 'ai';
 export const PAGE_KINDS: PageKind[] = ['monitor', 'agent', 'ai'];
@@ -177,7 +178,8 @@ export function parsePresentation(value: unknown): PresentationConfig | null {
       themeOptionsSize(page.themeOptions) > THEME_OPTIONS_MAX_BYTES
     )
       return null;
-    if (Object.hasOwn(page.themeOptions, 'pageLayout') && page.themeOptions.pageLayout !== null && !validatePageLayout(kind, page.themeOptions.pageLayout)) return null;
+    if (Object.hasOwn(page.themeOptions, 'pageLayout') && page.themeOptions.pageLayout !== null && page.theme === null && !validatePageLayout(kind, page.themeOptions.pageLayout)) return null;
+    if (Object.hasOwn(page.themeOptions, 'pageLayout') && page.themeOptions.pageLayout !== null && page.theme !== null && !validateThemePageLayoutShape(page.themeOptions.pageLayout)) return null;
     if (page.theme === null && !validateBuiltinThemeOptions(kind, page.themeOptions)) return null;
     pages[kind] = structuredClone(page);
   }

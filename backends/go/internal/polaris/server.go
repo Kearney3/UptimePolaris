@@ -60,6 +60,8 @@ type App struct {
 	chainClient        *http.Client
 	middleware         *middlewareProber
 	subscriptionClient *http.Client
+	themeStoreClient   *http.Client
+	themeStore         themeStoreState
 	trustedProxies     []netip.Prefix
 	externalAuth       *externalAuthenticator
 }
@@ -355,6 +357,7 @@ func (a *App) routes() {
 	a.taxonomyRoutes()
 	a.agentRoutes()
 	a.themeRoutes()
+	a.themeStoreRoutes()
 	a.notificationRoutes()
 	a.aiRoutes()
 	a.subscriptionRoutes()

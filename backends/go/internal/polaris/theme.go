@@ -192,7 +192,7 @@ func validateManifest(m Object) error {
 	seen := map[string]bool{}
 	for _, v := range definitions {
 		d := object(v)
-		if d == nil || !knownFields(d, []string{"id", "name", "target", "entry", "capabilities", "options"}) {
+		if d == nil || !knownFields(d, []string{"id", "name", "target", "entry", "capabilities", "options", "layout"}) {
 			return fail("manifest_theme_invalid")
 		}
 		id := str(d, "id")
@@ -255,6 +255,9 @@ func validateManifest(m Object) error {
 			if value, exists := o["default"]; exists && !validThemeOption(o, value) {
 				return fail("manifest_option_default_invalid")
 			}
+		}
+		if layout, exists := d["layout"]; exists && !validateThemeLayoutDeclaration(layout) {
+			return fail("manifest_layout_invalid")
 		}
 	}
 	return nil
@@ -508,12 +511,17 @@ func (a *App) installTheme(ctx context.Context, raw []byte, source string) (Obje
 					return failure("theme_unavailable", 409)
 				}
 				options := Object{}
+				rawOptions := object(page["themeOptions"])
+				pageLayout, hasPageLayout := rawOptions["pageLayout"]
 				for _, item := range array(definition["options"]) {
 					option := object(item)
 					key := str(option, "key")
 					if value, ok := object(page["themeOptions"])[key]; ok && validThemeOption(option, value) {
 						options[key] = value
 					}
+				}
+				if hasPageLayout && (pageLayout == nil || object(definition["layout"]) != nil && validateThemePageLayout(pageLayout, object(definition["layout"]))) {
+					options["pageLayout"] = pageLayout
 				}
 				selected["version"] = versionKey
 				page["themeOptions"] = options
@@ -597,6 +605,12 @@ func (a *App) validatePageTheme(ctx context.Context, kind string, page Object) e
 		specs[str(o, "key")] = o
 	}
 	for key, value := range object(page["themeOptions"]) {
+		if key == "pageLayout" {
+			if value != nil && (object(definition["layout"]) == nil || !validateThemePageLayout(value, object(definition["layout"]))) {
+				return failure("theme_unavailable", 409)
+			}
+			continue
+		}
 		o := specs[key]
 		if o == nil || !validThemeOption(o, value) {
 			return failure("theme_unavailable", 409)
@@ -697,9 +711,19 @@ func (a *App) themeRoutes() {
 			if source == "" {
 				return failure("url_required", 400)
 			}
+			checksum, e := themeInstallChecksum(b["sha256"])
+			if e != nil {
+				return e
+			}
 			raw, e = a.downloadTheme(r.Context(), source)
 			if e != nil {
 				return e
+			}
+			if checksum != "" {
+				digest := sha256.Sum256(raw)
+				if hex.EncodeToString(digest[:]) != checksum {
+					return failure("theme_checksum_mismatch", 422)
+				}
 			}
 		}
 		result, e := a.installTheme(r.Context(), raw, source)
@@ -956,7 +980,7 @@ func (a *App) serveThemePage(w http.ResponseWriter, r *http.Request) bool {
 	} else {
 		directory += "/"
 	}
-	injection := `<base href="/theme/` + str(version, "prefix") + `/` + directory + `"><script defer src="/polaris-theme-sdk.js" data-capabilities="` + html.EscapeString(strings.Join(stringsOf(definition["capabilities"]), " ")) + `"></script><script defer src="/polaris-maintenance.js" data-locale="auto"></script>`
+	injection := `<base href="/theme/` + str(version, "prefix") + `/` + directory + `"><script defer src="/polaris-theme-sdk.js" data-capabilities="` + html.EscapeString(strings.Join(stringsOf(definition["capabilities"]), " ")) + `"></script><script defer src="/polaris-maintenance.js" data-locale="auto"></script><script defer>window.polarisTheme = Object.freeze({...window.polarisTheme, options:` + encode(object(page["themeOptions"])) + `});</script>`
 	head := regexp.MustCompile(`(?i)<head\b[^>]*>`).FindStringIndex(content)
 	injection += str(page, "headCode")
 	if head != nil {

@@ -230,9 +230,38 @@ export function ServerList(props: ListProps) {
     return null;
   };
 
+  const renderBlocks = () => {
+    const visibleBlocks = blocks.filter((b) => {
+      if (!b.visible) return false;
+      if (b.type === 'world_map' && narrow && view === 'map') return false;
+      return true;
+    });
+    const nodes: ReactNode[] = [];
+    for (let i = 0; i < visibleBlocks.length; i++) {
+      const current = visibleBlocks[i];
+      const next = visibleBlocks[i + 1];
+      const isOverviewPair =
+        next &&
+        ((current.type === 'fleet_summary' && next.type === 'world_map') ||
+          (current.type === 'world_map' && next.type === 'fleet_summary'));
+      if (isOverviewPair) {
+        nodes.push(
+          <div key={`${current.id}:${next.id}`} className="server-overview-grid">
+            {renderBlock(current)}
+            {renderBlock(next)}
+          </div>,
+        );
+        i++;
+        continue;
+      }
+      nodes.push(renderBlock(current));
+    }
+    return nodes;
+  };
+
   return (
     <div className="flex flex-col gap-4">
-      {blocks.map(renderBlock)}
+      {renderBlocks()}
       <CompareTray servers={servers} selection={selection} onRemove={props.onSelect} onClear={props.onClearSelection} onCompare={props.onCompare} />
     </div>
   );

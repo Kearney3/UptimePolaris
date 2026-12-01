@@ -26,6 +26,7 @@ import { cachePublicResponse, invalidatePublicCache, publicCacheKey, publicVisib
 import { publicRoutes } from './lib/public/routes';
 import { settingsRoutes } from './lib/settings/routes';
 import { themeRoutes } from './lib/theme/routes';
+import { themeStoreRoutes } from './lib/theme/store';
 import type { Env } from './types';
 import { presentationScope } from './lib/presentation/context';
 import { presentationRoutes } from './lib/presentation/routes';
@@ -42,6 +43,9 @@ export const api = new Hono<{ Bindings: Env }>();
 api.use('*', dbScopeMiddleware);
 api.use('/api/*', presentationScope);
 api.use('/api/admin/panel-layouts', panelLayoutHeaders);
+api.use('/api/themes/store', panelLayoutHeaders);
+api.use('/api/themes/store/*', panelLayoutHeaders);
+api.use('/api/themes/install', panelLayoutHeaders);
 
 // 错误响应不进入共享缓存。
 // Error responses must not enter the shared cache.
@@ -255,6 +259,7 @@ api.route('/', agentTransportRoutes);
 /** Queue a whitelisted command after checking the feature switch, Agent capability and liveness. / 检查功能开关、Agent 能力及在线状态后，将白名单命令入队。 */
 
 api.route('/', themeRoutes);
+api.route('/', themeStoreRoutes);
 
 api.route('/', jobRoutes);
 

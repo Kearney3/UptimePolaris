@@ -21,6 +21,8 @@ async function output(name, contents) {
 }
 await output('host_monitor_shared.go', await fs.readFile(path.join(root, 'shared/host-monitor.go'), 'utf8'));
 await output('page_layout_shared.go', await fs.readFile(path.join(root, 'shared/page-layout.go'), 'utf8'));
+await output('theme_layout_shared.go', await fs.readFile(path.join(root, 'shared/theme-layout.go'), 'utf8'));
+await output('theme_store_shared.go', await fs.readFile(path.join(root, 'shared/theme-store.go'), 'utf8'));
 await output('agent-release-repository.json', await fs.readFile(path.join(root, 'shared/agent-release-repository.json'), 'utf8'));
 await output('subscription.schema.json', await fs.readFile(path.join(root, 'shared/subscription.schema.json'), 'utf8'));
 const sourceLanguages = (await fs.readdir(path.join(root, 'frontend/src/locales/admin')))

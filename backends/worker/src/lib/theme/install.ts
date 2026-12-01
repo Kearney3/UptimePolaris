@@ -1,5 +1,7 @@
 import type { Env } from '../../types';
+import { themeInstallChecksum } from '../../../../../shared/theme-store';
 import { PAGE_KINDS } from '../../../../../shared/presentation';
+import { validateThemePageLayout } from '../../../../../shared/theme-layout';
 import { loadPresentation } from '../presentation/store';
 import { visibilityRevisionWrite } from '../public/cache';
 import { getDB } from '../db/factory';
@@ -130,7 +132,10 @@ export async function sha256Hex(bytes: Uint8Array): Promise<string> {
   return [...new Uint8Array(hash)].map((byte) => byte.toString(16).padStart(2, '0')).join('');
 }
 
-export async function installFromUrl(env: Env, source: string): Promise<InstallResult> {
+export async function installFromUrl(env: Env, source: string, expectedChecksum: unknown = null): Promise<InstallResult> {
+  let checksum: string | null;
+  try { checksum = themeInstallChecksum(expectedChecksum); }
+  catch { return failure('theme_checksum_invalid', 'theme_checksum_invalid'); }
   let url: URL;
   try { url = new URL(source); } catch { return failure('bad_url', 'source must be an HTTP(S) URL'); }
   if (!['http:', 'https:'].includes(url.protocol)) return failure('bad_url', 'source must be an HTTP(S) URL');
@@ -142,6 +147,7 @@ export async function installFromUrl(env: Env, source: string): Promise<InstallR
   try { bytes = await readBoundedResponse(response, MAX_PACKAGE_BYTES); }
   catch (error) { return failure(error instanceof ZipError ? error.code : 'download_failed', String(error)); }
   if (!bytes.length) return failure('empty_download', 'package is empty');
+  if (checksum && await sha256Hex(bytes) !== checksum) return failure('theme_checksum_mismatch', 'theme_checksum_mismatch');
   return installPackage(env, bytes, url.toString());
 }
 
@@ -220,10 +226,12 @@ export async function installPackage(env: Env, bytes: Uint8Array, sourceUrl: str
           return failure('theme_unavailable', 'updated package does not include the active page theme');
         }
         page.theme.version = versionKey;
+        const pageLayout = page.themeOptions.pageLayout;
         page.themeOptions = Object.fromEntries(Object.entries(page.themeOptions).filter(([key, value]) => {
           const option = definition.options.find(item => item.key === key);
           return option && validOption(option, value);
         }));
+        if (pageLayout === null || definition.layout && validateThemePageLayout(pageLayout, definition.layout)) page.themeOptions.pageLayout = pageLayout;
       }
       const now = Math.floor(Date.now() / 1000), leaseTime = Date.now(), next = crypto.randomUUID();
       const write = `INSERT INTO presentation_state(id,config_json,revision,updated_at)

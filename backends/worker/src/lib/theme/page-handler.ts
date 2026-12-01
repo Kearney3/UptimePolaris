@@ -34,18 +34,23 @@ function safePrefix(path: string): { prefix: string; file: string } | null {
   return file ? { prefix, file } : null;
 }
 
-function withBase(html: string, base: string, capabilities: string[], locale: string, headCode: string): string {
+function scriptJson(value: unknown): string {
+  return JSON.stringify(value).replace(/[<>&\u2028\u2029]/g, (character) => '\\u' + character.charCodeAt(0).toString(16).padStart(4, '0'));
+}
+
+function withBase(html: string, base: string, capabilities: string[], locale: string, headCode: string, options: Record<string, unknown>): string {
   const tag = '<base href="' + base + '">';
   const sdk = '<script defer src="/polaris-theme-sdk.js" data-capabilities="' + capabilities.join(' ') + '"></script>';
   const maintenance = '<script defer src="/polaris-maintenance.js" data-locale="' + locale.replace(/[^a-zA-Z-]/g, '') + '"></script>';
+  const themeOptions = '<script defer>window.polarisTheme = Object.freeze({...window.polarisTheme, options:' + scriptJson(options) + '});</script>';
   html = html.replace(/<base\b[^>]*>/gi, '');
   const head = html.match(/<head\b[^>]*>/i);
   if (head && head.index !== undefined) {
     const at = head.index + head[0].length;
-    return html.slice(0, at) + tag + sdk + maintenance + headCode + html.slice(at);
+    return html.slice(0, at) + tag + sdk + maintenance + themeOptions + headCode + html.slice(at);
   }
   const prefix = html.match(/^(?:\s*<!doctype[^>]*>)?\s*(?:<html\b[^>]*>)?/i)?.[0] ?? '';
-  return prefix + '<head>' + tag + sdk + maintenance + headCode + '</head>' + html.slice(prefix.length);
+  return prefix + '<head>' + tag + sdk + maintenance + themeOptions + headCode + '</head>' + html.slice(prefix.length);
 }
 
 async function builtin(request: Request, env: Env): Promise<Response> {
@@ -66,7 +71,7 @@ async function servePublicShell(request: Request, env: Env, url: URL): Promise<R
     const html = typeof stored.body === 'string' ? stored.body : await new Response(stored.body as BodyInit).text();
     const directory = manifest.entry.includes('/') ? manifest.entry.slice(0, manifest.entry.lastIndexOf('/') + 1) : '';
     const base = '/theme/' + version.prefix.split('/').map(encodeURIComponent).join('/') + '/' + directory.split('/').map(encodeURIComponent).join('/');
-    return new Response(withBase(html, base, manifest.capabilities ?? [], context.page.locale, context.page.headCode ?? ''), {
+    return new Response(withBase(html, base, manifest.capabilities ?? [], context.page.locale, context.page.headCode ?? '', context.page.themeOptions), {
       status: 200,
       headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-cache', 'x-content-type-options': 'nosniff' },
     });

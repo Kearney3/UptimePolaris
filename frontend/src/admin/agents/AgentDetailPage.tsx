@@ -10,7 +10,7 @@ import { OutboundLatencyCard } from '@/components/servers/OutboundLatencyCard';
 import { IpStackBadges } from '@/components/servers/SegmentedBar';
 import { ServerBillingQuotaCard } from '@/components/servers/ServerBillingQuotaCard';
 import { Meter, Ring } from '@/components/ui/MetricMeters';
-import { Modal } from '@/components/ui/MotionOverlays';
+import { Drawer, Modal } from '@/components/ui/MotionOverlays';
 import { Segmented } from '@/components/ui/Segmented';
 import { toast } from '@/components/ui/toast';
 import { usePreviewInteraction } from '@/config/preview-draft';
@@ -18,7 +18,7 @@ import { useLocale } from '@/i18n/IntlProvider';
 import { isCustomBlockType, normalizePageLayout, type PageLayoutBlock } from '@/lib/page-layout';
 import { loadTone, percentOf } from '@/lib/resource-metrics';
 import type { Tone } from '@/types/tone';
-import { Button, ModalBody, ModalContent, ModalFooter, ModalHeader, Skeleton } from '@heroui/react';
+import { Button, DrawerBody, DrawerContent, DrawerHeader, ModalBody, ModalContent, ModalFooter, ModalHeader, Skeleton } from '@heroui/react';
 import clsx from 'clsx';
 import {
   Activity,
@@ -50,6 +50,7 @@ import { CountryFlag, countryOf } from '../components/CountryFlag';
 import { OsBadge } from '../components/OsBadge';
 import { formatBytes, formatClock, formatRate } from '../format';
 import { AdminPage } from '../layout/AdminPage';
+import { MonitorForm } from '../monitors/MonitorForm';
 import { StatusPill } from '../monitors/MonitorIndicators';
 import { parseOptions } from '../monitors/options';
 import type { OverviewMonitor } from '../monitors/types';
@@ -145,6 +146,7 @@ function AgentDetailContent() {
   const [error, setError] = useState('');
   const [range, setRange] = useState<HistoryRange>('24h');
   const [editOpen, setEditOpen] = useState(false);
+  const [editingMonitor, setEditingMonitor] = useState<OverviewMonitor | null>(null);
   const [commandsOpen, setCommandsOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
@@ -567,6 +569,17 @@ function AgentDetailContent() {
                                   {monitor.is_public === 1 ? t('visibilityPublic') : t('visibilityPrivate')}
                                 </span>
                                 <StatusPill tone={status.tone} label={status.label} />
+                                <Button
+                                  size="sm"
+                                  isIconOnly
+                                  variant="light"
+                                  className="h-6 w-6 min-w-6"
+                                  aria-label={adminT('action.edit')}
+                                  isDisabled={preview.isPreview}
+                                  onPress={() => setEditingMonitor(monitor)}
+                                >
+                                  <Pencil size={12} />
+                                </Button>
                               </div>
                             </div>
                             <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-[var(--polaris-ink-3)]">
@@ -624,16 +637,20 @@ function AgentDetailContent() {
                           ? `${Math.round(monitor.v)} ms`
                           : '—';
                         return (
-                          <Link
+                          <div
                             key={monitor.id}
-                            to={`/admin?monitor=${encodeURIComponent(monitor.id)}`}
                             className="flex items-center justify-between gap-2 rounded-lg border border-[var(--polaris-line-soft)] bg-[var(--polaris-card)] px-3 py-2 transition-colors hover:border-[var(--polaris-line)]"
                           >
-                            <div className="flex min-w-0 items-center gap-2">
+                            <button
+                              type="button"
+                              disabled={preview.isPreview}
+                              onClick={() => setEditingMonitor(monitor)}
+                              className="flex min-w-0 flex-1 items-center gap-2 text-left disabled:cursor-default"
+                            >
                               <span className="shrink-0 rounded bg-[var(--polaris-well)] px-1.5 py-0.5 font-mono text-[10.5px] font-medium uppercase text-[var(--polaris-ink-3)]">
                                 {monitor.type}
                               </span>
-                              <span className="truncate text-[12.5px] font-medium text-[var(--polaris-ink)]">
+                              <span className="truncate text-[12.5px] font-medium text-[var(--polaris-ink)] hover:text-primary">
                                 {monitor.name}
                               </span>
                               {isMultiNode ? (
@@ -641,12 +658,23 @@ function AgentDetailContent() {
                                   {t('mountedProbeMultiNode')}
                                 </span>
                               ) : null}
-                            </div>
-                            <div className="flex shrink-0 items-center gap-2">
+                            </button>
+                            <div className="flex shrink-0 items-center gap-1.5">
                               <span className="polaris-num text-[11.5px] text-[var(--polaris-ink-3)]">{latencyText}</span>
                               <StatusPill tone={status.tone} label={status.label} />
+                              <Button
+                                size="sm"
+                                isIconOnly
+                                variant="light"
+                                className="h-6 w-6 min-w-6"
+                                aria-label={adminT('action.edit')}
+                                isDisabled={preview.isPreview}
+                                onPress={() => setEditingMonitor(monitor)}
+                              >
+                                <Pencil size={12} />
+                              </Button>
                             </div>
-                          </Link>
+                          </div>
                         );
                       })}
                     </div>
@@ -920,7 +948,7 @@ function AgentDetailContent() {
               <Info size={15} className="text-[var(--polaris-ink-4)]" aria-hidden="true" />
               {t('sectionIdentity')}
             </h3>
-            <div className={clsx('grid grid-cols-1 gap-6', centre && 'lg:grid-cols-[minmax(0,1fr)_minmax(240px,320px)]')}>
+            <div className={clsx('grid grid-cols-1 gap-6 items-start', centre && 'lg:grid-cols-[minmax(0,1fr)_minmax(420px,1.35fr)]')}>
               <KeyValueList
                 items={[
                   { label: presT('os'), value: agent.os ?? '—' },
@@ -934,21 +962,22 @@ function AgentDetailContent() {
                 ]}
               />
               {centre && country ? (
-                <figure className="min-w-0 self-start rounded-xl bg-[var(--polaris-well)] p-3">
-                  <WorldMap
-                    compact
-                    markers={[
-                      {
-                        key: country,
-                        lat: centre[0],
-                        lon: centre[1],
-                        count: 1,
-                        tone: stateTone === 'up' ? 'up' : stateTone === 'down' ? 'down' : 'idle',
-                        label: regionLabel(agent.region, locale) ?? country,
-                      },
-                    ]}
-                  />
-                  <figcaption className="mt-2 flex items-center gap-1.5 text-[12px] text-[var(--polaris-ink-3)]">
+                <figure className="flex min-w-0 flex-col rounded-xl border border-[var(--polaris-line-soft)] bg-[var(--polaris-well)] p-4">
+                  <div className="min-h-[240px] w-full">
+                    <WorldMap
+                      markers={[
+                        {
+                          key: country,
+                          lat: centre[0],
+                          lon: centre[1],
+                          count: 1,
+                          tone: stateTone === 'up' ? 'up' : stateTone === 'down' ? 'down' : 'idle',
+                          label: regionLabel(agent.region, locale) ?? country,
+                        },
+                      ]}
+                    />
+                  </div>
+                  <figcaption className="mt-2.5 flex items-center gap-1.5 text-[12.5px] text-[var(--polaris-ink-3)]">
                     <CountryFlag code={country} size={14} />
                     {regionLabel(agent.region, locale)}
                   </figcaption>
@@ -996,6 +1025,48 @@ function AgentDetailContent() {
           onUpdated={() => void load(true)}
         />
       ) : null}
+      <Drawer
+        isOpen={editingMonitor !== null}
+        onOpenChange={(open) => {
+          if (!open) setEditingMonitor(null);
+        }}
+        placement="right"
+        size="xl"
+        scrollBehavior="inside"
+      >
+        <DrawerContent>
+          {(onClose) => (
+            <>
+              <DrawerHeader className="flex flex-col gap-0.5 border-b border-[var(--polaris-line)] px-6 py-4">
+                <p className="text-[15px] font-semibold tracking-[-0.01em]">{adminT('form.edit')}</p>
+                {editingMonitor ? (
+                  <p className="truncate text-[12.5px] font-normal text-[var(--polaris-ink-3)]">
+                    {editingMonitor.name}
+                  </p>
+                ) : null}
+              </DrawerHeader>
+              <DrawerBody className="polaris-scroll-x flex min-h-0 flex-col pt-5 pb-0">
+                {editingMonitor ? (
+                  <MonitorForm
+                    key={editingMonitor.id}
+                    monitor={editingMonitor}
+                    defaults={overview.data?.defaults}
+                    onSaved={async (options) => {
+                      if (!options?.keepOpen) {
+                        onClose();
+                        setEditingMonitor(null);
+                      }
+                      await Promise.all([overview.mutate(), load(true)]);
+                      toast.success(adminT('toast.saved'));
+                    }}
+                    onCancel={onClose}
+                  />
+                ) : null}
+              </DrawerBody>
+            </>
+          )}
+        </DrawerContent>
+      </Drawer>
       <Modal isOpen={deleteOpen} onClose={() => busy !== 'delete' && setDeleteOpen(false)} size="sm">
         <ModalContent>
           <ModalHeader>{t('remove')}</ModalHeader>

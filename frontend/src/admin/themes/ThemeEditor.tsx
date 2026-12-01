@@ -49,6 +49,7 @@ import {
 } from '../../../../shared/builtin-theme';
 import { HEAD_CODE_MAX_BYTES, CONTENT_HTML_MAX_BYTES, utf8Length } from '../../../../shared/presentation';
 import type { PageKind, PageSettings, PageTheme } from '../../../../shared/presentation';
+import { validateThemePageLayout } from '../../../../shared/theme-layout';
 import { updatePresentation, usePresentation } from '../settings/presentation-api';
 import { savePanelLayout, usePanelLayouts } from '../settings/panel-layouts-api';
 import { useAiData } from '../ai/api';
@@ -58,7 +59,8 @@ import { themesApi } from './api';
 import { LayoutBlocksPanel } from './LayoutBlocksPanel';
 import { ThemeColorOption } from './ThemeColorOption';
 import { ThemeSandbox } from './ThemePreviewFrame';
-import type { ThemeDefinition, ThemeOption, ThemePreview } from './types';
+import { normalizeThemePageLayout, themeLayoutViews } from './theme-layout-helpers';
+import type { InstalledTheme, ThemeDefinition, ThemeOption, ThemePreview } from './types';
 
 type Viewport = 'desktop' | 'tablet' | 'mobile';
 
@@ -85,12 +87,14 @@ export function ThemeEditor({
   kind: initialKind,
   page: initialPage,
   definition: initialDefinition,
+  themes,
   initialTarget,
   onClose,
 }: {
   kind?: PageKind;
   page?: PageSettings;
   definition?: ThemeDefinition;
+  themes?: InstalledTheme[];
   initialTarget?: LayoutTargetKey;
   onClose: () => void;
 }) {
@@ -138,8 +142,17 @@ export function ThemeEditor({
   const builtin = isAdminPanel || currentPage.theme === null;
 
   const definition: ThemeDefinition = useMemo(() => {
-    if (!isAdminPanel && !builtin && initialKind === publicKind && initialDefinition) {
-      return initialDefinition;
+    if (!isAdminPanel && !builtin) {
+      if (initialKind === publicKind && initialDefinition) {
+        return initialDefinition;
+      }
+      const selected = currentPage.theme;
+      if (selected && themes) {
+        const pkg = themes.find((item) => item.short === selected.short);
+        const ver = pkg?.versions.find((item) => item.versionKey === selected.version);
+        const found = ver?.themes.find((item) => item.id === selected.theme && item.target === publicKind);
+        if (found) return found;
+      }
     }
     return {
       id: publicKind,
@@ -156,18 +169,23 @@ export function ThemeEditor({
           : undefined,
       })),
     };
-  }, [isAdminPanel, builtin, initialKind, publicKind, initialDefinition, p, t]);
+  }, [isAdminPanel, builtin, initialKind, publicKind, initialDefinition, currentPage.theme, themes, p, t]);
+
+  const thirdPartyLayout = !isAdminPanel && !builtin ? definition.layout : undefined;
+  const hasVisualLayout = isAdminPanel || builtin || Boolean(thirdPartyLayout);
 
   const [values, setValues] = useState<Record<string, unknown>>(() => stripPageLayout(currentPage.themeOptions));
   const [headCode, setHeadCode] = useState(currentPage.headCode ?? '');
   const [contentHtml, setContentHtml] = useState(currentPage.contentHtml ?? '');
   const [pageLayout, setPageLayout] = useState<PageLayoutConfig>(() =>
-    normalizePageLayout(
-      activeTarget,
-      isAdminPanel
-        ? panelLayouts.data?.layouts?.[activeTarget]
-        : extractPageLayoutFromThemeOptions(currentPage.themeOptions),
-    ),
+    thirdPartyLayout
+      ? normalizeThemePageLayout(thirdPartyLayout, currentPage.themeOptions.pageLayout)
+      : normalizePageLayout(
+          activeTarget,
+          isAdminPanel
+            ? panelLayouts.data?.layouts?.[activeTarget]
+            : extractPageLayoutFromThemeOptions(currentPage.themeOptions),
+        ),
   );
   const [savedSnapshot, setSavedSnapshot] = useState<string>('');
   const [saving, setSaving] = useState(false);
@@ -177,14 +195,18 @@ export function ThemeEditor({
   // Sync draft state when switching targets or when initial remote data arrives.
   const syncedKey = useRef<string>('');
   useEffect(() => {
-    const remoteLayout = isAdminPanel
-      ? panelLayouts.data?.layouts?.[activeTarget]
-      : extractPageLayoutFromThemeOptions(currentPage.themeOptions);
-    const normalizedLayout = normalizePageLayout(activeTarget, remoteLayout);
+    const normalizedLayout = thirdPartyLayout
+      ? normalizeThemePageLayout(thirdPartyLayout, currentPage.themeOptions.pageLayout)
+      : normalizePageLayout(
+          activeTarget,
+          isAdminPanel
+            ? panelLayouts.data?.layouts?.[activeTarget]
+            : extractPageLayoutFromThemeOptions(currentPage.themeOptions),
+        );
     const nextValues = isAdminPanel ? {} : stripPageLayout(currentPage.themeOptions);
     const nextHead = isAdminPanel ? '' : (currentPage.headCode ?? '');
     const nextHtml = isAdminPanel ? '' : (currentPage.contentHtml ?? '');
-    const key = `${activeTarget}:${JSON.stringify(nextValues)}:${nextHead}:${nextHtml}:${JSON.stringify(normalizedLayout)}`;
+    const key = `${activeTarget}:${JSON.stringify(nextValues)}:${nextHead}:${nextHtml}:${hasVisualLayout ? JSON.stringify(normalizedLayout) : ''}`;
     if (syncedKey.current.startsWith(`${activeTarget}:`) && savedSnapshot !== '') return;
     syncedKey.current = key;
     setValues(nextValues);
@@ -196,14 +218,22 @@ export function ThemeEditor({
     setHoveredBlockId(null);
     setError(null);
     setSuccess(false);
-    const views = targetViews(activeTarget);
-    if (!views.includes(activeView)) setActiveView(views[0]);
-  }, [activeTarget, isAdminPanel, currentPage, panelLayouts.data?.layouts]);
+    const nextViews = thirdPartyLayout
+      ? themeLayoutViews(thirdPartyLayout)
+      : hasVisualLayout
+        ? targetViews(activeTarget)
+        : [];
+    if (nextViews.length > 0 && !nextViews.includes(activeView)) setActiveView(nextViews[0]);
+  }, [activeTarget, isAdminPanel, currentPage, panelLayouts.data?.layouts, thirdPartyLayout, hasVisualLayout]);
 
-  const currentSnapshot = `${activeTarget}:${JSON.stringify(values)}:${headCode}:${contentHtml}:${JSON.stringify(pageLayout)}`;
+  const currentSnapshot = `${activeTarget}:${JSON.stringify(values)}:${headCode}:${contentHtml}:${hasVisualLayout ? JSON.stringify(pageLayout) : ''}`;
   const dirty = savedSnapshot !== '' && currentSnapshot !== savedSnapshot;
   const contentValid = isAdminPanel || (utf8Length(headCode) <= HEAD_CODE_MAX_BYTES && utf8Length(contentHtml) <= CONTENT_HTML_MAX_BYTES);
-  const layoutValid = validatePageLayout(pageLayout, activeTarget);
+  const layoutValid = isAdminPanel || builtin
+    ? validatePageLayout(pageLayout, activeTarget)
+    : thirdPartyLayout
+      ? validateThemePageLayout(pageLayout, thirdPartyLayout)
+      : true;
   const optionsValid = isAdminPanel
     ? layoutValid
     : layoutValid && (builtin
@@ -243,7 +273,9 @@ export function ThemeEditor({
         setSavedSnapshot(snap);
         setSuccess(true);
       } else {
-        const mergedOptions: Record<string, unknown> = { ...values, pageLayout };
+        const mergedOptions: Record<string, unknown> = builtin || thirdPartyLayout
+          ? { ...values, pageLayout }
+          : { ...values };
         const result = await updatePresentation((config) => {
           if (!sameTheme(config.pages[publicKind].theme, currentPage.theme)) {
             throw new ApiError('presentation_conflict', 409);
@@ -263,8 +295,10 @@ export function ThemeEditor({
         });
         const next = result.config.pages[publicKind];
         const nextVals = stripPageLayout(next.themeOptions);
-        const nextLayout = normalizePageLayout(publicKind, extractPageLayoutFromThemeOptions(next.themeOptions));
-        const snap = `${activeTarget}:${JSON.stringify(nextVals)}:${next.headCode ?? ''}:${next.contentHtml ?? ''}:${JSON.stringify(nextLayout)}`;
+        const nextLayout = thirdPartyLayout
+          ? normalizeThemePageLayout(thirdPartyLayout, next.themeOptions.pageLayout)
+          : normalizePageLayout(publicKind, extractPageLayoutFromThemeOptions(next.themeOptions));
+        const snap = `${activeTarget}:${JSON.stringify(nextVals)}:${next.headCode ?? ''}:${next.contentHtml ?? ''}:${hasVisualLayout ? JSON.stringify(nextLayout) : ''}`;
         syncedKey.current = snap;
         setSavedSnapshot(snap);
         setSuccess(true);
@@ -356,7 +390,11 @@ export function ThemeEditor({
     ? BUILTIN_GROUPS.map((group) => ({ key: group.key, options: definition.options.filter((option) => group.match(option.key)) }))
     : [{ key: 'options' as const, options: definition.options }];
   const layoutMode = values.layout ?? definition.options.find((option) => option.key === 'layout')?.default;
-  const views = targetViews(activeTarget);
+  const views = thirdPartyLayout
+    ? themeLayoutViews(thirdPartyLayout)
+    : hasVisualLayout
+      ? targetViews(activeTarget)
+      : [];
 
   const handleSelectBlockFromPreview = useCallback((blockId: string) => {
     setSelectedBlockId(blockId);
@@ -476,7 +514,7 @@ export function ThemeEditor({
                   <>
                     <p className="text-[12px] leading-5 text-[var(--polaris-ink-3)]">{t('settingsScope')}</p>
 
-                    {builtin ? (
+                    {builtin || thirdPartyLayout ? (
                       <CollapsibleEditorSection
                         title={t('layoutEditor.tabLayout')}
                         open={layoutSectionOpen}
@@ -486,6 +524,7 @@ export function ThemeEditor({
                           target={activeTarget}
                           view={activeView}
                           layout={pageLayout}
+                          themeLayout={thirdPartyLayout}
                           selectedBlockId={selectedBlockId}
                           onSelectBlock={setSelectedBlockId}
                           onHoverBlock={setHoveredBlockId}
@@ -581,6 +620,7 @@ export function ThemeEditor({
                       page={currentPage}
                       definition={definition}
                       values={draft.values}
+                      pageLayout={thirdPartyLayout ? draft.pageLayout : undefined}
                       headCode={draft.headCode}
                       contentHtml={draft.contentHtml}
                     />
@@ -964,14 +1004,14 @@ function BuiltinPreview({
 
 // 安装主题运行在沙箱里，草稿变化后稍等再重载，避免拖动滑块时连续刷新。
 // Installed themes run sandboxed and reload after a short pause so dragging a slider does not thrash.
-function InstalledPreview({ page, definition, values, headCode, contentHtml }: {
-  page: PageSettings; definition: ThemeDefinition; values: Record<string, unknown>; headCode: string; contentHtml: string;
+function InstalledPreview({ page, definition, values, pageLayout, headCode, contentHtml }: {
+  page: PageSettings; definition: ThemeDefinition; values: Record<string, unknown>; pageLayout?: PageLayoutConfig; headCode: string; contentHtml: string;
 }) {
   const t = useTranslations('admin.themes');
   const message = useApiErrorMessage();
   const [base, setBase] = useState<ThemePreview | null>(null);
   const [error, setError] = useState<unknown>(null);
-  const [settled, setSettled] = useState({ values, headCode, contentHtml });
+  const [settled, setSettled] = useState({ values, pageLayout, headCode, contentHtml });
   const theme = page.theme!;
 
   useEffect(() => {
@@ -982,13 +1022,16 @@ function InstalledPreview({ page, definition, values, headCode, contentHtml }: {
   }, [theme.short, theme.version, theme.theme]);
 
   useEffect(() => {
-    const timer = window.setTimeout(() => setSettled({ values, headCode, contentHtml }), 450);
+    const timer = window.setTimeout(() => setSettled({ values, pageLayout, headCode, contentHtml }), 450);
     return () => window.clearTimeout(timer);
-  }, [values, headCode, contentHtml]);
+  }, [values, pageLayout, headCode, contentHtml]);
 
   const preview = useMemo<ThemePreview | null>(() => base && {
     ...base,
-    values: Object.fromEntries(definition.options.map((option) => [option.key, settled.values[option.key] ?? option.default ?? null])),
+    values: {
+      ...Object.fromEntries(definition.options.map((option) => [option.key, settled.values[option.key] ?? option.default ?? null])),
+      ...(settled.pageLayout ? { pageLayout: settled.pageLayout } : {}),
+    },
     headCode: settled.headCode,
     contentHtml: settled.contentHtml,
   }, [base, definition.options, settled]);

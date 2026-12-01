@@ -5,9 +5,34 @@ package polaris
 
 import (
 	"context"
+	"encoding/json"
+	"os"
 	"testing"
 	"time"
 )
+
+func TestAgentCurrentCapabilities(t *testing.T) {
+	raw, err := os.ReadFile("../../../../test/fixtures/agent-capabilities.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var capabilities []any
+	if err = json.Unmarshal(raw, &capabilities); err != nil {
+		t.Fatal(err)
+	}
+	frame := Object{"method": "basicReport", "params": Object{"name": "fixture", "os": "windows", "arch": "x86_64", "kernel": "fixture", "cpu_model": "fixture", "cpu_cores": 1, "mem_total": 1024, "version": "0.3.2", "transport": "ws", "report_interval_secs": 1, "capabilities": capabilities}}
+	frame = clone(frame)
+	if !validFrame(frame) {
+		t.Fatal("current Agent capability announcement rejected")
+	}
+	for len(capabilities) < 33 {
+		capabilities = append(capabilities, "future_capability")
+	}
+	object(frame["params"])["capabilities"] = capabilities
+	if validFrame(frame) {
+		t.Fatal("capability limit was removed")
+	}
+}
 
 func TestAgentMalformedWireValues(t *testing.T) {
 	s := newTestServer(t)

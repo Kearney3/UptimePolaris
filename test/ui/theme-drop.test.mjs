@@ -11,7 +11,9 @@ const mocks = {
   '@/api/backend': `export const useBackendCapabilities = () => ({ data: { runtime: 'worker', themes: { storage: 'r2', installationAvailable: true } }, mutate: async () => {} });`,
   '@/lib/useMotionList': `export const useMotionList = () => () => {};`,
   '@/components/ui/MotionOverlays': `export const Modal = 'modal';`,
+  '@/components/ui/Segmented': `export const Segmented = 'segmented';`,
   './PageThemes': `export const PageThemes = 'page-themes';`,
+  './ThemeStorePanel': `export const ThemeStorePanel = 'theme-store-panel';`,
   react: `
     export function useState(initial) {
       const index = fixture.index++;
@@ -29,10 +31,10 @@ const mocks = {
     }
   `,
   'react/jsx-runtime': `export const Fragment = 'fragment'; export function jsx(type, props) { return typeof type === 'function' ? type(props) : { type, props }; } export const jsxs = jsx;`,
-  'react-router': `export function useNavigate() { return (...args) => fixture.events.push(['navigate', ...args]); }`,
+  'react-router': `export function useNavigate() { return (...args) => fixture.events.push(['navigate', ...args]); } export function useSearchParams() { return [new URLSearchParams(), () => {}]; }`,
   'use-intl': `export function useTranslations() { return (key, args) => args?.name ? key + ':' + args.name : key; }`,
-  '@heroui/react': `export const Button = 'button', Input = 'input', Skeleton = 'skeleton', Modal = 'modal', ModalBody = 'body', ModalContent = 'content', ModalFooter = 'footer', ModalHeader = 'header';`,
-  'lucide-react': `export const Check = 'icon', ArrowDownToLine = 'icon', ArrowUpFromLine = 'icon', Eye = 'icon', FileArchive = 'icon', Layers = 'icon', Loader2 = 'icon', Package = 'icon', RefreshCw = 'icon', Trash2 = 'icon';`,
+  '@heroui/react': `export const Button = 'button', Input = 'input', Skeleton = 'skeleton', Switch = 'switch', Modal = 'modal', ModalBody = 'body', ModalContent = 'content', ModalFooter = 'footer', ModalHeader = 'header';`,
+  'lucide-react': `export const Check = 'icon', ArrowDownToLine = 'icon', ArrowUpFromLine = 'icon', Bot = 'icon', Eye = 'icon', FileArchive = 'icon', Layers = 'icon', Loader2 = 'icon', Monitor = 'icon', Package = 'icon', Palette = 'icon', Plus = 'icon', RefreshCw = 'icon', RotateCcw = 'icon', Server = 'icon', Settings2 = 'icon', SlidersHorizontal = 'icon', Trash2 = 'icon';`,
   '@/api/errors': `export class UnauthorizedError extends Error {}`,
   '@/api/useApiErrorMessage': `export function useApiErrorMessage() { return error => error.message; }`,
   '@/components/ui/toast': `export const toast = { success: value => fixture.events.push(['success', value]), error: value => fixture.events.push(['error', value]), info: value => fixture.events.push(['info', value]) };`,
@@ -40,6 +42,7 @@ const mocks = {
   '../components/illustrations': `export const SwatchArt = 'art';`,
   '../components/Panel': `export const Panel = 'panel', PanelHeader = 'panel-header';`,
   '../layout/AdminPage': `export const AdminPage = 'page';`,
+  '../monitors/MonitorIndicators': `export const StatusPill = 'pill';`,
   './api': `export const themesApi = { list: async () => ({ themes: fixture.loaded ? fixture.themes : null, storageReady: fixture.storageReady }) };`,
   './ThemePreviewFrame': `export const ThemePreviewFrame = 'preview';`,
 };

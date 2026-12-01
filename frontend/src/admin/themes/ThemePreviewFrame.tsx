@@ -68,7 +68,8 @@ export function ThemeSandbox({ preview, onReady, className }: { preview: ThemePr
     const entryDirectory = preview.definition.entry.includes('/') ? preview.definition.entry.slice(0, preview.definition.entry.lastIndexOf('/') + 1) : '';
     const baseHref = `/theme/${preview.prefix}/${entryDirectory.split('/').map(encodeURIComponent).join('/')}`;
     const capabilities = preview.definition.capabilities.join(' ');
-    const sdk = `<script src="/polaris-theme-sdk.js" data-nonce="${nonce}" data-capabilities="${capabilities}"><\/script>`;
+    const safeOptions = JSON.stringify(preview.values ?? {}).replace(/</g, '\\u003c').replace(/>/g, '\\u003e').replace(/&/g, '\\u0026');
+    const sdk = `<script src="/polaris-theme-sdk.js" data-nonce="${nonce}" data-capabilities="${capabilities}"><\/script><script>window.polarisTheme = Object.freeze({...window.polarisTheme, options:${safeOptions}});<\/script>`;
     const csp = `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' ${window.location.origin}; style-src 'unsafe-inline' ${window.location.origin}; img-src data: ${window.location.origin}; font-src data: ${window.location.origin}; connect-src 'none'; media-src ${window.location.origin}; object-src 'none'; frame-src 'none'; form-action 'none'; base-uri ${window.location.origin}">`;
     // 预览使用受控资源根目录和 CSP，不采用主题自带的 base。 / Use a controlled asset root and CSP for previews, not the theme’s base.
     const html = entry.html.replace(/<base\b[^>]*>/gi, '');
@@ -77,7 +78,7 @@ export function ThemeSandbox({ preview, onReady, className }: { preview: ThemePr
     if (head?.index !== undefined) return html.slice(0, head.index + head[0].length) + injection + html.slice(head.index + head[0].length);
     const prefix = html.match(/^(?:\s*<!doctype[^>]*>)?\s*(?:<html\b[^>]*>)?/i)?.[0] ?? '';
     return prefix + `<head>${injection}</head>` + html.slice(prefix.length);
-  }, [entry.html, nonce, preview.definition, preview.prefix, preview.headCode]);
+  }, [entry.html, nonce, preview.definition, preview.prefix, preview.values, preview.headCode]);
 
   useEffect(() => { readyRef.current?.(false); }, [revision, srcDoc]);
 

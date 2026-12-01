@@ -1,4 +1,5 @@
 import type { PageKind } from '../../../../../shared/presentation';
+import { validateThemeLayoutDeclaration, type ThemeLayoutDeclaration } from '../../../../../shared/theme-layout';
 
 export interface ThemeOption {
   key: string; label: string;
@@ -10,6 +11,7 @@ export interface ThemeDefinition {
   id: string; name: string; target: PageKind; entry: string;
   capabilities: Array<'public.status' | 'public.config' | 'public.monitors' | 'public.monitor-detail' | 'public.agent-detail' | 'public.servers' | 'public.server-detail' | 'public.ai-models' | 'public.ai-history' | 'public.subscriptions' | 'public.subscription-history'>;
   options: ThemeOption[];
+  layout?: ThemeLayoutDeclaration;
 }
 export interface ThemeManifest {
   schema: 2; id: string; short: string; name: string; version: string;
@@ -50,7 +52,7 @@ export function parseManifest(value: unknown): ManifestResult {
   if (!Array.isArray(value.themes) || !value.themes.length || value.themes.length > 20) return fail('manifest_themes_invalid');
   const themes: ThemeDefinition[] = [], ids = new Set<string>();
   for (const item of value.themes) {
-    if (!object(item) || !known(item,['id','name','target','entry','capabilities','options'])) return fail('manifest_theme_invalid');
+    if (!object(item) || !known(item,['id','name','target','entry','capabilities','options','layout'])) return fail('manifest_theme_invalid');
     if (typeof item.id !== 'string' || !idPattern.test(item.id) || ids.has(item.id)) return fail('manifest_theme_id_invalid');
     ids.add(item.id);
     if (typeof item.name !== 'string' || !item.name.trim() || item.name.length > 120 || !['monitor','agent','ai'].includes(String(item.target))) return fail('manifest_theme_invalid');
@@ -73,7 +75,8 @@ export function parseManifest(value: unknown): ManifestResult {
       if (raw.default !== undefined && !validOption(option, raw.default)) return fail('manifest_option_default_invalid');
       options.push({ ...option, label: option.label.trim() });
     }
-    themes.push({ id: item.id, name: item.name.trim(), target, entry: item.entry, capabilities: [...new Set(item.capabilities)] as ThemeDefinition['capabilities'], options });
+    if (item.layout !== undefined && !validateThemeLayoutDeclaration(item.layout)) return fail('manifest_layout_invalid');
+    themes.push({ id: item.id, name: item.name.trim(), target, entry: item.entry, capabilities: [...new Set(item.capabilities)] as ThemeDefinition['capabilities'], options, ...(item.layout !== undefined ? { layout: structuredClone(item.layout as ThemeLayoutDeclaration) } : {}) });
   }
   const manifest: ThemeManifest = { schema: 2, id: value.id, short, name: value.name.trim(), version: value.version, themes, ...(typeof value.description === 'string' ? { description: value.description } : {}), ...(typeof value.author === 'string' ? { author: value.author } : {}) };
   return { ok: true, manifest, raw: manifest as unknown as Record<string, unknown> };

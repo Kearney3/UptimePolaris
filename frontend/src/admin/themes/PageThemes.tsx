@@ -381,7 +381,7 @@ export function PageThemes({
       </section>
 
       {editing ? (
-        <ThemeEditor {...editing} onClose={() => setEditing(null)} />
+        <ThemeEditor {...editing} themes={themes} onClose={() => setEditing(null)} />
       ) : null}
     </>
   );

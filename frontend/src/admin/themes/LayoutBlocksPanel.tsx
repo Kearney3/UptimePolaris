@@ -39,6 +39,13 @@ import {
 import { useEffect, useRef, useState } from 'react';
 import { useTranslations } from 'use-intl';
 
+import {
+  applyThemeLayoutPreset,
+  createThemeBlockInstance,
+  defaultThemePageLayout,
+} from './theme-layout-helpers';
+import type { ThemeLayoutBlockDeclaration, ThemeLayoutDeclaration } from './types';
+
 const CUSTOM_BLOCK_ICONS: Record<CustomBlockType, typeof Megaphone> = {
   custom_notice: Megaphone,
   custom_markdown: FileText,
@@ -50,6 +57,7 @@ export function LayoutBlocksPanel({
   target,
   view,
   layout,
+  themeLayout,
   selectedBlockId,
   onSelectBlock,
   onHoverBlock,
@@ -58,6 +66,7 @@ export function LayoutBlocksPanel({
   target: LayoutTargetKey;
   view: LayoutViewKey;
   layout: PageLayoutConfig;
+  themeLayout?: ThemeLayoutDeclaration;
   selectedBlockId: string | null;
   onSelectBlock: (blockId: string | null) => void;
   onHoverBlock: (blockId: string | null) => void;
@@ -70,9 +79,23 @@ export function LayoutBlocksPanel({
   const itemRefs = useRef<Record<string, HTMLLIElement | null>>({});
 
   const blocks = layout[view]?.blocks ?? [];
-  const presets = view === 'list' || target === 'admin_agent_detail' ? (LAYOUT_PRESETS[target] ?? []) : [];
+  const allowCustomBlocks = themeLayout ? themeLayout.allowCustomBlocks !== false : true;
+  const presets = themeLayout
+    ? (themeLayout.presets ?? []).map((preset) => ({
+        id: preset.id,
+        label: preset.label,
+        description: preset.description ?? '',
+      }))
+    : (view === 'list' || target === 'admin_agent_detail' ? (LAYOUT_PRESETS[target] ?? []) : []).map((preset) => ({
+        id: preset.id,
+        label: t(`layoutEditor.${preset.labelKey}`),
+        description: t(`layoutEditor.${preset.descriptionKey}`),
+      }));
   const builtinMetaMap = new Map(
     (BUILTIN_BLOCKS[target]?.[view] ?? []).map((item) => [item.type, item]),
+  );
+  const themeBlockMap = new Map<string, ThemeLayoutBlockDeclaration>(
+    (themeLayout?.blocks ?? []).map((item) => [item.type, item]),
   );
 
   useEffect(() => {
@@ -115,6 +138,13 @@ export function LayoutBlocksPanel({
     setLibraryOpen(false);
   };
 
+  const addThemeBlock = (type: string) => {
+    const created = createThemeBlockInstance(type, blocks);
+    updateBlocks([...blocks, created]);
+    onSelectBlock(created.id);
+    setLibraryOpen(false);
+  };
+
   const removeBlock = (blockId: string) => {
     updateBlocks(blocks.filter((block) => block.id !== blockId));
     if (selectedBlockId === blockId) onSelectBlock(null);
@@ -130,11 +160,22 @@ export function LayoutBlocksPanel({
       const base = t(`layoutEditor.customBlocks.${block.type}`);
       return customTitle ? `${base} · ${customTitle}` : base;
     }
+    if (themeLayout) {
+      return themeBlockMap.get(block.type)?.label ?? block.type;
+    }
     const meta = builtinMetaMap.get(block.type);
     return meta ? t(`layoutEditor.${meta.labelKey}`) : block.type;
   };
 
   const hiddenBuiltins = blocks.filter((block) => !isCustomBlockType(block.type) && !block.visible);
+  const addableThemeBlocks = themeLayout
+    ? themeLayout.blocks.filter(
+        (meta) =>
+          meta.views.includes(view) &&
+          (meta.repeatable === true || !blocks.some((item) => item.type === meta.type)),
+      )
+    : [];
+  const canAddBlocks = allowCustomBlocks || addableThemeBlocks.length > 0 || hiddenBuiltins.length > 0;
 
   return (
     <div className="flex flex-col gap-5">
@@ -152,7 +193,13 @@ export function LayoutBlocksPanel({
                 <button
                   key={preset.id}
                   type="button"
-                  onClick={() => onChange(applyLayoutPreset(target, preset.id, layout))}
+                  onClick={() =>
+                    onChange(
+                      themeLayout
+                        ? applyThemeLayoutPreset(themeLayout, preset.id, layout)
+                        : applyLayoutPreset(target, preset.id, layout),
+                    )
+                  }
                   className={clsx(
                     'flex flex-col gap-0.5 rounded-xl border px-3.5 py-2.5 text-left transition-colors',
                     active
@@ -161,16 +208,18 @@ export function LayoutBlocksPanel({
                   )}
                 >
                   <span className="flex items-center justify-between gap-2 text-[13px] font-medium text-[var(--polaris-ink)]">
-                    <span>{t(`layoutEditor.${preset.labelKey}`)}</span>
+                    <span>{preset.label}</span>
                     {active ? (
                       <span className="rounded-full bg-primary/15 px-2 py-0.5 text-[10.5px] font-semibold text-primary">
                         {t('layoutEditor.presetActive')}
                       </span>
                     ) : null}
                   </span>
-                  <span className="text-[11.5px] leading-4 text-[var(--polaris-ink-3)]">
-                    {t(`layoutEditor.${preset.descriptionKey}`)}
-                  </span>
+                  {preset.description ? (
+                    <span className="text-[11.5px] leading-4 text-[var(--polaris-ink-3)]">
+                      {preset.description}
+                    </span>
+                  ) : null}
                 </button>
               );
             })}
@@ -184,16 +233,18 @@ export function LayoutBlocksPanel({
             {t('layoutEditor.blocksTitle')}
           </h3>
           <div className="flex items-center gap-1">
-            <Button
-              size="sm"
-              variant="flat"
-              color="primary"
-              startContent={<Plus size={13} />}
-              className="h-7 min-w-0 px-2.5 text-[12px]"
-              onPress={() => setLibraryOpen((open) => !open)}
-            >
-              {t('layoutEditor.addBlock')}
-            </Button>
+            {canAddBlocks ? (
+              <Button
+                size="sm"
+                variant="flat"
+                color="primary"
+                startContent={<Plus size={13} />}
+                className="h-7 min-w-0 px-2.5 text-[12px]"
+                onPress={() => setLibraryOpen((open) => !open)}
+              >
+                {t('layoutEditor.addBlock')}
+              </Button>
+            ) : null}
             <Button
               size="sm"
               variant="light"
@@ -202,7 +253,7 @@ export function LayoutBlocksPanel({
               title={t('layoutEditor.resetLayout')}
               className="h-7 w-7 min-w-7 text-[var(--polaris-ink-3)]"
               onPress={() => {
-                onChange(defaultPageLayout(target));
+                onChange(themeLayout ? defaultThemePageLayout(themeLayout) : defaultPageLayout(target));
                 onSelectBlock(null);
               }}
             >
@@ -211,29 +262,54 @@ export function LayoutBlocksPanel({
           </div>
         </div>
 
-        {libraryOpen ? (
+        {libraryOpen && canAddBlocks ? (
           <div className="rounded-xl border border-primary/30 bg-[var(--polaris-card)] p-3 shadow-[var(--polaris-shadow-card)]">
-            <p className="mb-2 text-[11.5px] font-semibold text-[var(--polaris-ink-2)]">
-              {t('layoutEditor.libraryCustomTitle')}
-            </p>
-            <div className="grid grid-cols-2 gap-1.5">
-              {CUSTOM_BLOCK_TYPES.map((type) => {
-                const Icon = CUSTOM_BLOCK_ICONS[type];
-                return (
-                  <button
-                    key={type}
-                    type="button"
-                    onClick={() => addCustomBlock(type)}
-                    className="flex items-center gap-2 rounded-lg border border-[var(--polaris-line)] bg-[var(--polaris-well)] px-2.5 py-2 text-left text-[12px] font-medium text-[var(--polaris-ink)] transition-colors hover:border-primary/40 hover:bg-primary/[0.06]"
-                  >
-                    <Icon size={14} className="shrink-0 text-primary" aria-hidden="true" />
-                    <span className="truncate">{t(`layoutEditor.customBlocks.${type}`)}</span>
-                  </button>
-                );
-              })}
-            </div>
+            {allowCustomBlocks ? (
+              <div>
+                <p className="mb-2 text-[11.5px] font-semibold text-[var(--polaris-ink-2)]">
+                  {t('layoutEditor.libraryCustomTitle')}
+                </p>
+                <div className="grid grid-cols-2 gap-1.5">
+                  {CUSTOM_BLOCK_TYPES.map((type) => {
+                    const Icon = CUSTOM_BLOCK_ICONS[type];
+                    return (
+                      <button
+                        key={type}
+                        type="button"
+                        onClick={() => addCustomBlock(type)}
+                        className="flex items-center gap-2 rounded-lg border border-[var(--polaris-line)] bg-[var(--polaris-well)] px-2.5 py-2 text-left text-[12px] font-medium text-[var(--polaris-ink)] transition-colors hover:border-primary/40 hover:bg-primary/[0.06]"
+                      >
+                        <Icon size={14} className="shrink-0 text-primary" aria-hidden="true" />
+                        <span className="truncate">{t(`layoutEditor.customBlocks.${type}`)}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            ) : null}
+            {addableThemeBlocks.length > 0 ? (
+              <div className={clsx(allowCustomBlocks && 'mt-3 border-t border-[var(--polaris-line-soft)] pt-2.5')}>
+                <p className="mb-1.5 text-[11.5px] font-semibold text-[var(--polaris-ink-2)]">
+                  {t('layoutEditor.blocksTitle')}
+                </p>
+                <div className="flex flex-wrap gap-1.5">
+                  {addableThemeBlocks.map((meta) => (
+                    <button
+                      key={meta.type}
+                      type="button"
+                      title={meta.description}
+                      onClick={() => addThemeBlock(meta.type)}
+                      className="inline-flex items-center gap-1 rounded-md border border-[var(--polaris-line)] bg-[var(--polaris-well)] px-2 py-1 text-[11.5px] text-[var(--polaris-ink-2)] hover:border-primary/40 hover:text-[var(--polaris-ink)]"
+                    >
+                      <Plus size={11} />
+                      <span>{meta.label}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            ) : null}
             {hiddenBuiltins.length > 0 ? (
-              <div className="mt-3 border-t border-[var(--polaris-line-soft)] pt-2.5">
+              <div className={clsx((allowCustomBlocks || addableThemeBlocks.length > 0) && 'mt-3 border-t border-[var(--polaris-line-soft)] pt-2.5')}>
                 <p className="mb-1.5 text-[11.5px] font-semibold text-[var(--polaris-ink-2)]">
                   {t('layoutEditor.libraryHiddenBuiltins')}
                 </p>
@@ -263,12 +339,22 @@ export function LayoutBlocksPanel({
           {blocks.map((block, index) => {
             const custom = isCustomBlockType(block.type);
             const meta = builtinMetaMap.get(block.type);
+            const themeMeta = themeBlockMap.get(block.type);
             const isSelected = selectedBlockId === block.id;
-            const canCollapse = custom || meta?.collapsible !== false;
+            const canCollapse = custom
+              ? true
+              : themeLayout
+                ? themeMeta?.collapsible !== false
+                : meta?.collapsible !== false;
+            const canHide = custom
+              ? true
+              : themeLayout
+                ? themeMeta?.removable !== false
+                : true;
+            const canRemove = custom || Boolean(themeLayout && themeMeta?.removable !== false);
             const hasSettings =
               custom ||
-              block.type === 'world_map' ||
-              block.type === 'server_collection';
+              (!themeLayout && (block.type === 'world_map' || block.type === 'server_collection'));
             const CustomIcon = isCustomBlockType(block.type) ? CUSTOM_BLOCK_ICONS[block.type] : LayoutGrid;
 
             return (
@@ -372,18 +458,20 @@ export function LayoutBlocksPanel({
                         {block.collapsed ? <ChevronsUpDown size={13} /> : <ChevronsDownUp size={13} />}
                       </Button>
                     ) : null}
-                    <Button
-                      isIconOnly
-                      size="sm"
-                      variant="light"
-                      aria-label={block.visible ? t('layoutEditor.hideBlock') : t('layoutEditor.showBlock')}
-                      title={block.visible ? t('layoutEditor.hideBlock') : t('layoutEditor.showBlock')}
-                      className={clsx('h-6 w-6 min-w-6', block.visible ? 'text-[var(--polaris-ink-3)]' : 'text-warning-600')}
-                      onPress={() => updateBlock(block.id, (item) => ({ ...item, visible: !item.visible }))}
-                    >
-                      {block.visible ? <Eye size={13} /> : <EyeOff size={13} />}
-                    </Button>
-                    {custom ? (
+                    {canHide ? (
+                      <Button
+                        isIconOnly
+                        size="sm"
+                        variant="light"
+                        aria-label={block.visible ? t('layoutEditor.hideBlock') : t('layoutEditor.showBlock')}
+                        title={block.visible ? t('layoutEditor.hideBlock') : t('layoutEditor.showBlock')}
+                        className={clsx('h-6 w-6 min-w-6', block.visible ? 'text-[var(--polaris-ink-3)]' : 'text-warning-600')}
+                        onPress={() => updateBlock(block.id, (item) => ({ ...item, visible: !item.visible }))}
+                      >
+                        {block.visible ? <Eye size={13} /> : <EyeOff size={13} />}
+                      </Button>
+                    ) : null}
+                    {canRemove ? (
                       <Button
                         isIconOnly
                         size="sm"

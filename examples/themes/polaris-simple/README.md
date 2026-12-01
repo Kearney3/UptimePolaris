@@ -1,21 +1,45 @@
-# Polaris Simple
+# Polaris Simple (Swiss Grid Edition)
 
-## 中文
+A clean reference theme package for Uptime Polaris, styled around International Typographic Style (Swiss Grid): 1px hairline structure, tabular numerals, high-contrast status tags, and full visual layout customization.
 
-这个主题包里有监控页和机器页两个子主题，显示站点的公开数据。配色默认跟随页面的浅色、深色或系统设置。主题配置支持强调色、圆角、页面宽度、内容密度和指标显示；标题和简介统一使用站点信息。页面设置可以在头部插入 HTML、CSS、JavaScript，并在内容插槽显示自定义 HTML。这些内容对访客公开，代码在访客浏览器里运行；不要填写凭据，只使用可信代码。
+## Included Targets
 
-1. 下载此目录中的 [polaris-simple.zip](polaris-simple.zip)，在管理后台的主题管理中上传。
-2. 分别预览监控页和机器页；使用机器页主题前要先开启独立机器展示。
-3. 应用需要的子主题，再在对应的主题配置里修改并保存选项。首次上传后需手动应用；再次上传同一主题包会更新正在使用它的页面，并保留有效配置。
+- **Monitor (`monitor.html`)**: Live status page with 24-slot heartbeat history strips, latency/uptime metrics, KPI overview, and instant search/filter.
+- **Machines (`agent.html`)**: Fleet telemetry page with precision CPU, memory, and disk progress bars, online/offline filtering, and fleet averages.
 
-Worker 需要配置 `THEMES` R2 绑定；Go 需要可写且持久化的数据目录。
+## Theme Options
 
-## English
+All 13 options defined in `polaris-theme.json` take effect live in both the Theme Studio preview and published pages:
 
-This package contains two child themes, one for the monitor page and one for the machine page. Both display the site's public data. The color mode follows the page setting. Each theme supports accent color, corner radius, page width, content density and metric visibility. The title and description use site metadata. Page settings accept HTML, CSS and JavaScript for the head and custom HTML for the content slot. This content is public and runs in visitors’ browsers; never include credentials and use trusted code only.
+- `accent`: Swiss signal accent color (default `#E1251B`).
+- `colorMode`: `system`, `light` (`#F6F5F0` paper), or `dark` (`#0D0D0C` charcoal).
+- `gridStyle`: `hairline` (1px subtle grid), `strong` (high-contrast 1px rules), or `ruled` (horizontal editorial rules).
+- `layout`: `grid` (multi-column matrix) or `list` (tabular ledger).
+- `density`: `compact`, `normal`, or `comfortable`.
+- `columns`: `1`–`4` columns in grid layout.
+- `width`: Page max-width in pixels (`960`–`1920`).
+- `radius`: Corner radius in pixels (`0`–`16`, default `0`).
+- `showIndexNumbers`: Toggle Swiss section index numbers (`01 /`, `02 /`, etc.).
+- `showMetrics`: Toggle latency/uptime or CPU/RAM/Disk readouts.
+- `showHistory`: Toggle uptime heartbeat strips (Monitor) or resource meters (Machines).
+- `brandKicker`: Top-left masthead kicker text.
+- `footerNote`: Optional colophon note rendered at the bottom of the page.
 
-1. Download [polaris-simple.zip](polaris-simple.zip) from this directory and upload it in theme management.
-2. Preview the monitor and machine themes. Enable the separate machine page before using the machine theme.
-3. Apply the desired theme and adjust and save its options in the corresponding page panel. Apply the theme after the first upload. Uploading the same package again updates pages already using it and preserves valid settings.
+## Visual Layout Blocks & Presets
 
-Worker requires a `THEMES` R2 binding; Go requires a writable, persistent data directory.
+Both targets declare `layout` with `allowCustomBlocks: true` and 5 blocks (`masthead`, `kpi_strip`, `filter_bar`, `items_grid`, `colophon`), plus 3 presets:
+
+- `swiss_editorial`: Full five-section grid.
+- `compact_ledger`: Masthead, filters, and items only.
+- `wallboard`: Masthead, KPI strip, and items without interactive filters.
+
+Custom blocks (`custom_notice`, `custom_markdown`, sanitized `custom_html`, `divider`) are rendered in the same Swiss Grid system.
+
+## Repackaging `polaris-simple.zip`
+
+Zip the root files directly (without a parent directory):
+
+```bash
+cd examples/themes/polaris-simple
+python -c "import zipfile; z=zipfile.ZipFile('polaris-simple.zip','w',zipfile.ZIP_DEFLATED); [z.write(f) for f in ['polaris-theme.json','monitor.html','agent.html','style.css','app.js']]; z.close()"
+```

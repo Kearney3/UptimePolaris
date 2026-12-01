@@ -24,7 +24,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { useNavigate } from 'react-router';
+import { useNavigate, useSearchParams } from 'react-router';
 import { toast } from '@/components/ui/toast';
 import { useTranslations } from 'use-intl';
 import { Panel } from '../components/Panel';
@@ -32,6 +32,7 @@ import { AdminPage } from '../layout/AdminPage';
 import { themesApi } from './api';
 import { ThemePreviewFrame } from './ThemePreviewFrame';
 import { PageThemes } from './PageThemes';
+import { ThemeStorePanel } from './ThemeStorePanel';
 import { mutate } from 'swr';
 import {
   PRESENTATION_KEY,
@@ -48,6 +49,15 @@ export function ThemesPage() {
   const t = useTranslations('admin.themes');
   const apiErrorMessage = useApiErrorMessage();
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const activeTab: 'installed' | 'store' =
+    searchParams.get('tab') === 'store' && !searchParams.get('editor') ? 'store' : 'installed';
+  const setActiveTab = (next: 'installed' | 'store') => {
+    const params = new URLSearchParams(searchParams);
+    if (next === 'store') params.set('tab', 'store');
+    else params.delete('tab');
+    setSearchParams(params, { replace: true });
+  };
   const [themes, setThemes] = useState<InstalledTheme[] | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [storageReady, setStorageReady] = useState(false);
@@ -259,7 +269,10 @@ export function ThemesPage() {
             color="primary"
             startContent={<SlidersHorizontal size={14} />}
             isDisabled={busy !== null}
-            onPress={() => setEditorTrigger((n) => n + 1)}
+            onPress={() => {
+              if (activeTab !== 'installed') setActiveTab('installed');
+              setEditorTrigger((n) => n + 1);
+            }}
           >
             {t('studio.openEditor')}
           </Button>
@@ -267,6 +280,18 @@ export function ThemesPage() {
       }
     >
       <div className="flex flex-col gap-6">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <Segmented
+            label={t('title')}
+            value={activeTab}
+            onChange={(next) => setActiveTab(next as 'installed' | 'store')}
+            options={[
+              { value: 'installed', label: t('store.tabInstalled') },
+              { value: 'store', label: t('store.tabStore') },
+            ]}
+          />
+        </div>
+
         {loadError ? (
           <Panel>
             <p role="alert" className="text-small text-danger">
@@ -289,6 +314,17 @@ export function ThemesPage() {
           </div>
         ) : null}
 
+        {activeTab === 'store' ? (
+          <ThemeStorePanel
+            storageReady={storageReady}
+            r2Unavailable={r2Unavailable}
+            onInstalled={async () => {
+              await Promise.all([load(), mutate(PRESENTATION_KEY)]);
+            }}
+            onUnauthorized={login}
+          />
+        ) : (
+          <>
         {themes ? (
           <PageThemes
             themes={r2Unavailable ? [] : themes}
@@ -399,6 +435,8 @@ export function ThemesPage() {
             )}
           </section>
         ) : null}
+          </>
+        )}
       </div>
 
       {/* Install Theme Modal / 安装主题弹窗 */}
@@ -676,9 +714,18 @@ function ThemeCard({ theme, storageReady, presentation, busy, previewBusy, openP
 }) {
   const t = useTranslations('admin.themes');
   const multiVersion = theme.versions.length > 1;
-  const variants = theme.versions.flatMap((version) =>
-    version.themes.map((definition) => ({ version, definition })),
-  );
+  const variants = theme.versions
+    .flatMap((version) => version.themes.map((definition) => ({ version, definition })))
+    .filter(({ definition }) =>
+      definition.target === 'monitor' ||
+      (definition.target === 'ai' ? presentation?.config.aiEnabled : presentation?.config.agentEnabled),
+    );
+  const variantGridCols =
+    variants.length <= 1
+      ? 'grid-cols-1'
+      : variants.length === 2
+        ? 'grid-cols-1 sm:grid-cols-2'
+        : 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-3';
 
   return (
     <li className="polaris-card flex flex-col gap-4 p-4 sm:p-5">
@@ -737,7 +784,12 @@ function ThemeCard({ theme, storageReady, presentation, busy, previewBusy, openP
 
       {/* Variant targets grid / 适配页面变体卡片区 */}
       {variants.length > 0 ? (
-        <div className="grid grid-cols-1 gap-2.5 border-t border-[var(--polaris-line-soft)] pt-3.5 sm:grid-cols-2 lg:grid-cols-3">
+        <div
+          className={clsx(
+            'grid gap-2.5 border-t border-[var(--polaris-line-soft)] pt-3.5',
+            variantGridCols,
+          )}
+        >
           {variants.map(({ version, definition }) => (
             <VersionRow
               key={`${version.versionKey}:${definition.id}`}

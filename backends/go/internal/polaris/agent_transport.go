@@ -135,7 +135,7 @@ func validFrame(frame Object) bool {
 			return false
 		}
 		capabilities, ok := params["capabilities"].([]any)
-		if !ok || len(capabilities) > 16 {
+		if !ok || len(capabilities) > 32 {
 			return false
 		}
 		for _, capability := range capabilities {

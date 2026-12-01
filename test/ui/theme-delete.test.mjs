@@ -14,7 +14,9 @@ const mocks = {
   '@/api/backend': `const mutate = async () => { await fixture.checkBinding(); return fixture.capabilities; }; export const useBackendCapabilities = () => ({ data: fixture.capabilities, mutate });`,
   '@/lib/useMotionList': `export const useMotionList = () => () => {};`,
   '@/components/ui/MotionOverlays': `export const Modal = 'modal';`,
+  '@/components/ui/Segmented': `export const Segmented = 'segmented';`,
   './PageThemes': `export const PageThemes = 'page-themes';`,
+  './ThemeStorePanel': `export const ThemeStorePanel = 'theme-store-panel';`,
   react: `
     export function useState(initial) {
       const index = fixture.index++;
@@ -34,10 +36,10 @@ const mocks = {
   // 展开实际子组件，确保拆分卡片后仍能断言同一按钮行为。
   // Render child components so card extraction preserves the same button assertions.
   'react/jsx-runtime': `export const Fragment = 'fragment'; export function jsx(type, props) { return typeof type === 'function' ? type(props) : { type, props }; } export const jsxs = jsx;`,
-  'react-router': `export function useNavigate() { return (...args) => fixture.events.push(['navigate', ...args]); }`,
+  'react-router': `export function useNavigate() { return (...args) => fixture.events.push(['navigate', ...args]); } export function useSearchParams() { return [new URLSearchParams(), () => {}]; }`,
   'use-intl': `export function useTranslations() { return (key, args) => args?.name ? key + ':' + args.name : key; }`,
-  '@heroui/react': `export const Button = 'button', Input = 'input', Skeleton = 'skeleton', Modal = 'modal', ModalBody = 'body', ModalContent = 'content', ModalFooter = 'footer', ModalHeader = 'header';`,
-  'lucide-react': `export const Check = 'icon', ArrowDownToLine = 'icon', ArrowUpFromLine = 'icon', Eye = 'icon', FileArchive = 'icon', Layers = 'icon', Loader2 = 'icon', Package = 'icon', Palette = 'icon', RefreshCw = 'icon', RotateCcw = 'icon', Settings2 = 'icon', Trash2 = 'icon';`,
+  '@heroui/react': `export const Button = 'button', Input = 'input', Skeleton = 'skeleton', Switch = 'switch', Modal = 'modal', ModalBody = 'body', ModalContent = 'content', ModalFooter = 'footer', ModalHeader = 'header';`,
+  'lucide-react': `export const Check = 'icon', ArrowDownToLine = 'icon', ArrowUpFromLine = 'icon', Bot = 'icon', Eye = 'icon', FileArchive = 'icon', Layers = 'icon', Loader2 = 'icon', Monitor = 'icon', Package = 'icon', Palette = 'icon', Plus = 'icon', RefreshCw = 'icon', RotateCcw = 'icon', Server = 'icon', Settings2 = 'icon', SlidersHorizontal = 'icon', Trash2 = 'icon';`,
   '@/api/errors': `export class UnauthorizedError extends Error {}`,
   '@/api/useApiErrorMessage': `export function useApiErrorMessage() { return error => error.message; }`,
   '@/components/ui/toast': `export const toast = { success: value => fixture.events.push(['success', value]), error: value => fixture.events.push(['error', value]) };`,
@@ -69,7 +71,7 @@ function render() {
 }
 const settle = () => new Promise(resolve => setImmediate(resolve));
 const findButton = (tree, label) => tree.find(node => node.type === 'button' && node.props.children === label);
-const modal = tree => tree.find(node => node.type === 'modal');
+const modal = tree => tree.findLast(node => node.type === 'modal');
 const confirm = tree => findButton(flatten(modal(tree)), 'delete');
 
 fixture.themes = [{ id: 'unusable', short: 'unusable', name: 'Unavailable', isActive: false, supported: false, hasEntry: false, versions: [] }];
@@ -142,10 +144,11 @@ render();
 for (const effect of fixture.effects.splice(0)) effect();
 await settle();
 tree = render();
-assert.ok(tree.some(node => node.type === 'panel-header' && node.props.title === 'storageUnavailableTitle'));
-assert.ok(tree.some(node => node.props?.role === 'status' && node.props.children === 'storageUnavailable'));
-assert.ok(!tree.some(node => node.type === 'panel-header' && node.props.title === 'installTitle'));
-assert.ok(!tree.some(node => node.type === 'panel-header' && node.props.title === 'installedTitle'));
+const statusText = tree => flatten(tree.filter(node => node.props?.role === 'status'));
+assert.ok(statusText(tree).some(node => node.props?.children === 'storageUnavailableTitle'));
+assert.ok(statusText(tree).some(node => node.props?.children === 'storageUnavailable'));
+assert.ok(!findButton(tree, 'studio.installTheme'));
+assert.ok(!tree.some(node => node.type === 'h2' && flatten(node).some(n => n === 'installedTitle' || n.props?.children === 'installedTitle')));
 let finishCheck;
 let checks = 0;
 fixture.checkBinding = () => {
@@ -160,18 +163,17 @@ finishCheck();
 await settle();
 tree = render();
 assert.equal(checks, 1, 'rechecking fetches the current backend binding capabilities');
-assert.ok(!tree.some(node => node.props?.role === 'status' && node.props.children === 'storageUnavailable'));
-assert.ok(tree.some(node => node.type === 'panel-header' && node.props.title === 'installTitle'));
-assert.equal(tree.find(node => node.type === 'input' && node.props.type === 'url').props.isDisabled, false);
+assert.ok(!tree.some(node => node.props?.role === 'status'));
+assert.equal(findButton(tree, 'studio.installTheme').props.isDisabled, false);
 fixture.checkBinding = async () => {
   fixture.capabilities.themes.installationAvailable = false;
   fixture.storageReady = false;
 };
-findButton(tree, 'refresh').props.onPress();
+tree.find(node => node.type === 'button' && node.props['aria-label'] === 'refresh').props.onPress();
 await settle();
 tree = render();
-assert.ok(tree.some(node => node.props?.role === 'status' && node.props.children === 'storageUnavailable'), 'removing R2 disables theme installation again');
-assert.ok(!tree.some(node => node.type === 'panel-header' && node.props.title === 'installTitle'));
+assert.ok(statusText(tree).some(node => node.props?.children === 'storageUnavailable'), 'removing R2 disables theme installation again');
+assert.ok(!findButton(tree, 'studio.installTheme'));
 fixture.state = [];
 fixture.effects = [];
 fixture.capabilities = { runtime: 'go', themes: { storage: 'filesystem', installationAvailable: false } };
@@ -180,5 +182,5 @@ for (const effect of fixture.effects.splice(0)) effect();
 await settle();
 tree = render();
 assert.ok(tree.some(node => node.props?.role === 'status' && node.props.children === 'storageUnavailableFilesystem'));
-assert.ok(!tree.some(node => node.type === 'panel-header' && node.props.title === 'storageUnavailableTitle'), 'Go storage errors do not show R2 binding instructions');
+assert.ok(!statusText(tree).some(node => node.props?.children === 'storageUnavailableTitle'), 'Go storage errors do not show R2 binding instructions');
 console.log('PASS theme removal: unavailable records, confirmation, cancellation, duplicate submission, busy state, failure recovery page reference warning and Worker R2 binding recovery');

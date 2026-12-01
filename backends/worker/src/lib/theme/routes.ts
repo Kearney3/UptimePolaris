@@ -14,7 +14,8 @@ import { themeVersionEntryAvailable } from './storage';
 
 export const themeRoutes = new Hono<{ Bindings: Env }>();
 
-function installFailureStatus(error: string): 400 | 409 | 413 | 502 | 503 {
+function installFailureStatus(error: string): 400 | 409 | 413 | 422 | 502 | 503 {
+  if (error === 'theme_checksum_mismatch') return 422;
   if (['no_storage', 'storage_write_failed', 'registry_write_failed'].includes(error)) return 503;
   if (error === 'download_failed') return 502;
   if (error === 'too_large' || error === 'package_too_large') return 413;
@@ -54,11 +55,12 @@ themeRoutes.post('/api/themes/install', async c => {
   let bytes: Uint8Array;
   try { bytes = await readBoundedStream(c.req.raw.body, MAX_INSTALL_REQUEST_BYTES); }
   catch { return c.json({ error: 'request_too_large' }, 413); }
-  let body: { url?: unknown };
+  let body: { url?: unknown; sha256?: unknown };
   try { body = JSON.parse(new TextDecoder().decode(bytes)); } catch { return c.json({ error: 'invalid_json' }, 400); }
   if (!body || typeof body !== 'object' || Array.isArray(body)) return c.json({ error: 'invalid_request' }, 400);
   if (typeof body.url !== 'string' || !body.url.trim()) return c.json({ error: 'url_required' }, 400);
-  const result = await installFromUrl(c.env, body.url.trim());
+  const result = await installFromUrl(c.env, body.url.trim(), body.sha256);
+  if (!result.ok && ['theme_checksum_invalid', 'theme_checksum_mismatch'].includes(result.error)) return c.json({ error: result.error }, installFailureStatus(result.error));
   return result.ok ? c.json(result, 200) : c.json({ error: result.error, message: result.message }, installFailureStatus(result.error));
 });
 

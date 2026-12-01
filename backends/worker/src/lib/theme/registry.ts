@@ -6,6 +6,7 @@ import { themeSQL } from '../db/sql/themes';
 import { loadPresentation } from '../presentation/store';
 import { visibilityRevisionWrite } from '../public/cache';
 import { parseManifest, validOption } from './manifest';
+import { validateThemePageLayout } from '../../../../../shared/theme-layout';
 import { acquireThemeLease } from './lease';
 import { deleteThemeFiles, themeStoragePrefix, themeVersionEntryAvailable } from './storage';
 
@@ -44,6 +45,10 @@ export async function validatePageTheme(env: Env, kind: PageKind, page: PageSett
   if (!selected || !await themeVersionEntryAvailable(env,selected.version.prefix,selected.definition.entry)) return false;
   const options = new Map(selected.definition.options.map(option => [option.key,option]));
   for (const [key,value] of Object.entries(page.themeOptions)) {
+    if (key === 'pageLayout') {
+      if (value !== null && (selected.definition.layout === undefined || !validateThemePageLayout(value, selected.definition.layout))) return false;
+      continue;
+    }
     const option = options.get(key);
     if (!option || !validOption(option,value)) return false;
     if (option.type === 'monitor' || option.type === 'agent') {
