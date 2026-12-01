@@ -1,4 +1,5 @@
 import { Bird, Megaphone, Webhook } from 'lucide-react';
+import { useTheme } from 'next-themes';
 import type { ReactNode } from 'react';
 import { siDiscord, siTelegram, siWechat, type SimpleIcon } from 'simple-icons';
 import type { GlyphSize } from '../../components/ui/GlyphTile';
@@ -28,17 +29,42 @@ export type { GlyphType } from '../../components/monitor/MonitorGlyph';
 export type { GlyphSize } from '../../components/ui/GlyphTile';
 
 /** Relative luminance of a hex colour, to keep near-black marks visible in dark mode. / 计算十六进制颜色的相对亮度，使近黑标志在深色模式下可见。 */
-function isDark(hex: string): boolean {
+function luminanceOf(hex: string): number {
   const n = Number.parseInt(hex, 16);
   const r = (n >> 16) & 255;
   const g = (n >> 8) & 255;
   const b = n & 255;
-  return 0.2126 * r + 0.7152 * g + 0.0722 * b < 60;
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
 }
+
+function isDark(hex: string): boolean {
+  return luminanceOf(hex) < 60;
+}
+
+/**
+ * Mixes a hex colour toward white; mid-dark brand tones (e.g. Debian's
+ * `#A81D33`, luminance 60.1) sink into dark tiles, so dark mode lifts them to
+ * a readable tint while light mode keeps the vendor colour untouched.
+ *
+ * 将颜色向白色混合：中等亮度的品牌色（如 Debian 的 `#A81D33`，亮度 60.1）
+ * 在深色背景上会沉入暗色块，深色模式下提亮显示，浅色模式保持原色。
+ */
+function liftForDark(hex: string): string {
+  const n = Number.parseInt(hex, 16);
+  const mix = (channel: number) => Math.round(channel + (255 - channel) * 0.45);
+  const r = mix((n >> 16) & 255);
+  const g = mix((n >> 8) & 255);
+  const b = mix(n & 255);
+  return `#${((r << 16) | (g << 8) | b).toString(16).padStart(6, '0')}`;
+}
+
+const LIFT_THRESHOLD = 90;
 
 /** A simple-icons mark in its own colour (or in ink, when its colour is near black). / simple-icons 标志使用自身颜色；接近黑色时使用文字色。 */
 export function SimpleMark({ icon, px, mono = false }: { icon: SimpleIcon; px: number; mono?: boolean }) {
+  const { resolvedTheme } = useTheme();
   const ink = mono || isDark(icon.hex);
+  const lift = !ink && resolvedTheme === 'dark' && luminanceOf(icon.hex) < LIFT_THRESHOLD;
   return (
     <svg
       viewBox="0 0 24 24"
@@ -47,7 +73,7 @@ export function SimpleMark({ icon, px, mono = false }: { icon: SimpleIcon; px: n
       role="img"
       aria-label={icon.title}
       className={ink ? 'text-[var(--polaris-ink)]' : undefined}
-      fill={ink ? 'currentColor' : `#${icon.hex}`}
+      fill={ink ? 'currentColor' : lift ? liftForDark(icon.hex) : `#${icon.hex}`}
     >
       <path d={icon.path} />
     </svg>

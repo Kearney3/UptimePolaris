@@ -100,7 +100,7 @@
     "test:agent-runtime-native": "node test/agents/agent-runtime-native.test.mjs",
     "test:agent-network": "node test/agents/agent-network.test.mjs",
     "test:agent-network-probes": "node test/agents/agent-network-probes.test.mjs",
-    "test:overflow-tooltip": "node test/ui/overflow-tooltip.test.mjs",
+    "test:overflow-tooltip": "node test/ui/overflow-tooltip.test.mjs && node test/ui/agent-overview-display.test.mjs",
     "test:presentation": "node test/api/presentation.test.mjs && node test/agents/agent-taxonomy.test.mjs && node test/monitors/maintenance-page-gate.test.mjs",
     "test:page-layouts": "node test/api/page-layouts.test.mjs",
     "test:page-layouts:postgres": "node test/helpers/run-page-layouts-postgres.mjs",
