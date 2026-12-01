@@ -122,6 +122,27 @@ func testAgentHardwareTelemetry(t *testing.T, s *testServer) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	fleetRow := func() Object {
+		code, out := s.request(t, "GET", "/api/admin/agents", nil, true)
+		expectStatus(t, code, 200, out)
+		rows := array(out["agents"])
+		if len(rows) != 1 {
+			t.Fatal("fleet row count", out)
+		}
+		return object(rows[0])
+	}
+	if row := fleetRow(); row["gpus_json"] != live["gpus_json"] {
+		t.Fatal("admin fleet row missing GPU telemetry", row)
+	}
+	code, result = s.request(t, "GET", "/api/admin/agents", nil, false)
+	expectStatus(t, code, 401, result)
+	for _, route := range []string{"/api/public/agent/detail/" + fmt.Sprint(monitor["num_id"]), "/api/public/servers/" + str(agent, "id") + "?view=agent"} {
+		code, result = s.request(t, "GET", route, nil, false)
+		expectStatus(t, code, 200, result)
+		if strings.Contains(encode(result), str(live, "gpus_json")) {
+			t.Fatal("public route echoed fleet GPU telemetry", route, result)
+		}
+	}
 	for _, key := range []string{"gpus", "sensors"} {
 		var parsed any
 		if err := json.Unmarshal([]byte(str(stored, key+"_json")), &parsed); err != nil {

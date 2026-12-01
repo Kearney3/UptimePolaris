@@ -20,6 +20,7 @@ import {
   ModalFooter,
   ModalHeader,
   SelectItem,
+  Tooltip,
 } from '@heroui/react';
 import clsx from 'clsx';
 import {
@@ -31,6 +32,7 @@ import {
   Download,
   Eye,
   EyeOff,
+  Gpu,
   KeyRound,
   ListChecks,
   Loader2,
@@ -49,6 +51,7 @@ import { useNavigate, useSearchParams } from 'react-router';
 import { toast } from '@/components/ui/toast';
 import { useTranslations } from 'use-intl';
 import { Meter } from '../../components/ui/MetricMeters';
+import { formatBytes, formatOneDecimal } from '../format';
 import type { Tone } from '../../types/tone';
 import { EmptyState } from '../components/ConsolePrimitives';
 import { CountryFlag, countryOf, placeOf } from '../components/CountryFlag';
@@ -66,6 +69,7 @@ import { AgentDetailDialog } from './AgentDetailDialog';
 import { AgentEditDrawer } from './AgentEditDrawer';
 import { AgentVersionPopover } from './AgentVersionPopover';
 import { agentsApi } from './api';
+import { gpuSummary, gpuTemperatureTone, type GpuSummary } from './gpuSummary';
 import { useAgentTaxonomy } from './Taxonomy';
 import { FleetInsights, FleetOverview } from './FleetOverview';
 import { useAgentUpdateCheck } from './useAgentUpdateCheck';
@@ -929,6 +933,60 @@ function AgentFleetPage() {
   );
 }
 
+/** Compact GPU line for the fleet row: peak utilization, aggregate video memory, peak temperature. / 清单行的紧凑 GPU 行：利用率峰值、显存合计、温度峰值。 */
+function GpuSummaryBadge({ agent, t, summary }: { agent: FleetAgent; t: ReturnType<typeof useTranslations<'admin.agents'>>; summary: GpuSummary }) {
+  const tone = gpuTemperatureTone(summary.temp_c);
+  const tempTone = tone === 'danger'
+    ? 'text-danger-600 dark:text-danger-400'
+    : tone === 'warning' ? 'text-warning-700 dark:text-warning-400' : 'text-default-500';
+  const metricsText = [
+    summary.util_pct === null ? null : `${summary.util_pct.toFixed(1)}%`,
+    summary.mem_used_bytes === null && summary.mem_total_bytes === null ? null : `${formatBytes(summary.mem_used_bytes)} / ${formatBytes(summary.mem_total_bytes)}`,
+  ].filter(Boolean).join(' · ');
+  return (
+    <Tooltip
+      delay={300}
+      closeDelay={0}
+      placement="top-start"
+      content={
+        <div className="flex max-w-xs flex-col gap-1 py-1">
+          {summary.lines.map(line => (
+            <span key={line.index} className="flex flex-wrap items-baseline gap-x-2 font-mono text-[11.5px]">
+              <span className="break-all text-[var(--polaris-ink-2)]">{line.name}</span>
+              <span className="text-[var(--polaris-ink-3)]">
+                {[
+                  line.util_pct === null ? null : `${line.util_pct.toFixed(1)}%`,
+                  line.mem_used_bytes === null && line.mem_total_bytes === null ? null : `${formatBytes(line.mem_used_bytes)} / ${formatBytes(line.mem_total_bytes)}`,
+                  line.temp_c === null ? null : t('hardwareTemperatureValue', { value: formatOneDecimal(line.temp_c) }),
+                ].filter(Boolean).join(' · ') || t('gpuSummaryNone')}
+              </span>
+            </span>
+          ))}
+        </div>
+      }
+    >
+      <span
+        className="flex items-center gap-1.5 text-tiny tabular-nums text-default-500"
+        aria-label={t('gpuSummaryFor', { name: agent.name })}
+      >
+        <Gpu size={12} className="shrink-0" aria-hidden="true" />
+        <span className="font-medium text-[var(--polaris-ink-2)]">{t('gpuSummaryLabel')}{summary.count > 1 ? ` ${summary.count}×` : ''}</span>
+        {metricsText ? <span>{metricsText}</span> : null}
+        {summary.temp_c === null ? null : (
+          <>
+            {metricsText ? <span aria-hidden="true">·</span> : null}
+            <span className={clsx('inline-flex items-center gap-1', tempTone)}>
+              {tone === 'normal' ? null : <AlertTriangle size={11} className="shrink-0" aria-hidden="true" />}
+              {tone === 'normal' ? null : <span className="sr-only">{t('hardwareHighTemperature')}</span>}
+              {t('hardwareTemperatureValue', { value: formatOneDecimal(summary.temp_c) })}
+            </span>
+          </>
+        )}
+      </span>
+    </Tooltip>
+  );
+}
+
 function AgentRow({
   visibilityEnabled,
   onVisibility,
@@ -1002,6 +1060,7 @@ function AgentRow({
   const latencyMs = agentLatencyMs(agent);
   const country = countryOf(agent.region);
   const place = placeOf(agent.region);
+  const gpu = useMemo(() => gpuSummary(agent.gpus_json), [agent.gpus_json]);
 
   return (
     <motion.tr
@@ -1053,6 +1112,7 @@ function AgentRow({
               </span>
               {agent.active && agent.is_public === 1 && needsInstall ? <span className="truncate text-tiny text-default-500">{t('publicAfterFirstReport')}</span> : null}
               {taxonomyLabel ? <span className="truncate text-tiny text-default-500">{taxonomyLabel}</span> : null}
+              {gpu ? <GpuSummaryBadge agent={agent} t={t} summary={gpu} /> : null}
               {visibilityEnabled && agent.is_public !== 1 ? <span className="flex items-center gap-1 text-tiny text-default-500"><EyeOff size={12} />{adminT('list.private')}</span> : null}
               {!needsInstall ? <div className="mt-1 md:hidden">
                 <AgentVersionPopover agent={agent} latestVersion={latestVersion} onCommandsLoaded={onCommandsLoaded} onUpdated={onUpdated} />

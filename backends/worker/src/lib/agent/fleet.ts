@@ -42,6 +42,8 @@ export interface FleetAgent {
   transport: string | null;
   /** The agent binary's own version, as it reported. / Agent 二进制文件自行上报的版本。 */
   version: string | null;
+  /** Per-GPU readings from the latest report, admin fleet only. Null until one reports. / 最近一次上报的 GPU 读数，仅管理端清单可见；上报前为 null。 */
+  gpus_json: string | null;
   report_interval_secs: number | null;
   /** Parsed capabilities array, shared by command and probe checks. / 解析后的能力数组，命令和探测检查共用。 */
   capabilities: string[];
@@ -171,7 +173,7 @@ export async function loadFleet(env: Env, now: number): Promise<FleetAgent[]> {
            ml.cpu_usage, ml.mem_used, ml.mem_total, ml.disk_used, ml.disk_total,
            ml.load_1, ml.uptime, ml.process_count,
            ml.connections_tcp, ml.connections_udp, ml.interfaces_json, ml.mounts_json,
-           ml.reported_at
+           ml.gpus_json, ml.reported_at
       FROM agents m
       LEFT JOIN machine_live ml ON ml.agent_id = m.id
      WHERE 1=1
@@ -241,6 +243,7 @@ export async function loadFleet(env: Env, now: number): Promise<FleetAgent[]> {
       virtualization: row.virtualization == null ? null : String(row.virtualization),
       transport: row.transport == null ? null : String(row.transport),
       version: row.version == null ? null : String(row.version),
+      gpus_json: row.gpus_json == null ? null : String(row.gpus_json),
       report_interval_secs: toNumber(row.report_interval_secs),
       capabilities,
       cpu_usage: toNumber(row.cpu_usage),

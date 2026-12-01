@@ -50,6 +50,10 @@ func (a *App) fleetRow(ctx context.Context, agent Object) (Object, error) {
 	if live["capabilities"] != nil {
 		row["capabilities"] = live["capabilities"]
 	}
+	// Fleet rows feed the admin list only; public agent views build their own projection.
+	if live["gpus_json"] != nil {
+		row["gpus_json"] = live["gpus_json"]
+	}
 	if str(live, "version") != "" {
 		row["version_state"] = agentVersionState(str(live, "version"), str(cachedAgentManifest(), "version"))
 	}
