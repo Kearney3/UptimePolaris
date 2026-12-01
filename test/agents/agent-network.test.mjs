@@ -20,7 +20,7 @@ const { handleAgentHttpPush } = await import(`data:text/javascript;base64,${Buff
 const writes = [];
 const monitor = { id: 'fixture', type: 'agent', active: 1 };
 const env = { db: { type: 'fixture', queryOne: async sql => sql.includes('FROM agents') ? monitor : { active: 1 },
-  execute: async (_sql, args) => { writes.push(args); return { rowsAffected: 1 }; } } };
+  commit: async statements => { writes.push(...statements); return statements.map(() => 1); } } };
 async function report(network) {
   const raw = new Request('https://fixture/api/public/agent/push/token', { headers: { 'cf-connecting-ip': '203.0.113.1' } });
   raw.cf = { country: 'US', city: 'Proxy City', asOrganization: 'Proxy ISP' };
@@ -29,7 +29,7 @@ async function report(network) {
     json: (value, status = 200) => Response.json(value, { status }) });
   assert.equal(response.status, 200);
   assert.equal((await response.json()).ok, true);
-  return writes.at(-1);
+  return writes.findLast(({ sql }) => sql === 'static').params;
 }
 const missing = await report({});
 assert.deepEqual(missing.slice(6, 10), [null, null, null, null], 'proxy connection metadata cannot fill missing machine identity');

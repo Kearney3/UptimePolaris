@@ -226,6 +226,10 @@ try {
     method: 'POST', headers: adminHeaders,
     body: JSON.stringify({ name: 'Native Windows agent fixture' }),
   });
+  // Leading hyphens are valid in base64url tokens.
+  agentMonitor.token = `-d${agentMonitor.token.slice(2)}`;
+  await (await mf.getD1Database('DB')).prepare('UPDATE agents SET token = ? WHERE id = ?')
+    .bind(agentMonitor.token, agentMonitor.id).run();
   const createProbe = async (name, type, target, options = {}, addons = {}) => {
     const result = await request(origin, '/api/monitors', {
       method: 'POST', headers: adminHeaders,
@@ -246,7 +250,7 @@ try {
   delete childEnv.POLARIS_AGENT_TOKEN;
   delete childEnv.POLARIS_AGENT_ENDPOINT;
   writeFileSync(configPath, '{}');
-  agent = spawn(binary, ['run', '--config', configPath, '--endpoint', endpoint, '--token', agentMonitor.token, '--sample-interval', '1', '--report-interval', '1', '--auto-update=false'], {
+  agent = spawn(binary, ['run', '--config', configPath, '--endpoint', endpoint, `--token=${agentMonitor.token}`, '--sample-interval', '1', '--report-interval', '1', '--auto-update=false'], {
     cwd: privateDir, env: childEnv, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'],
   });
   agent.stdout.setEncoding('utf8');

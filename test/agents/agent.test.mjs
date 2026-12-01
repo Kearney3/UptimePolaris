@@ -433,30 +433,30 @@ let httpToken = null;
   // frame's values must win: machine_live is an overwrite, and the agent
   // queues oldest-first.
   // 网络恢复后 Agent 发送批次；machine_live 使用覆盖写入，队列按从旧到新排列，最后一帧必须生效。
-  const batch = await readJson(
-    await post(`/api/public/agent/push/${httpToken}`, [
-      {
-        jsonrpc: '2.0', id: null, method: 'report',
-        params: { observed_at: Math.floor(Date.now() / 1000), summaries: [], interfaces: null, mounts: null,
-          cpu: { usage: 10 }, ram: { total: 1000, used: 100 }, swap: { total: 0, used: 0 },
-          load: { load1: 0.1, load5: 0.1, load15: 0.1 },
-          disk: { total: 2000, used: 200 },
-          network: { up: 1, down: 2, totalUp: 10, totalDown: 20 },
-          connections: { tcp: 1, udp: 0 }, uptime: 100, process: 10, message: 'first',
-        },
+  const batchObservedAt = Math.floor(Date.now() / 1000) - 2;
+  const batchFrames = [
+    {
+      jsonrpc: '2.0', id: null, method: 'report',
+      params: { observed_at: batchObservedAt, summaries: [], interfaces: null, mounts: null,
+        cpu: { usage: 10 }, ram: { total: 1000, used: 100 }, swap: { total: 0, used: 0 },
+        load: { load1: 0.1, load5: 0.1, load15: 0.1 },
+        disk: { total: 2000, used: 200 },
+        network: { up: 1, down: 2, totalUp: 10, totalDown: 20 },
+        connections: { tcp: 1, udp: 0 }, uptime: 100, process: 10, message: 'first',
       },
-      {
-        jsonrpc: '2.0', id: null, method: 'report',
-        params: { observed_at: Math.floor(Date.now() / 1000), summaries: [], interfaces: null, mounts: null,
-          cpu: { usage: 50 }, ram: { total: 1000, used: 500 }, swap: { total: 0, used: 0 },
-          load: { load1: 0.5, load5: 0.5, load15: 0.5 },
-          disk: { total: 2000, used: 1000 },
-          network: { up: 5, down: 6, totalUp: 50, totalDown: 60 },
-          connections: { tcp: 5, udp: 1 }, uptime: 200, process: 20, message: 'last',
-        },
+    },
+    {
+      jsonrpc: '2.0', id: null, method: 'report',
+      params: { observed_at: batchObservedAt, summaries: [], interfaces: null, mounts: null,
+        cpu: { usage: 50 }, ram: { total: 1000, used: 500 }, swap: { total: 0, used: 0 },
+        load: { load1: 0.5, load5: 0.5, load15: 0.5 },
+        disk: { total: 2000, used: 1000 },
+        network: { up: 5, down: 6, totalUp: 50, totalDown: 60 },
+        connections: { tcp: 5, udp: 1 }, uptime: 200, process: 20, message: 'last',
       },
-    ]),
-  );
+    },
+  ];
+  const batch = await readJson(await post(`/api/public/agent/push/${httpToken}`, batchFrames));
   check('a batch of frames is accepted', batch.status === 200, batch);
   eq('and every frame is applied', [batch.body.applied, batch.body.received], [2, 2]);
 
@@ -476,7 +476,21 @@ let httpToken = null;
     .bind(httpMachineId)
     .first();
   eq('the last frame in the batch wins', [live?.cpu_usage, live?.process_count, live?.message], [50, 20, 'last']);
-  check('and reported_at moved', typeof live?.reported_at === 'number' && live.reported_at > 0, live?.reported_at);
+  eq('and reported_at retains the shared observation time', live?.reported_at, batchObservedAt);
+
+  const replay = await readJson(await post(`/api/public/agent/push/${httpToken}`, batchFrames));
+  eq('the batch can be replayed', [replay.status, replay.body.applied], [200, 2]);
+  live = await db.prepare('SELECT * FROM machine_live WHERE agent_id = ?').bind(httpMachineId).first();
+  eq('replaying the batch preserves its final snapshot', [live?.cpu_usage, live?.process_count, live?.message, live?.reported_at], [50, 20, 'last', batchObservedAt]);
+
+  const newerFrame = {
+    ...batchFrames[1],
+    params: { ...batchFrames[1].params, observed_at: batchObservedAt + 1, cpu: { usage: 75 }, process: 30, message: 'newer' },
+  };
+  const outOfOrder = await readJson(await post(`/api/public/agent/push/${httpToken}`, [newerFrame, batchFrames[0]]));
+  eq('out-of-order frames are acknowledged', [outOfOrder.status, outOfOrder.body.applied], [200, 2]);
+  live = await db.prepare('SELECT * FROM machine_live WHERE agent_id = ?').bind(httpMachineId).first();
+  eq('an older trailing frame cannot overwrite a newer snapshot', [live?.cpu_usage, live?.process_count, live?.message, live?.reported_at], [75, 30, 'newer', batchObservedAt + 1]);
 
   // A frame the server cannot understand is a 400, not a silent 200. The
   // agent uses this to tell "the server is rejecting my frames" from "the
