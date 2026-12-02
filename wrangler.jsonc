@@ -20,5 +20,5 @@
   },
   "triggers": { "crons": ["* * * * *"] },
   "observability": { "enabled": true },
-  "vars": { "PBKDF2_ITERATIONS": "3000" }
+  "vars": { "PBKDF2_ITERATIONS": "5000" }
 }
