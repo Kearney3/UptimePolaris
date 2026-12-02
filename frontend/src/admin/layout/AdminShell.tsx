@@ -24,7 +24,7 @@ import {
 } from '@heroui/react';
 import clsx from 'clsx';
 import { LayoutGroup, motion } from 'framer-motion';
-import { ArrowUpRight, Bell, Loader2, LogOut, Search, UserRound } from 'lucide-react';
+import { Activity, ArrowUpRight, Bell, ChevronDown, Loader2, LogOut, Search, Server, Sparkles, UserRound } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router';
@@ -45,6 +45,7 @@ import { useNavigation } from './useNavigation';
 import { useAiData } from '../ai/api';
 import { bucketCounts } from '../ai/presentation';
 import { settingsApi, siteIconApi } from '../settings/api';
+import { usePresentation } from '../settings/presentation-api';
 
 /** SWR key invalidated whenever site title/icon settings or uploaded icon change. / 站点标题、图标设置或上传图标变更时失效的 SWR 键。 */
 export const CONSOLE_SITE_BRAND_KEY = 'console:site-brand';
@@ -283,6 +284,7 @@ function TopBar({ onSearch }: { onSearch: () => void }) {
         >
           <Search size={17} />
         </Button>
+        <PublicPageLauncher />
         <EventsBell />
         {/* Scale the shared switches to fit the console header. / 调整共用开关尺寸，使其适合控制台页头。 */}
         <span className="flex items-center text-[var(--polaris-ink-3)] [&_button]:h-8 [&_button]:w-8 [&_button]:min-w-8 [&_svg]:h-[17px] [&_svg]:w-[17px]">
@@ -373,7 +375,7 @@ function RailLinks({
   );
 }
 
-/** The foot of the column: the cadence, the last check, and the way out to the public page. / 导航列底部显示检查间隔、上次检查以及通往公开页面的入口。 */
+/** The foot of the column: the cadence and the last check. / 导航列底部显示检查间隔和上次检查时间。 */
 function RailFooter({ lastCheck }: { lastCheck: Array<{ checked_at: number }> | undefined }) {
   const t = useTranslations('admin');
   const ago = useTimeAgo();
@@ -383,15 +385,8 @@ function RailFooter({ lastCheck }: { lastCheck: Array<{ checked_at: number }> | 
   );
 
   return (
-    <div className="flex flex-col gap-0.5 px-3 pb-4">
-      <Link
-        to="/"
-        className="group flex h-8 items-center gap-2.5 rounded-lg px-2.5 text-[13px] text-[var(--polaris-ink-2)] transition-colors hover:bg-[var(--polaris-hover)] hover:text-[var(--polaris-ink)]"
-      >
-        <ArrowUpRight size={16} className="text-[var(--polaris-ink-4)] group-hover:text-[var(--polaris-ink-2)]" />
-        {t('nav.viewStatus')}
-      </Link>
-      <div className="mt-2 flex items-center gap-2 px-2.5 text-[11.5px] text-[var(--polaris-ink-4)]">
+    <div className="border-t border-[var(--polaris-line)] px-3 py-3">
+      <div className="flex items-center gap-2 px-2.5 text-[11.5px] text-[var(--polaris-ink-4)]">
         <span className="polaris-live h-1.5 w-1.5 rounded-full bg-success" />
         <span className="truncate">
           {t('console.cadence')}
@@ -399,6 +394,147 @@ function RailFooter({ lastCheck }: { lastCheck: Array<{ checked_at: number }> | 
         </span>
       </div>
     </div>
+  );
+}
+
+/** Direct top-bar link (plus dropdown when multiple public pages are enabled). / 顶栏公开页直达入口（启用多个公开页时附带下拉切换）。 */
+function PublicPageLauncher() {
+  const t = useTranslations('admin');
+  const { pathname } = useLocation();
+  const config = usePresentation().data?.config;
+  const agentEnabled = config?.agentEnabled === true;
+  const aiEnabled = config?.aiEnabled === true;
+  const domains = config?.domains;
+
+  const pages = useMemo(() => {
+    const activeDomains = agentEnabled || aiEnabled ? (domains ?? []) : [];
+    const currentHost = typeof window !== 'undefined' ? window.location.hostname.toLowerCase().replace(/\.$/, '') : '';
+    const currentDomain = currentHost ? activeDomains.find((entry) => entry.hostname === currentHost) : undefined;
+    let monitorPage: { href: string; display: string } | null = { href: '/', display: '/' };
+    if (currentDomain && currentDomain.page !== 'monitor') {
+      const monitorDomain = activeDomains.find((entry) => entry.page === 'monitor');
+      monitorPage = monitorDomain && typeof window !== 'undefined'
+        ? { href: `${window.location.protocol}//${monitorDomain.hostname}${window.location.port ? `:${window.location.port}` : ''}/`, display: monitorDomain.hostname }
+        : null;
+    }
+    const list: Array<{ kind: 'monitor' | 'agent' | 'ai'; href: string; display: string; label: string; icon: typeof Activity }> = [];
+    if (monitorPage) list.push({ kind: 'monitor', ...monitorPage, label: t('presentation.monitorPage'), icon: Activity });
+    if (agentEnabled) {
+      const href = currentDomain?.page === 'agent' ? '/' : '/servers';
+      list.push({ kind: 'agent', href, display: href, label: t('presentation.agentPage'), icon: Server });
+    }
+    if (aiEnabled) {
+      const href = currentDomain?.page === 'ai' ? '/' : '/ai';
+      list.push({ kind: 'ai', href, display: href, label: t('presentation.aiPage'), icon: Sparkles });
+    }
+    return list.length ? list : [{ kind: 'monitor' as const, href: '/', display: '/', label: t('presentation.monitorPage'), icon: Activity }];
+  }, [agentEnabled, aiEnabled, domains, t]);
+
+  const primary = useMemo(() => {
+    if (pathname.startsWith('/admin/agents') && agentEnabled) {
+      return pages.find((page) => page.kind === 'agent') ?? pages[0];
+    }
+    if (pathname.startsWith('/admin/ai') && aiEnabled) {
+      return pages.find((page) => page.kind === 'ai') ?? pages[0];
+    }
+    return pages[0];
+  }, [pathname, agentEnabled, aiEnabled, pages]);
+
+  if (pages.length === 1) {
+    return (
+      <>
+        <a
+          href={primary.href}
+          target="_blank"
+          rel="noopener noreferrer"
+          aria-label={t('nav.viewStatus')}
+          title={t('nav.viewStatus')}
+          className="hidden h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-[var(--polaris-line)] bg-[var(--polaris-card)] px-2.5 text-[12.5px] text-[var(--polaris-ink-2)] shadow-[0_1px_1px_rgb(0_0_0/0.03)] transition-colors hover:border-[var(--polaris-line-strong)] hover:bg-[var(--polaris-hover)] hover:text-[var(--polaris-ink)] md:flex"
+        >
+          <span className="truncate">{t('nav.viewStatus')}</span>
+          <ArrowUpRight size={13} className="shrink-0 text-[var(--polaris-ink-4)]" aria-hidden="true" />
+        </a>
+        <a
+          href={primary.href}
+          target="_blank"
+          rel="noopener noreferrer"
+          aria-label={t('nav.viewStatus')}
+          title={t('nav.viewStatus')}
+          className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-[var(--polaris-ink-2)] transition-colors hover:bg-[var(--polaris-hover)] hover:text-[var(--polaris-ink)] md:hidden"
+        >
+          <ArrowUpRight size={16} aria-hidden="true" />
+        </a>
+      </>
+    );
+  }
+
+  const menu = (
+    <DropdownMenu aria-label={t('nav.viewStatus')}>
+      {pages.map((page) => {
+        const Icon = page.icon;
+        return (
+          <DropdownItem
+            key={page.href}
+            href={page.href}
+            target="_blank"
+            rel="noopener noreferrer"
+            startContent={<Icon size={15} className="shrink-0 text-[var(--polaris-ink-3)]" />}
+            endContent={
+              <span className="inline-flex items-center gap-1 font-mono text-[11px] text-[var(--polaris-ink-4)]">
+                {page.display}
+                <ArrowUpRight size={12} aria-hidden="true" />
+              </span>
+            }
+            className={page.href === primary.href ? 'font-medium' : undefined}
+          >
+            {page.label}
+          </DropdownItem>
+        );
+      })}
+    </DropdownMenu>
+  );
+
+  return (
+    <>
+      <div className="hidden h-8 shrink-0 items-stretch overflow-hidden rounded-lg border border-[var(--polaris-line)] bg-[var(--polaris-card)] shadow-[0_1px_1px_rgb(0_0_0/0.03)] transition-colors hover:border-[var(--polaris-line-strong)] md:flex">
+        <a
+          href={primary.href}
+          target="_blank"
+          rel="noopener noreferrer"
+          aria-label={primary.label}
+          title={`${primary.label} (${primary.href})`}
+          className="flex items-center gap-1.5 whitespace-nowrap px-2.5 text-[12.5px] text-[var(--polaris-ink-2)] transition-colors hover:bg-[var(--polaris-hover)] hover:text-[var(--polaris-ink)]"
+        >
+          <span className="truncate">{primary.label}</span>
+          <ArrowUpRight size={13} className="shrink-0 text-[var(--polaris-ink-4)]" aria-hidden="true" />
+        </a>
+        <Dropdown placement="bottom-end">
+          <DropdownTrigger>
+            <button
+              type="button"
+              aria-label={t('nav.viewStatus')}
+              className="flex w-7 items-center justify-center border-l border-[var(--polaris-line)] text-[var(--polaris-ink-3)] transition-colors hover:bg-[var(--polaris-hover)] hover:text-[var(--polaris-ink)]"
+            >
+              <ChevronDown size={13} aria-hidden="true" />
+            </button>
+          </DropdownTrigger>
+          {menu}
+        </Dropdown>
+      </div>
+      <Dropdown placement="bottom-end">
+        <DropdownTrigger>
+          <button
+            type="button"
+            aria-label={t('nav.viewStatus')}
+            title={t('nav.viewStatus')}
+            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-[var(--polaris-ink-2)] transition-colors hover:bg-[var(--polaris-hover)] hover:text-[var(--polaris-ink)] md:hidden"
+          >
+            <ArrowUpRight size={16} aria-hidden="true" />
+          </button>
+        </DropdownTrigger>
+        {menu}
+      </Dropdown>
+    </>
   );
 }
 
