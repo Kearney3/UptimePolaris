@@ -91,6 +91,7 @@ function fixture(component = 'AddAgentPanel') {
     // stub the gate open and cover the enabled page.
     // Agent 管理受机器页设置控制，这里让 gate 直接放行，验证已启用时的页面。
     './AgentManagementGate': { AgentManagementGate: ({ children }) => React.createElement('Gate', null, children) },
+    '../layout/AdminPage': { AdminPage: ({ actions, children }) => React.createElement('AdminPage', null, actions, children) },
     './useAgentUpdateCheck': { useAgentUpdateCheck: () => updateState },
     './useAgentCommands': { useAgentCommands: () => commandState },
     '../../../../shared/agent-runtime-config': { parseAgentRuntimeConfig: () => null },

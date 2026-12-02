@@ -6,13 +6,13 @@ import { useReducedMotion } from '@/lib/useReducedMotion';
 import {
   Activity,
   ArrowUpCircle,
+  CheckCircle2,
   CircleSlash,
   Clock,
   Earth,
   Flame,
   Gauge,
   Layers,
-  ShieldAlert,
   WifiOff,
 } from 'lucide-react';
 import { useMemo, type ReactNode } from 'react';
@@ -84,9 +84,16 @@ function familyOf(os: string | null): string {
   return trimmed.split(/[\s/_-]+/)[0] || '?';
 }
 
+/** Coarsest useful "time ago"; under 90s uses seconds, matching the table's report column. / 最粗但仍有意义的时间单位；90 秒内用秒，与表格上报列一致。 */
+function formatAgo(seconds: number, t: Translator): string {
+  if (seconds < 90) return t('agoSeconds', { n: Math.max(0, Math.round(seconds)) });
+  if (seconds < 5400) return t('agoMinutes', { n: Math.round(seconds / 60) });
+  if (seconds < 172800) return t('agoHours', { n: Math.round(seconds / 3600) });
+  return t('agoDays', { n: Math.round(seconds / 86400) });
+}
+
 export function FleetOverview({ agents, summary, now, stateFilter, onFilter }: FleetOverviewProps) {
   const t = useTranslations('admin.agents');
-  const ta = useTranslations('admin');
 
   const derived = useMemo(() => {
     const active = agents.filter((a) => a.active);
@@ -117,15 +124,22 @@ export function FleetOverview({ agents, summary, now, stateFilter, onFilter }: F
       { key: '5-30m', max: 1800, count: 0 },
       { key: '>30m', max: Infinity, count: 0 },
     ];
+    let newestReport: { id: string; name: string; sec: number } | null = null;
+    let oldestReport: { id: string; name: string; sec: number } | null = null;
     for (const agent of active) {
       // Same silence measure as the table's “最后上报” column: the server's
       // `stale_for_sec` when present, the client clock only as a fallback.
       // 与表格“最后上报”列同一静默度量：优先用服务端 `stale_for_sec`，
       // 仅在其缺失时回退到客户端时钟。
-      const silence =
-        agent.stale_for_sec ?? (agent.last_reported_at === null ? Infinity : Math.max(0, now - agent.last_reported_at));
+      const reportedSec =
+        agent.stale_for_sec ?? (agent.last_reported_at === null ? null : Math.max(0, now - agent.last_reported_at));
+      const silence = reportedSec ?? Infinity;
       const bucket = buckets.find((b) => silence < b.max) ?? buckets[buckets.length - 1];
       bucket.count += 1;
+      if (reportedSec !== null) {
+        if (!newestReport || reportedSec < newestReport.sec) newestReport = { id: agent.id, name: agent.name, sec: reportedSec };
+        if (!oldestReport || reportedSec > oldestReport.sec) oldestReport = { id: agent.id, name: agent.name, sec: reportedSec };
+      }
     }
 
     const versions = { current: 0, behind: 0, unknown: 0 };
@@ -159,9 +173,10 @@ export function FleetOverview({ agents, summary, now, stateFilter, onFilter }: F
       meanDisk: mean(disks),
       busiest,
       buckets,
+      newestReport,
+      oldestReport,
       versions,
       behindNames,
-      offlineNames: active.filter((a) => stateOf(a) === 'offline').map((a) => a.name),
       osMix: [...mix.values()].sort((a, b) => b.n - a.n),
       cores,
       memTotal,
@@ -169,24 +184,95 @@ export function FleetOverview({ agents, summary, now, stateFilter, onFilter }: F
     };
   }, [agents, now]);
 
-  const attention = summary.offline + summary.neverReported;
   const fresh = derived.buckets[0].count;
 
+  /*
+    The status pills shared by the health card: counts come straight from the
+    summary, and each pill is its own filter button, so the card itself must
+    stay a <div> to avoid nesting buttons.
+    健康卡共用的状态药丸：计数直接来自 summary，每个药丸是独立的筛选按钮，
+    因此卡片本身保持 <div>，避免按钮嵌套。
+  */
+  const statusPills = [
+    { key: 'offline', label: t('stateOffline'), value: summary.offline, icon: <WifiOff />, ink: 'text-danger-600' },
+    { key: 'never', label: t('stateNever'), value: summary.neverReported, icon: <Clock />, ink: 'text-warning-700' },
+    { key: 'paused', label: t('statePaused'), value: summary.paused, icon: <CircleSlash />, ink: 'text-[var(--polaris-ink-2)]' },
+  ] as const;
+
   return (
-    <StatBand className="grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-6">
+    <StatBand className="grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-5">
       <FleetCell
         icon={<Activity />}
         label={t('statHealth')}
         value={<AnimatedNumber value={summary.online} />}
         suffix={`/ ${summary.total}`}
-        onPress={() => onFilter('online')}
-        active={stateFilter === 'online'}
-        visual={<MachineDots agents={agents} t={t} />}
-        sub={[
-          `${t('stateOffline')} ${summary.offline}`,
-          `${t('stateNever')} ${summary.neverReported}`,
-          ...(summary.paused ? [`${t('statePaused')} ${summary.paused}`] : []),
-        ].join(' · ')}
+        tone={summary.offline ? 'down' : summary.neverReported ? 'warn' : 'up'}
+        active={stateFilter === 'online' || stateFilter === 'offline' || stateFilter === 'never' || stateFilter === 'paused'}
+        visual={
+          <button
+            type="button"
+            onClick={() => onFilter('online')}
+            aria-pressed={stateFilter === 'online'}
+            aria-label={t('stateOnline')}
+            className="block h-full w-full rounded-md text-left transition-opacity hover:opacity-85 focus-visible:outline-2 focus-visible:outline-primary"
+          >
+            <MachineDots agents={agents} t={t} />
+          </button>
+        }
+        sub={
+          <span className="flex min-w-0 items-center gap-1.5">
+            {statusPills.map((row) => {
+              const on = stateFilter === row.key;
+              return (
+                <button
+                  key={row.key}
+                  type="button"
+                  title={row.label}
+                  aria-label={`${row.label}: ${row.value}`}
+                  aria-pressed={on}
+                  onClick={() => onFilter(row.key)}
+                  className={clsx(
+                    'inline-flex h-6 min-w-0 shrink-0 items-center gap-1 rounded-full border px-2 text-[11px] transition-colors [&>svg]:h-3 [&>svg]:w-3 [&>svg]:shrink-0',
+                    on
+                      ? 'border-[var(--polaris-ink)]/50 bg-[var(--polaris-active)]'
+                      : 'border-[var(--polaris-line)] hover:border-[var(--polaris-line-strong)] hover:bg-[var(--polaris-hover)]',
+                    row.value > 0 ? row.ink : 'text-[var(--polaris-ink-4)]',
+                  )}
+                >
+                  {row.icon}
+                  <span className="polaris-num font-semibold">{row.value}</span>
+                </button>
+              );
+            })}
+          </span>
+        }
+      />
+
+      <FleetCell
+        icon={<Clock />}
+        label={t('statRecency')}
+        value={<AnimatedNumber value={fresh} />}
+        suffix={`/ ${derived.activeCount}`}
+        visual={<RecencyBars buckets={derived.buckets} />}
+        sub={
+          !derived.newestReport || !derived.oldestReport ? (
+            t('statRecencyEmpty')
+          ) : derived.newestReport.id === derived.oldestReport.id ? (
+            <span className="truncate" title={`${derived.newestReport.name} · ${formatAgo(derived.newestReport.sec, t)}`}>
+              {t('statRecencySingle', { time: formatAgo(derived.newestReport.sec, t) })}
+            </span>
+          ) : (
+            <span
+              className="truncate"
+              title={`${derived.newestReport.name} · ${formatAgo(derived.newestReport.sec, t)} / ${derived.oldestReport.name} · ${formatAgo(derived.oldestReport.sec, t)}`}
+            >
+              {t('statRecencyRange', {
+                newest: formatAgo(derived.newestReport.sec, t),
+                oldest: formatAgo(derived.oldestReport.sec, t),
+              })}
+            </span>
+          )
+        }
       />
 
       <FleetCell
@@ -218,9 +304,9 @@ export function FleetOverview({ agents, summary, now, stateFilter, onFilter }: F
         }
         sub={
           derived.busiest ? (
-            <span className="inline-flex items-center gap-1.5">
-              <Flame size={12} className={derived.busiest.peak >= 90 ? 'text-danger-600' : 'text-[var(--polaris-ink-4)]'} />
-              {derived.busiest.name} · {Math.round(derived.busiest.peak)}%
+            <span className="inline-flex min-w-0 items-center gap-1.5">
+              <Flame size={12} className="shrink-0 text-[var(--polaris-ink-4)]" />
+              <span className="truncate">{derived.busiest.name} · {Math.round(derived.busiest.peak)}%</span>
             </span>
           ) : (
             t('busyEmpty')
@@ -229,87 +315,47 @@ export function FleetOverview({ agents, summary, now, stateFilter, onFilter }: F
       />
 
       <FleetCell
-        icon={<ShieldAlert />}
-        label={t('statAttention')}
-        value={<AnimatedNumber value={attention} />}
-        tone={summary.offline ? 'down' : summary.neverReported ? 'warn' : 'up'}
-        visual={
-          <span className="flex h-full items-end gap-1.5">
-            {(
-              [
-                { key: 'offline', label: t('stateOffline'), value: summary.offline, icon: <WifiOff />, ink: 'text-danger-600' },
-                { key: 'never', label: t('stateNever'), value: summary.neverReported, icon: <Clock />, ink: 'text-warning-700' },
-                { key: 'paused', label: t('statePaused'), value: summary.paused, icon: <CircleSlash />, ink: 'text-[var(--polaris-ink-2)]' },
-              ] as const
-            ).map((row) => {
-              const on = stateFilter === row.key;
-              return (
-                <button
-                  key={row.key}
-                  type="button"
-                  title={row.label}
-                  aria-label={`${row.label}: ${row.value}`}
-                  aria-pressed={on}
-                  onClick={() => onFilter(row.key)}
-                  className={clsx(
-                    'inline-flex h-7 min-w-0 items-center gap-1.5 rounded-full border px-2.5 text-[12px] transition-colors [&>svg]:h-3.5 [&>svg]:w-3.5 [&>svg]:shrink-0',
-                    on
-                      ? 'border-[var(--polaris-ink)]/50 bg-[var(--polaris-active)]'
-                      : 'border-[var(--polaris-line)] hover:border-[var(--polaris-line-strong)] hover:bg-[var(--polaris-hover)]',
-                    row.value > 0 ? row.ink : 'text-[var(--polaris-ink-4)]',
-                  )}
-                >
-                  {row.icon}
-                  <span className="polaris-num font-semibold">{row.value}</span>
-                </button>
-              );
-            })}
-          </span>
-        }
-        sub={
-          derived.offlineNames.length ? (
-            <span data-full-text={derived.offlineNames.join(', ')}>
-              {derived.offlineNames.slice(0, 2).join(', ')}
-              {derived.offlineNames.length > 2 ? ` +${derived.offlineNames.length - 2}` : ''}
-            </span>
-          ) : (
-            ta('stat.allClear')
-          )
-        }
-      />
-
-      <FleetCell
-        icon={<Clock />}
-        label={t('statRecency')}
-        value={<AnimatedNumber value={fresh} />}
-        suffix={`/ ${derived.activeCount}`}
-        visual={<RecencyBars buckets={derived.buckets} />}
-        sub={t('statRecencySub', { n: derived.activeCount })}
-      />
-
-      <FleetCell
         icon={<ArrowUpCircle />}
-        label={t('statBehind')}
+        label={t('statVersion')}
         aside={
-          summary.latestVersion ? (
-            <span className="rounded-[5px] bg-[var(--polaris-active)] px-1.5 py-px font-mono text-[10.5px] text-[var(--polaris-ink-2)]">
-              v{summary.latestVersion}
+          derived.versions.behind > 0 && summary.latestVersion ? (
+            <span className="rounded-[5px] bg-warning/15 px-1.5 py-px font-mono text-[10.5px] text-warning-700 dark:text-warning-400">
+              {t('versionLatestBadge', { version: summary.latestVersion })}
+            </span>
+          ) : derived.versions.behind === 0 && derived.versions.unknown === 0 && summary.latestVersion ? (
+            <span className="inline-flex items-center gap-1 text-[10.5px] font-medium text-success-700 dark:text-success-400">
+              <CheckCircle2 size={11} aria-hidden="true" />
+              {t('versionAllCurrent')}
             </span>
           ) : undefined
         }
-        value={<AnimatedNumber value={derived.versions.behind} />}
+        value={
+          derived.versions.behind > 0 ? (
+            <>
+              <AnimatedNumber value={derived.versions.behind} />
+              <span className="polaris-num text-[15px] font-semibold">/{agents.length}</span>
+            </>
+          ) : summary.latestVersion && derived.versions.behind === 0 && derived.versions.unknown === 0 ? (
+            <span className="polaris-num font-mono">v{summary.latestVersion}</span>
+          ) : (
+            <AnimatedNumber value={derived.versions.behind} />
+          )
+        }
         tone={derived.versions.behind ? 'warn' : 'up'}
+        heroClass={summary.latestVersion && derived.versions.behind === 0 && derived.versions.unknown === 0 ? 'text-[22px]' : undefined}
         onPress={derived.versions.behind ? () => onFilter('behind') : undefined}
         active={stateFilter === 'behind'}
         visual={<VersionBar counts={derived.versions} t={t} />}
         sub={
           derived.behindNames.length ? (
-            <span data-full-text={derived.behindNames.join(', ')}>
+            <span data-full-text={derived.behindNames.join(', ')} className="truncate">
               {derived.behindNames.slice(0, 2).join(', ')}
               {derived.behindNames.length > 2 ? ` +${derived.behindNames.length - 2}` : ''}
             </span>
+          ) : summary.latestVersion === null ? (
+            t('versionNoLatest')
           ) : (
-            `${t('versionCurrent')} ${derived.versions.current}`
+            <VersionLegend counts={derived.versions} t={t} />
           )
         }
       />
@@ -363,6 +409,7 @@ function FleetCell({
   sub,
   onPress,
   active,
+  heroClass,
 }: {
   icon: ReactNode;
   label: string;
@@ -374,6 +421,8 @@ function FleetCell({
   sub: ReactNode;
   onPress?: () => void;
   active?: boolean;
+  /** Extra classes for the hero value, e.g. a smaller size for long version strings. / 主数值的额外类，例如长版本号使用更小字号。 */
+  heroClass?: string;
 }) {
   const Tag = onPress ? 'button' : 'div';
   const ink = tone === 'down' ? VALUE_INK.down : tone === 'warn' ? VALUE_INK.warn : VALUE_INK.none;
@@ -391,19 +440,23 @@ function FleetCell({
       {active ? (
         <span aria-hidden="true" className="absolute inset-x-5 bottom-0 h-0.5 rounded-full bg-[var(--polaris-ink)]" />
       ) : null}
-      <span className="flex min-w-0 items-center gap-1.5 text-[12px] text-[var(--polaris-ink-3)]">
+      <span className="flex h-5 min-w-0 items-center gap-1.5 text-[12px] text-[var(--polaris-ink-3)]">
         <span aria-hidden="true" className="inline-flex text-[var(--polaris-ink-4)] [&>svg]:h-3.5 [&>svg]:w-3.5">
           {icon}
         </span>
         <span className="truncate">{label}</span>
         {aside ? <span className="ml-auto flex shrink-0 items-center">{aside}</span> : null}
       </span>
-      <span className="mt-2 flex min-w-0 items-baseline gap-1.5">
-        <span className={clsx('polaris-num text-[26px] leading-none font-semibold tracking-[-0.02em]', ink)}>{value}</span>
-        {suffix ? <span className="polaris-num truncate text-[13px] text-[var(--polaris-ink-4)]">{suffix}</span> : null}
+      <span className="mt-2 flex h-7 min-w-0 items-end">
+        <span className="flex min-w-0 items-baseline gap-1.5">
+          <span className={clsx('polaris-num leading-none font-semibold tracking-[-0.02em]', ink, heroClass ?? 'text-[26px]')}>{value}</span>
+          {suffix ? <span className="polaris-num truncate text-[13px] leading-none text-[var(--polaris-ink-4)]">{suffix}</span> : null}
+        </span>
       </span>
       <span className="mt-4 block h-7 min-w-0">{visual}</span>
-      <span className="mt-3 block min-w-0 truncate text-[12px] text-[var(--polaris-ink-3)]">{sub}</span>
+      <span className="mt-3 flex h-6 min-w-0 items-center text-[12px] text-[var(--polaris-ink-3)]">
+        {typeof sub === 'string' ? <span className="truncate">{sub}</span> : sub}
+      </span>
     </Tag>
   );
 }
@@ -566,16 +619,28 @@ function RecencyBars({ buckets }: { buckets: Array<{ key: string; count: number 
   );
 }
 
-/** Version state as one proportional bar, with its legend under it. / 版本状态汇总为一条比例条，图例置于下方。 */
+/**
+ * Version state as one proportional bar with a current/total mini row, the same
+ * grammar as the load card's meters. The full three-dot legend lives in the
+ * card's sub row instead of being printed twice.
+ * 版本状态汇总为一条比例条加当前/总数小行，与负载卡的仪表盘语法一致；
+ * 完整的三点图例显示在卡片 sub 行，不再重复两次。
+ */
 function VersionBar({ counts, t }: { counts: { current: number; behind: number; unknown: number }; t: Translator }) {
   const segments = [
-    { key: 'current', n: counts.current, fill: 'bg-[var(--polaris-rail-up)]', label: t('versionCurrent') },
-    { key: 'behind', n: counts.behind, fill: 'bg-warning', label: t('versionBehind') },
-    { key: 'unknown', n: counts.unknown, fill: 'bg-default-300', label: t('versionUnknown') },
+    { key: 'current', n: counts.current, fill: 'bg-[var(--polaris-rail-up)]' },
+    { key: 'behind', n: counts.behind, fill: 'bg-warning' },
+    { key: 'unknown', n: counts.unknown, fill: 'bg-default-300' },
   ];
-  const total = Math.max(1, counts.current + counts.behind + counts.unknown);
+  const sum = counts.current + counts.behind + counts.unknown;
+  const total = Math.max(1, sum);
+  const pct = sum > 0 ? `${Math.round((counts.current / sum) * 100)}%` : '—';
   return (
-    <span className="flex h-full flex-col justify-end gap-2">
+    <span className="flex h-full flex-col justify-end gap-1.5">
+      <span className="flex items-baseline justify-between gap-2 text-[11px] leading-none">
+        <span className="truncate text-[var(--polaris-ink-4)]">{t('versionCurrent')}</span>
+        <span className="polaris-num font-medium text-[var(--polaris-ink-2)]">{pct}</span>
+      </span>
       <span className="flex h-1.5 w-full gap-[2px] overflow-hidden rounded-full bg-[var(--polaris-rail-empty)]">
         {segments.map((segment) =>
           segment.n > 0 ? (
@@ -587,15 +652,26 @@ function VersionBar({ counts, t }: { counts: { current: number; behind: number; 
           ) : null,
         )}
       </span>
-      <span className="flex min-w-0 gap-3 text-[11px] leading-none text-[var(--polaris-ink-3)]">
-        {segments.map((segment) => (
-          <span key={segment.key} className={clsx('flex min-w-0 items-center gap-1', segment.n === 0 && 'opacity-50')}>
-            <span className={clsx('h-1.5 w-1.5 shrink-0 rounded-full', segment.fill)} />
-            <span className="truncate">{segment.label}</span>
-            <span className="polaris-num font-medium text-[var(--polaris-ink-2)]">{segment.n}</span>
-          </span>
-        ))}
-      </span>
+    </span>
+  );
+}
+
+/** The three-state dot legend that used to sit under the bar, now the card's sub row. / 原本显示在条形下方的三态圆点图例，现在作为卡片 sub 行。 */
+function VersionLegend({ counts, t }: { counts: { current: number; behind: number; unknown: number }; t: Translator }) {
+  const segments = [
+    { key: 'current', n: counts.current, fill: 'bg-[var(--polaris-rail-up)]', label: t('versionCurrent') },
+    { key: 'behind', n: counts.behind, fill: 'bg-warning', label: t('versionBehind') },
+    { key: 'unknown', n: counts.unknown, fill: 'bg-default-300', label: t('versionUnknown') },
+  ];
+  return (
+    <span className="flex min-w-0 items-center gap-3 text-[11.5px] leading-none text-[var(--polaris-ink-3)]">
+      {segments.map((segment) => (
+        <span key={segment.key} className={clsx('flex min-w-0 items-center gap-1', segment.n === 0 && 'opacity-50')}>
+          <span className={clsx('h-1.5 w-1.5 shrink-0 rounded-full', segment.fill)} />
+          <span className="truncate">{segment.label}</span>
+          <span className="polaris-num font-medium text-[var(--polaris-ink-2)]">{segment.n}</span>
+        </span>
+      ))}
     </span>
   );
 }
