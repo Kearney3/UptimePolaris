@@ -70,12 +70,17 @@ try {
   await push(valid.input, now - 4);
   const stored = await detail();
   for (const field of ['gpus', 'sensors']) assert.deepEqual(JSON.parse(stored[field + '_json']), valid.expected[field]);
+  const fleet = await success('/api/admin/agents');
+  assert.equal(fleet.agents.length, 1);
+  assert.equal(fleet.agents[0].gpus_json, stored.gpus_json, 'admin fleet row carries the live gpus_json');
+  assert.equal((await request('/api/admin/agents', 'GET', undefined, false)).status, 401);
   assert.equal((await request(`/api/admin/agents/${agent.id}/detail`, 'GET', undefined, false)).status, 401);
   for (const showHardware of [false, true]) {
     await success('/api/admin/settings', 'PUT', { 'site.showPublicAgentHardware': showHardware });
     for (const publicPath of [`/api/public/agent/detail/${numId}`, `/api/public/servers/${agent.id}?view=agent`]) {
       const exposed = await success(publicPath, 'GET', undefined, false);
       assert.doesNotMatch(JSON.stringify(exposed), /gpus_json|sensors_json|Private GPU|Private CPU package/);
+      assert.equal(JSON.stringify(exposed).includes(JSON.stringify(stored.gpus_json).slice(1, -1)), false, 'public route must not echo the fleet GPU payload');
     }
   }
   for (const item of cases.filter(item => item.invalid)) {
@@ -90,6 +95,7 @@ try {
   assert.equal((await detail()).gpus_json, stored.gpus_json, 'stale snapshot must not clear hardware');
   await push({ gpus: [], sensors: [] }, now - 1);
   assert.equal((await detail()).gpus_json, '[]');
+  assert.equal((await success('/api/admin/agents')).agents[0].gpus_json, '[]');
   assert.equal((await detail()).sensors_json, '[]');
   console.log('PASS hardware contract, D1 persistence, old reports, private detail, public redaction and bounds');
 } finally { await mf.dispose(); }

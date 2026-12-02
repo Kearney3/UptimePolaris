@@ -70,6 +70,8 @@ export interface FleetAgent extends AgentTelemetryExtension {
   process_count: number | null;
   connections_tcp: number | null;
   connections_udp: number | null;
+  /** Per-GPU readings from the latest report, admin fleet only. Null until one reports. / 最近一次上报的 GPU 读数，仅管理端清单可见；上报前为 null。 */
+  gpus_json?: string | null;
   online: boolean | null;
   last_reported_at: number | null;
   stale_for_sec: number | null;

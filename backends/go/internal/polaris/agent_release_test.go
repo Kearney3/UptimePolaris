@@ -30,6 +30,11 @@ func TestAgentReleaseFailureReason(t *testing.T) {
 }
 
 func TestAgentReleaseContract(t *testing.T) {
+	// Start cold: an earlier fleet request may have cached a real manifest in the background.
+	// 先清空缓存；之前访问清单接口的后台刷新可能已缓存真实清单。
+	releaseCache.Lock()
+	releaseCache.value, releaseCache.until, releaseCache.checkedAt = nil, time.Time{}, time.Time{}
+	releaseCache.Unlock()
 	original := releaseClient.Transport
 	defer func() {
 		releaseClient.Transport = original
