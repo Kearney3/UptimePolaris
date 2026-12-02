@@ -1,15 +1,15 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { api } from '../../backends/worker/src/api';
+import { withDBScope } from '../../backends/worker/src/lib/db/factory';
+import { writeSettings } from '../../backends/worker/src/lib/settings/store';
 import type { Env } from '../../backends/worker/src/types';
 import type { DBAdapter } from '../../backends/worker/src/lib/db/adapter';
 
 export async function testPostgresOperations(db: DBAdapter, url: string) {
-  const store = new Map<string,string>(), token = 'operations-admin-token';
-  const env = { DATABASE_TYPE:'postgres',DATABASE_URL:url,ADMIN_TOKEN:token,CONFIG:{
-    async get(key:string,type:string) { const value=store.get(key);return value===undefined?null:type==='json'?JSON.parse(value):value; },
-    async put(key:string,value:string) {store.set(key,value);},async delete(key:string){store.delete(key);},
-  } } as unknown as Env;
+  const token = 'operations-admin-token';
+  const env = { DATABASE_TYPE:'postgres', DATABASE_URL:url, ADMIN_TOKEN:token } as unknown as Env;
+  await withDBScope(env, scoped => writeSettings(scoped, { 'security.allowAgentCommands': true }));
   const raw = (path:string,method='GET',input?:unknown,auth:string|null=token,headers:Record<string,string>={}) => api.fetch(new Request('https://status.example'+path,{method,headers:{'content-type':'application/json',...(auth?{authorization:'Bearer '+auth}:{}),...headers},body:input===undefined?undefined:JSON.stringify(input)}),env,{waitUntil(){}} as unknown as ExecutionContext);
   const request = async (path:string,method='GET',input?:unknown,status=200,auth:string|null=token) => {const res=await raw(path,method,input,auth);const text=await res.text();assert.equal(res.status,status,`${path}: ${text}`);return JSON.parse(text);};
   const ids:string[]=[];
@@ -33,7 +33,7 @@ export async function testPostgresOperations(db: DBAdapter, url: string) {
     await request(path,'DELETE');await request(path,'GET',undefined,404);assert.equal((await db.queryOne<{n:number}>('SELECT COUNT(*)::int AS n FROM incident_updates WHERE incident_id=$1',[created.incident.id]))!.n,0);
     const fixture=JSON.parse(readFileSync('test/operations/fixtures.json','utf8')),now=Math.floor(Date.now()/1000);
     await db.execute('DELETE FROM monitors');await db.execute('DELETE FROM agents');await db.execute('DELETE FROM ai_channels');
-    for(const [index,m] of fixture.snapshot.monitors.entries())await db.execute("INSERT INTO monitors(id,num_id,name,type,target,active,is_public,created_at,updated_at) VALUES($1,$2,$3,$4,'https://example.com',1,1,$5,$5)",[m.id,index+1,m.name,m.type,now]);
+    for(const m of fixture.snapshot.monitors)await db.execute("INSERT INTO monitors(id,name,type,target,active,is_public,created_at,updated_at) VALUES($1,$2,$3,'https://example.com',1,1,$4,$4)",[m.id,m.name,m.type,now]);
     await db.execute("INSERT INTO live_state(id,json,updated_at) VALUES('all',$1,$2) ON CONFLICT(id) DO UPDATE SET json=excluded.json,updated_at=excluded.updated_at",[JSON.stringify({m1:{ts:now,st:1,v:12.5}}),now]);
     await db.execute("INSERT INTO monitor_uptime(monitor_id,days_json,updated_at) VALUES('m1',$1,$2) ON CONFLICT(monitor_id) DO UPDATE SET days_json=excluded.days_json,updated_at=excluded.updated_at",[JSON.stringify([{d:'2026-11-28',t:200,u:199,w:0,avg:12.5}]),now]);
     for(const a of fixture.snapshot.agents) {

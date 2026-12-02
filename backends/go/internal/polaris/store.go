@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"strings"
-	"sync"
 	"sync/atomic"
 	"time"
 
@@ -20,20 +19,7 @@ type Object map[string]any
 type Store struct {
 	db       *sql.DB
 	postgres bool
-	mu       *sync.Mutex
 	queries  atomic.Uint64
-}
-
-// 同一个数据库可能被多个 Store 打开（多实例、测试内的两个服务）。
-// 进程内的写事务共用一把锁，否则各持一把锁时读-判-写会同时通过。
-// The same database can be opened by several Stores (multiple instances, two
-// servers in one test). Writes in one process share a lock per database;
-// separate locks would let read-check-write pass twice.
-var storeLocks sync.Map
-
-func lockFor(databaseURL string) *sync.Mutex {
-	value, _ := storeLocks.LoadOrStore(databaseURL, &sync.Mutex{})
-	return value.(*sync.Mutex)
 }
 
 type databaseOpenError struct{ connection bool }
@@ -75,7 +61,7 @@ func openStore(ctx context.Context, databaseURL string, newPostgres bool) (*Stor
 	} else {
 		db.SetMaxOpenConns(12)
 	}
-	s := &Store{db: db, postgres: pg, mu: lockFor(databaseURL)}
+	s := &Store{db: db, postgres: pg}
 	if err = db.PingContext(ctx); err != nil {
 		db.Close()
 		return nil, &databaseOpenError{connection: true}
@@ -150,6 +136,15 @@ func openStore(ctx context.Context, databaseURL string, newPostgres bool) (*Stor
 		db.Close()
 		return nil, &databaseOpenError{}
 	}
+	for _, stmt := range s.hotPathIndexes() {
+		if _, err = executor.ExecContext(ctx, stmt); err != nil {
+			if schemaTx != nil {
+				schemaTx.Rollback()
+			}
+			db.Close()
+			return nil, &databaseOpenError{}
+		}
+	}
 	if schemaTx != nil {
 		if err = schemaTx.Commit(); err != nil {
 			db.Close()
@@ -180,6 +175,13 @@ func (s *Store) jsonField(field string) string {
 		return `(data::jsonb->>'` + field + `')`
 	}
 	return `json_extract(data,'$.` + field + `')`
+}
+
+func (s *Store) jsonPath(column string, fields ...string) string {
+	if s.postgres {
+		return "(" + column + "::jsonb#>>'{" + strings.Join(fields, ",") + "}')"
+	}
+	return "json_extract(" + column + ",'$." + strings.Join(fields, ".") + "')"
 }
 
 type documentQueryer interface {
@@ -248,15 +250,32 @@ func (s *Store) query(q string) string {
 // 回调只能通过传入的事务访问存储；重新调用 Store 方法会争用锁或连接。
 // Access storage through the supplied transaction inside the callback; Store methods can contend for the lock or connection.
 func (s *Store) mutate(ctx context.Context, fn func(*transaction) error) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	return s.mutateDomain(ctx, 0, fn)
+}
+
+type writeDomain int
+
+const (
+	domainAccounts writeDomain = iota + 1
+	domainInventory
+	domainPresentation
+	domainAI
+	domainSubscriptions
+	domainLatency
+	domainSettings
+	domainNotifications
+	domainIncidents
+)
+
+// Domain locks cover invariants across documents, including absent rows.
+func (s *Store) mutateDomain(ctx context.Context, domain writeDomain, fn func(*transaction) error) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
-	if s.postgres {
-		if _, err = tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock(751425306)`); err != nil {
+	if s.postgres && domain != 0 {
+		if _, err = tx.ExecContext(ctx, "SELECT pg_advisory_xact_lock(751425306, $1::integer)", int(domain)); err != nil {
 			return err
 		}
 	}
@@ -268,8 +287,13 @@ func (s *Store) mutate(ctx context.Context, fn func(*transaction) error) error {
 
 func decodeObject(raw string) (Object, error) {
 	var o Object
-	err := json.Unmarshal([]byte(raw), &o)
-	return o, err
+	if err := json.Unmarshal([]byte(raw), &o); err != nil {
+		return nil, err
+	}
+	if o == nil {
+		return nil, fmt.Errorf("stored document must be an object")
+	}
+	return o, nil
 }
 
 func (s *Store) get(ctx context.Context, kind, id string) (Object, error) {
@@ -285,7 +309,11 @@ func (s *Store) get(ctx context.Context, kind, id string) (Object, error) {
 }
 
 func (s *Store) list(ctx context.Context, kind string) ([]Object, error) {
-	rows, err := s.db.QueryContext(ctx, s.query(`SELECT data FROM polaris_documents WHERE kind=? ORDER BY updated_at,id`), kind)
+	return s.selectDocuments(ctx, "SELECT data FROM polaris_documents WHERE kind=? ORDER BY updated_at,id", kind)
+}
+
+func (s *Store) selectDocuments(ctx context.Context, query string, args ...any) ([]Object, error) {
+	rows, err := s.db.QueryContext(ctx, s.query(query), args...)
 	if err != nil {
 		return nil, err
 	}
@@ -306,8 +334,20 @@ func (s *Store) list(ctx context.Context, kind string) ([]Object, error) {
 }
 
 func (t *transaction) get(kind, id string) (Object, error) {
+	return t.getDocument(kind, id, false)
+}
+
+func (t *transaction) getForUpdate(kind, id string) (Object, error) {
+	return t.getDocument(kind, id, true)
+}
+
+func (t *transaction) getDocument(kind, id string, lock bool) (Object, error) {
+	query := "SELECT data FROM polaris_documents WHERE kind=? AND id=?"
+	if lock && t.store.postgres {
+		query += " FOR UPDATE"
+	}
 	var raw string
-	err := t.tx.QueryRow(t.store.query(`SELECT data FROM polaris_documents WHERE kind=? AND id=?`), kind, id).Scan(&raw)
+	err := t.tx.QueryRow(t.store.query(query), kind, id).Scan(&raw)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
@@ -344,6 +384,19 @@ func (t *transaction) put(kind, id string, o Object) error {
 	_, err = t.tx.Exec(t.store.query(`INSERT INTO polaris_documents(kind,id,data,updated_at) VALUES(?,?,?,?) ON CONFLICT(kind,id) DO UPDATE SET data=excluded.data,updated_at=excluded.updated_at`), kind, id, string(raw), time.Now().Unix())
 	return err
 }
+func (t *transaction) insert(kind, id string, o Object) (bool, error) {
+	raw, err := json.Marshal(o)
+	if err != nil {
+		return false, err
+	}
+	res, err := t.tx.Exec(t.store.query("INSERT INTO polaris_documents(kind,id,data,updated_at) VALUES(?,?,?,?) ON CONFLICT(kind,id) DO NOTHING"), kind, id, string(raw), time.Now().Unix())
+	if err != nil {
+		return false, err
+	}
+	n, err := res.RowsAffected()
+	return n == 1, err
+}
+
 func (t *transaction) remove(kind, id string) error {
 	_, err := t.tx.Exec(t.store.query(`DELETE FROM polaris_documents WHERE kind=? AND id=?`), kind, id)
 	return err
@@ -361,11 +414,19 @@ func (s *Store) put(ctx context.Context, kind, id string, o Object) error {
 // force 只绕过 next_due，不抢占仍有效的租约。
 // force bypasses next_due only; it does not steal an unexpired lease.
 func (s *Store) claim(ctx context.Context, id, owner string, now, ttl int64, force bool) (bool, error) {
+	return s.claimLease(ctx, s.db, id, owner, now, ttl, force)
+}
+
+type contextExecer interface {
+	ExecContext(context.Context, string, ...any) (sql.Result, error)
+}
+
+func (s *Store) claimLease(ctx context.Context, db contextExecer, id, owner string, now, ttl int64, force bool) (bool, error) {
 	due := now
 	if force {
 		due = 1 << 62
 	}
-	result, err := s.db.ExecContext(ctx, s.query(`INSERT INTO polaris_leases(id,owner,expires_at,next_due) VALUES(?,?,?,0) ON CONFLICT(id) DO UPDATE SET owner=excluded.owner,expires_at=excluded.expires_at WHERE polaris_leases.expires_at<=? AND polaris_leases.next_due<=?`), id, owner, now+ttl, now, due)
+	result, err := db.ExecContext(ctx, s.query(`INSERT INTO polaris_leases(id,owner,expires_at,next_due) VALUES(?,?,?,0) ON CONFLICT(id) DO UPDATE SET owner=excluded.owner,expires_at=excluded.expires_at WHERE polaris_leases.expires_at<=? AND polaris_leases.next_due<=?`), id, owner, now+ttl, now, due)
 	if err != nil {
 		return false, err
 	}

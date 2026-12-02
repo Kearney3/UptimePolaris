@@ -185,7 +185,7 @@ export async function runD1() {
   const mf = new Miniflare({ modules: true, script: 'export default {fetch(){return new Response("fixture")}}', compatibilityDate: '2025-01-01', d1Databases: { DB: crypto.randomUUID() }, kvNamespaces: { CONFIG: crypto.randomUUID() } });
   try {
     const db = await mf.getD1Database('DB');
-    const env = { DB: db, CONFIG: await mf.getKVNamespace('CONFIG'), ADMIN_TOKEN: 'fixture-ai-installation-key', PBKDF2_ITERATIONS: '3000', DATABASE_TYPE: 'd1', UPTIME: { writeDataPoint() {} } } as Env;
+    const env = { DB: db, CONFIG: await mf.getKVNamespace('CONFIG'), ADMIN_TOKEN: 'fixture-ai-installation-key', PBKDF2_ITERATIONS: '5000', DATABASE_TYPE: 'd1', UPTIME: { writeDataPoint() {} } } as Env;
     const plan = BOOTSTRAP_FILES;
     await db.exec('CREATE TABLE d1_migrations (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT UNIQUE, applied_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL)');
     for (const file of plan.filter(file => file.name < '0045')) await db.batch([db.prepare('INSERT INTO d1_migrations(name) VALUES(?)').bind(file.name), ...file.statements.map((s: string) => db.prepare(s))]);

@@ -52,8 +52,10 @@ export const CONSOLE_SITE_BRAND_KEY = 'console:site-brand';
 
 /** Brand mark URL, cropped to its ink - built through the shared, versioned helper. / 品牌标记 URL 裁去留白，由共享版本化辅助函数生成。 */
 const BRAND_ICON = buildIconProxyUrl(undefined, { tight: true });
+/** Browser tab favicon URL, keeping standard canvas padding to match the public pages. / 浏览器标签页图标 URL，保留标准画布留白以与公开页一致。 */
+const FAVICON_ICON = buildIconProxyUrl();
 
-function useSiteBrand(): { title: string; icon: string } {
+function useSiteBrand(): { title: string; icon: string; favicon: string } {
   const { data } = useSWR(
     CONSOLE_SITE_BRAND_KEY,
     async () => {
@@ -71,19 +73,25 @@ function useSiteBrand(): { title: string; icon: string } {
           : configuredIcon
             ? resolveSiteIconUrl({ icon: configuredIcon }, undefined, { tight: true })
             : BRAND_ICON;
-      return { title, icon };
+      const favicon =
+        uploadedIcon?.uploaded && uploadedIcon.dataUrl
+          ? uploadedIcon.dataUrl
+          : configuredIcon
+            ? resolveSiteIconUrl({ icon: configuredIcon })
+            : FAVICON_ICON;
+      return { title, icon, favicon };
     },
     { revalidateOnFocus: false, shouldRetryOnError: false },
   );
 
-  const brand = data ?? { title: PROJECT_NAME, icon: BRAND_ICON };
+  const brand = data ?? { title: PROJECT_NAME, icon: BRAND_ICON, favicon: FAVICON_ICON };
 
   useEffect(() => {
     const link = document.querySelector<HTMLLinkElement>('link[rel="icon"]');
-    if (link && brand.icon && link.getAttribute('href') !== brand.icon) {
-      link.setAttribute('href', brand.icon);
+    if (link && brand.favicon && link.getAttribute('href') !== brand.favicon) {
+      link.setAttribute('href', brand.favicon);
     }
-  }, [brand.icon]);
+  }, [brand.favicon]);
 
   return brand;
 }

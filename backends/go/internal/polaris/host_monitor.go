@@ -11,7 +11,7 @@ import (
 func (a *App) logHostError(phase string, err error) { log.Printf("host_monitor %s: %v", phase, err) }
 
 func (s *Store) upgradeHostMonitor(ctx context.Context) error {
-	return s.mutate(ctx, func(t *transaction) error {
+	return s.mutateDomain(ctx, domainInventory, func(t *transaction) error {
 		agents, err := t.list("agent")
 		if err != nil {
 			return err
@@ -82,7 +82,7 @@ func (a *App) updateHost(w http.ResponseWriter, r *http.Request) error {
 	}
 	var agent Object
 	err = a.store.mutate(r.Context(), func(t *transaction) error {
-		agent, err = t.get("agent", r.PathValue("id"))
+		agent, err = t.getForUpdate("agent", r.PathValue("id"))
 		if err != nil {
 			return err
 		}

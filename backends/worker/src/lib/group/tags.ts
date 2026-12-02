@@ -1,3 +1,4 @@
+import type { DBAdapter } from '../db/adapter';
 import type { Env, MonitorTag, Tag } from '../../types';
 import { D1Adapter } from '../db/d1';
 import { getDB } from '../db/factory';
@@ -179,24 +180,13 @@ export async function setMonitorTags(
   monitorId: string,
   tagIds: string[],
 ): Promise<void> {
-  const unique = [...new Set(tagIds)];
   const db = getDB(env);
+  await db.commit(monitorTagWrites(db, monitorId, tagIds));
+}
 
-  // Single transaction for DELETE plus INSERTs. / DELETE 与 INSERT 在同一事务。
-  if (db instanceof D1Adapter) {
-    const statements: { sql: string; params: unknown[] }[] = [
-      { sql: tagSQL.d1.deleteForMonitor, params: [monitorId] },
-    ];
-    for (const tagId of unique) {
-      statements.push({ sql: tagSQL.d1.insertMonitorTag, params: [monitorId, tagId] });
-    }
-    await db.batchAll(statements);
-    return;
-  }
-  await db.transaction(async (tx) => {
-    await tx.execute(tagSQL[db.type].deleteForMonitor, [monitorId]);
-    for (const tagId of unique) {
-      await tx.execute(tagSQL[db.type].insertMonitorTag, [monitorId, tagId]);
-    }
-  });
+export function monitorTagWrites(db: DBAdapter, monitorId: string, tagIds: string[]): { sql: string; params: unknown[] }[] {
+  return [
+    { sql: tagSQL[db.type].deleteForMonitor, params: [monitorId] },
+    ...[...new Set(tagIds)].map(tagId => ({ sql: tagSQL[db.type].insertMonitorTag, params: [monitorId, tagId] })),
+  ];
 }

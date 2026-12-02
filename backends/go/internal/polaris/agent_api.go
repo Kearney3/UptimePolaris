@@ -202,8 +202,8 @@ func (a *App) agentRoutes() {
 				}
 			}
 			paused := 0
-			e = a.store.mutate(r.Context(), func(t *transaction) error {
-				agent, e := t.get("agent", r.PathValue("id"))
+			e = a.store.mutateDomain(r.Context(), domainInventory, func(t *transaction) error {
+				agent, e := t.getForUpdate("agent", r.PathValue("id"))
 				if e != nil {
 					return e
 				}
@@ -241,9 +241,9 @@ func (a *App) agentRoutes() {
 		})
 	}
 	a.route("DELETE /api/admin/agents/{id}", false, func(w http.ResponseWriter, r *http.Request) error {
-		e := a.store.mutate(r.Context(), func(t *transaction) error {
+		e := a.store.mutateDomain(r.Context(), domainInventory, func(t *transaction) error {
 			id := r.PathValue("id")
-			agent, e := t.get("agent", id)
+			agent, e := t.getForUpdate("agent", id)
 			if e != nil {
 				return e
 			}
@@ -610,7 +610,7 @@ func (a *App) agentConfiguration(w http.ResponseWriter, r *http.Request) error {
 		return failure("agent_config_invalid", 400)
 	}
 	revision := token(16)
-	e = a.store.mutate(r.Context(), func(t *transaction) error {
+	e = a.store.mutateDomain(r.Context(), domainInventory, func(t *transaction) error {
 		row, e := t.get("runtime_config", id)
 		if e != nil {
 			return e

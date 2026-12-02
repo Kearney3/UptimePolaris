@@ -91,7 +91,7 @@ export async function runConsensusRound(env: Env, monitor: Monitor, previous: Li
         await commitMonitorWrites(db, monitor, now, [
           { sql: `INSERT INTO monitor_probe_samples(monitor_id,node_id,scheduled_at,source_version,observed_at,status,latency_ms) VALUES (${refs}) ON CONFLICT(monitor_id,node_id,scheduled_at) DO UPDATE SET source_version=excluded.source_version,observed_at=excluded.observed_at,status=excluded.status,latency_ms=excluded.latency_ms`, params: args },
           { sql: `DELETE FROM monitor_probe_samples WHERE monitor_id=${db.type === 'postgres' ? '$1' : '?'} AND scheduled_at<${db.type === 'postgres' ? '$2' : '?'}`, params: [monitor.id, now - 86400] },
-        ]);
+        ], { [monitor.id]: previous! });
       }
     }
   }

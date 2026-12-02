@@ -16,7 +16,7 @@ import { bytesToBase64, readBoundedBody } from '../http/binary';
 import { invalidateConfig } from '../monitor/store';
 import { invalidatePublicCache } from '../public/cache';
 import { clearSiteIcon, MAX_ICON_BYTES, readSiteIcon, validateIconUpload, writeSiteIcon } from './site-icon';
-import { clearSetting, readAll, settingsView, SETTING_KEYS, SPECS, writeSettings } from './store';
+import { SettingsConflict, clearSetting, readAll, settingsView, SETTING_KEYS, SPECS, writeSettings } from './store';
 import { loadUsage } from './usage';
 
 settingsRoutes.post('/api/admin/database-migration/:action', async (c) => {
@@ -101,7 +101,9 @@ settingsRoutes.put('/api/admin/settings', async (c) => {
 
   try {
     await writeSettings(c.env, values);
-  } catch {
+  } catch (error) {
+    if (error instanceof SettingsConflict) return c.json({ error: 'revision_conflict' }, 409);
+    console.error(JSON.stringify({ event: 'settings_write_failed', err: String(error) }));
     return c.json({ error: 'database_unavailable' }, 503);
   }
 
@@ -115,7 +117,9 @@ settingsRoutes.delete('/api/admin/settings/:key', async (c) => {
   if (!Object.hasOwn(SPECS, key)) return c.json({ error: 'unknown_key' }, 404);
   try {
     await clearSetting(c.env, key);
-  } catch {
+  } catch (error) {
+    if (error instanceof SettingsConflict) return c.json({ error: 'revision_conflict' }, 409);
+    console.error(JSON.stringify({ event: 'settings_write_failed', err: String(error) }));
     return c.json({ error: 'database_unavailable' }, 503);
   }
   const { values } = await readAll(c.env);
@@ -168,7 +172,7 @@ settingsRoutes.post('/api/admin/site-icon', async (c) => {
   if (!result.ok) return c.json({ error: result.error }, 503);
   // Evict the edge copy too, since the config body carries the icon URL. / 同时清除边缘缓存，因为配置正文含图标 URL。
   invalidateConfig();
-  try { await invalidatePublicCache(caches.default, new URL(c.req.url).origin); } catch {}
+  try { await invalidatePublicCache(caches.default, new URL(c.req.url).origin); } catch (error) { console.error(JSON.stringify({ event: 'public_cache_invalidation_failed', err: String(error) })); }
   return c.json({
     ok: true,
     contentType: result.icon.contentType,
@@ -184,6 +188,6 @@ settingsRoutes.delete('/api/admin/site-icon', async (c) => {
   const cleared = await clearSiteIcon(c.env);
   if (!cleared) return c.json({ error: 'database_unavailable' }, 503);
   invalidateConfig();
-  try { await invalidatePublicCache(caches.default, new URL(c.req.url).origin); } catch {}
+  try { await invalidatePublicCache(caches.default, new URL(c.req.url).origin); } catch (error) { console.error(JSON.stringify({ event: 'public_cache_invalidation_failed', err: String(error) })); }
   return c.json({ ok: true, uploaded: false });
 });

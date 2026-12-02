@@ -42,7 +42,8 @@ export async function runtimeScenario(env: Env, db: DBAdapter) {
     assert.equal(entry.total,fixture.total);assert.equal(entry.ok,fixture.ok);assert.equal(entry.settled,fixture.settled);
   }
   const originalFetch = globalThis.fetch, originalNow = Date.now;
-  let clock = Math.floor(originalNow()/60000)*60, status=200, providerCalls=0, notices=0;
+  // Pin the mock clock to UTC noon so advancing ticks in this test never crosses UTC 00:00.
+  let clock = Math.floor(Date.UTC(2026, 5, 15, 12, 0, 0) / 1000), status=200, providerCalls=0, notices=0;
   let mutate: (()=>Promise<void>) | undefined, mutateModel: string | undefined, hold: Promise<void> | undefined;
   const ae: any[]=[];
   env.UPTIME = { writeDataPoint(point:any) { ae.push(point); } } as AnalyticsEngineDataset;

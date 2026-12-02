@@ -1,6 +1,9 @@
 package polaris
 
-import "sort"
+import (
+	"fmt"
+	"sort"
+)
 
 func aggregateMachineHistory(rows []Object, step int64) []Object {
 	groups := map[int64][]Object{}
@@ -43,4 +46,24 @@ func aggregateMachineHistory(rows []Object, step int64) []Object {
 		out = out[len(out)-288:]
 	}
 	return out
+}
+
+func (t *transaction) saveAgentSummaries(agentID string, summaries []any, observed, now int64) (bool, error) {
+	wrote := false
+	for _, value := range summaries {
+		summary := object(value)
+		ts := integer(summary, "bucket_ts")
+		if ts%60 != 0 || ts < now-86400 || ts > observed || integer(summary, "duration_sec") > 3600 {
+			continue
+		}
+		id := fmt.Sprintf("%s:%d", agentID, ts)
+		summary = clone(summary)
+		summary["id"], summary["agent_id"], summary["quality"] = id, agentID, "aggregate"
+		inserted, err := t.insert("machine_history", id, summary)
+		if err != nil {
+			return false, err
+		}
+		wrote = wrote || inserted
+	}
+	return wrote, nil
 }

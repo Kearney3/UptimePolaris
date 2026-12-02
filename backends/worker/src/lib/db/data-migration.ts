@@ -172,6 +172,7 @@ export async function migrateDataWithConnection(db: D1Database, sql: ReturnType<
       if (execute) await tx.unsafe(`LOCK TABLE ${targetNames.map(identifier).join(', ')} IN ACCESS EXCLUSIVE MODE`);
       for (const name of targetNames) {
         const condition = name === 'auth_setup_state' ? ' WHERE NOT (id = 1 AND completed = 0 AND claim_id IS NULL)'
+          : name === 'runtime_settings' ? ` WHERE NOT (id='main' AND revision='initial' AND json::jsonb='{}'::jsonb)`
           : name === 'ai_runtime' ? ` WHERE NOT (id=1 AND revision='initial' AND json::jsonb='{"models":{},"channels":{}}'::jsonb)`
           : name === 'check_queue_control' ? ` WHERE NOT (id=1 AND revision='initial' AND json::jsonb='{"enabled":false,"generation":"initial","verification":null,"pending":{},"lastEnqueuedAt":null,"lastProcessedAt":null,"lastError":null}'::jsonb)` : '';
         const existing = await tx.unsafe<{ populated: boolean }[]>(`SELECT EXISTS (SELECT 1 FROM ${identifier(name)}${condition}) AS populated`);
@@ -180,6 +181,7 @@ export async function migrateDataWithConnection(db: D1Database, sql: ReturnType<
       const edges = await tx.unsafe<{ child: string; parent: string }[]>(`SELECT child.relname AS child, parent.relname AS parent FROM pg_constraint c JOIN pg_class child ON child.oid = c.conrelid JOIN pg_class parent ON parent.oid = c.confrelid JOIN pg_namespace n ON n.oid = child.relnamespace WHERE c.contype = 'f' AND n.nspname = current_schema()`);
       const order = orderTables(targetNames, edges);
       if (execute) {
+        await tx.unsafe("DELETE FROM runtime_settings WHERE id='main' AND revision='initial' AND json::jsonb='{}'::jsonb");
         await tx.unsafe('DELETE FROM auth_setup_state WHERE id = 1 AND completed = 0 AND claim_id IS NULL');
         await tx.unsafe(`DELETE FROM ai_runtime WHERE id=1 AND revision='initial' AND json::jsonb='{"models":{},"channels":{}}'::jsonb`);
         await tx.unsafe(`DELETE FROM check_queue_control WHERE id=1 AND revision='initial' AND json::jsonb='{"enabled":false,"generation":"initial","verification":null,"pending":{},"lastEnqueuedAt":null,"lastProcessedAt":null,"lastError":null}'::jsonb`);

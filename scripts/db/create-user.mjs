@@ -1,12 +1,4 @@
-/**
- * Create or update an account from the CLI.
- *
- * The CLI supports account recovery without a public signup endpoint. The
- * PBKDF2 iteration count is read from the Worker's config, not chosen here:
- * a strong local cost like 600,000 would need ~760 ms to verify under the
- * Worker's 10 ms CPU budget, so every login would fail with a confusing error.
- * 哈希成本必须与 Worker 一致；本地用高成本会让登录全部超 CPU。
- */
+/** Create or update an operator account. / 创建或更新管理员账号。 */
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -17,7 +9,7 @@ import { wrangler } from '../wrangler-cli.mjs';
 // Node 18 起可通过 globalThis.crypto 使用 WebCrypto。
 const { subtle } = globalThis.crypto;
 
-/** Cost precedence: env override, Worker config, free-plan default. / 成本优先级：环境覆盖、Worker 配置、免费套餐默认。 */
+/** Cost precedence: environment, Worker config, default. / 成本优先级：环境变量、Worker 配置、默认值。 */
 function resolveIterations() {
   if (process.env.PBKDF2_ITERATIONS) return Number(process.env.PBKDF2_ITERATIONS);
 
@@ -25,15 +17,15 @@ function resolveIterations() {
     const toml = readFileSync('backends/worker/wrangler.toml', 'utf8');
     const m = toml.match(/^\s*PBKDF2_ITERATIONS\s*=\s*"(\d+)"/m);
     if (m) return Number(m[1]);
-  } catch {
-    // Falls through to the default; the file is expected but not required.
-    // 文件不是必需项，读取失败时回退到默认值。
+  } catch (error) {
+    if (error.code !== 'ENOENT') throw error;
   }
 
-  return 3000;
+  return 5000;
 }
 
 const ITERATIONS = resolveIterations();
+if (ITERATIONS < 5000 || ITERATIONS > 100000) throw new Error('PBKDF2_ITERATIONS must be between 5000 and 100000');
 
 const args = process.argv.slice(2);
 const flag = (name) => args.includes(`--${name}`);
@@ -133,11 +125,6 @@ console.log(`[user] PBKDF2 ${ITERATIONS.toLocaleString()} iterations (from backe
 run(sql);
 
 console.log(`\n[user] done. Sign in at /login as "${normalized}".`);
-if (ITERATIONS > 20_000) {
-  console.log(
-    `[user] warning: ${ITERATIONS.toLocaleString()} iterations needs roughly ` +
-      `${((ITERATIONS / 1000) * 1.3).toFixed(0)} ms to verify, which exceeds a\n` +
-      `[user] free-plan Worker's 10 ms CPU budget. Logins will fail with a CPU error.\n` +
-      `[user] Lower PBKDF2_ITERATIONS in backends/worker/wrangler.toml unless this Worker is on a paid plan.`,
-  );
+if (ITERATIONS > 5000) {
+  console.warn('[user] PBKDF2 above 5000 iterations may exceed the Workers Free 10 ms CPU budget; verify the login on the deployed plan.');
 }

@@ -84,7 +84,7 @@ const mf = new Miniflare({ kvNamespaces: { CONFIG: 'schema-bootstrap-config' },
   serviceBindings: { ASSETS: { node: spaAssetService(publicDir) } },
   bindings: {
     ADMIN_TOKEN: 'schema-bootstrap-installation-secret',
-    PBKDF2_ITERATIONS: '3000',
+    PBKDF2_ITERATIONS: '5000',
   },
   analyticsEngineDatasets: { UPTIME: { dataset: 'setup_fixture' } }, d1Databases: { DB: `schema-bootstrap-empty-${process.pid}` },
 });

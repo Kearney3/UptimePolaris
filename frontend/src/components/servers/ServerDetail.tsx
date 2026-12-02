@@ -21,7 +21,7 @@ import type { PublicServer, PublicServerHistory } from '../../../../shared/publi
 import { COUNTRY_CENTRES, countryCode, regionLabel } from './geo';
 import type { ChartRow, ChartSeries } from './HistoryChart';
 import { historyWindow, publishesSeries, RANGES, useSeriesColors } from './history-model';
-import { WorldMap } from './MapView';
+import { CountryFocusMap } from './MapView';
 import { historyCsv, known, loadTone, percentText, publishes, resourcePercent, type ResourceKind } from './model';
 import { OutboundLatencyCard } from './OutboundLatencyCard';
 import { IpStackBadges } from './SegmentedBar';
@@ -339,7 +339,7 @@ export function ServerDetail({ server, history, historyStatus, historySampled, o
         >
           <section className="server-detail-system polaris-card p-5">
             <h2 className="mb-3 flex items-center gap-2 text-[14px] font-semibold tracking-[-0.01em] text-[var(--polaris-ink)]"><Info size={15} className="text-[var(--polaris-ink-4)]" aria-hidden="true" />{t('systemInfo')}</h2>
-            <div className={clsx('grid grid-cols-1 gap-x-8 gap-y-5', centre && 'lg:grid-cols-[minmax(0,1fr)_minmax(260px,340px)]')}>
+            <div className={clsx('grid grid-cols-1 items-stretch gap-x-8 gap-y-5', centre && 'lg:grid-cols-[minmax(0,1fr)_minmax(340px,460px)]')}>
               <dl className="grid min-w-0 grid-cols-1 gap-x-8 sm:grid-cols-2">
                 {server.os !== undefined ? <Row label={t('os')} value={server.os ?? '—'} /> : null}
                 {server.arch !== undefined ? <Row label={t('arch')} value={server.arch ?? '—'} /> : null}
@@ -354,9 +354,16 @@ export function ServerDetail({ server, history, historyStatus, historySampled, o
                 <Row label={t('lastReported')} value={known(server.reportedAt) && server.reportedAt > 0 ? new Date(server.reportedAt * 1000).toLocaleString() : t('noReport')} />
               </dl>
               {centre && country ? (
-                <figure className="min-w-0 self-start rounded-[10px] bg-[var(--polaris-well)] p-3">
-                  <WorldMap compact markers={[{ key: country, lat: centre[0], lon: centre[1], count: 1, tone: server.online === true ? 'up' : server.online === false ? 'down' : 'idle', label: regionLabel(server.region, locale) ?? country }]} />
-                  <figcaption className="mt-2 flex items-center gap-1.5 text-[12px] text-[var(--polaris-ink-3)]"><CountryFlag code={country} size={14} />{regionLabel(server.region, locale)}</figcaption>
+                <figure className="flex h-full min-w-0 flex-col justify-between rounded-[10px] bg-[var(--polaris-well)] p-3.5">
+                  <div className="flex min-h-[210px] w-full flex-1 items-center justify-center">
+                    <CountryFocusMap
+                      country={country}
+                      tone={server.online === true ? 'up' : server.online === false ? 'down' : 'idle'}
+                      label={regionLabel(server.region, locale) ?? country}
+                      markers={[{ key: country, lat: centre[0], lon: centre[1], count: 1, tone: server.online === true ? 'up' : server.online === false ? 'down' : 'idle', label: regionLabel(server.region, locale) ?? country }]}
+                    />
+                  </div>
+                  <figcaption className="mt-2.5 flex items-center gap-1.5 text-[12px] text-[var(--polaris-ink-3)]"><CountryFlag code={country} size={14} />{regionLabel(server.region, locale)}</figcaption>
                 </figure>
               ) : null}
             </div>

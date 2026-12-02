@@ -33,7 +33,7 @@ function options(bindings, resources = {}) {
     script: bundled.outputFiles[0].text,
     compatibilityDate: '2025-01-01',
     compatibilityFlags: ['nodejs_compat'],
-    bindings: { PBKDF2_ITERATIONS: '3000', ...bindings },
+    bindings: { PBKDF2_ITERATIONS: '5000', ...bindings },
     ...resources,
   };
 }

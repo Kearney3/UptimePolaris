@@ -1,3 +1,5 @@
+import { writeSettings } from '../../backends/worker/src/lib/settings/store';
+import { testPhase1Database } from '../backend/phase1-database';
 import { testPostgresOperations } from '../operations/postgres.test';
 import { testPostgresProbeCapabilities } from '../agents/agent-probe-capabilities-postgres.test';
 // 使用独占 PostgreSQL 数据库验证事务、认证、租约与业务读写。
@@ -378,6 +380,7 @@ try {
   assert.deepEqual(merged['parallel-b'], { st: 0, v: 15 });
   assert.equal(merged.monitor.resource_alerts.cpu.active, true);
 
+  await db.execute(liveStateSQL.postgres.upsert, ['all', '{}', now]);
   const scopedEnv = { DATABASE_TYPE: 'postgres', DATABASE_URL: url };
   const waitUntil = [];
   const requestAdapters = new Set();
@@ -580,22 +583,11 @@ try {
   assert.equal(Number(atCeiling.locked_until), throttleNow + 300, 'the third failure locks');
   await db.execute('UPDATE users SET failed_count = 0, locked_until = 0 WHERE id = $1', [throttleUser.id]);
   console.log('PASS Postgres auth.recordFailure: the ceiling is the bound value, not a literal 8');
-  // 设置存放在 KV；此夹具只需要命令通道开关。 / Settings live in KV; this fixture only needs the command-channel toggle.
-  const settingsStore = new Map([['settings', JSON.stringify({ 'security.allowAgentCommands': true })]]);
-  const managementEnv = {
-    DATABASE_TYPE: 'postgres', DATABASE_URL: url,
-    CONFIG: {
-      async get(key, type) {
-        const raw = settingsStore.get(key);
-        return raw === undefined ? null : type === 'json' ? JSON.parse(raw) : raw;
-      },
-      async put(key, value) { settingsStore.set(key, String(value)); },
-      async delete(key) { settingsStore.delete(key); },
-    },
-  };
+  const managementEnv = { DATABASE_TYPE: 'postgres', DATABASE_URL: url };
+  await withDBScope(managementEnv, env => writeSettings(env, { 'security.allowAgentCommands': true }));
   for (const id of ['management-a', 'management-b']) {
     await db.execute('INSERT INTO agents(id,name,token,created_at,updated_at) VALUES($1,$1,$1,$2,$2)', [id, now]);
-    await db.execute("INSERT INTO monitors(id,num_id,name,type,target,created_at,updated_at) VALUES($1,(SELECT COALESCE(MAX(num_id),0)+1 FROM monitors),$1,'agent','',$2,$2)", [id, now]);
+    await db.execute("INSERT INTO monitors(id,name,type,target,created_at,updated_at) VALUES($1,$1,'agent','',$2,$2)", [id, now]);
     await db.execute('INSERT INTO heartbeat_ring(id,json,updated_at) VALUES($1,$2,$3)', [id, '[]', now]);
     await db.execute('INSERT INTO pending_notifications(id,event_id,channel_id,payload_json,created_at) VALUES($1,$1,$2,$3,$4)', [id, 'channel', JSON.stringify({ event: { monitorId: id } }), now]);
   }
@@ -606,9 +598,9 @@ try {
   assert.equal(await db.queryOne('SELECT id FROM pending_notifications WHERE id=$1', ['management-a']), null);
   assert.notEqual(await db.queryOne('SELECT id FROM monitors WHERE id=$1', ['management-b']), null);
   const checkSnapshot = await db.queryOne('SELECT * FROM monitors WHERE id=$1', ['management-b']);
-  await commitMonitorWrites(db, checkSnapshot, now, [{ sql: 'INSERT INTO events(monitor_id,status,message,created_at) VALUES($1,1,$2,$3)', params: [checkSnapshot.id, 'snapshot valid', now] }]);
+  await commitMonitorWrites(db, checkSnapshot, now, [{ sql: 'INSERT INTO events(monitor_id,status,message,created_at) VALUES($1,1,$2,$3)', params: [checkSnapshot.id, 'snapshot valid', now] }], {});
   await db.execute('UPDATE monitors SET target=$1 WHERE id=$2', ['changed', checkSnapshot.id]);
-  await assert.rejects(commitMonitorWrites(db, checkSnapshot, now, [{ sql: 'INSERT INTO events(monitor_id,status,message,created_at) VALUES($1,1,$2,$3)', params: [checkSnapshot.id, 'stale result', now] }]), MonitorChanged);
+  await assert.rejects(commitMonitorWrites(db, checkSnapshot, now, [{ sql: 'INSERT INTO events(monitor_id,status,message,created_at) VALUES($1,1,$2,$3)', params: [checkSnapshot.id, 'stale result', now] }], {}), MonitorChanged);
   assert.equal((await db.queryOne('SELECT COUNT(*) AS n FROM events WHERE message=$1', ['stale result'])).n, '0');
 
   await db.execute('DELETE FROM pending_notifications');
@@ -691,6 +683,7 @@ try {
   await testPostgresHttpChain(db, url);
   await testPostgresMiddleware(db, url);
   await testPostgresOperations(db, url);
+  await withDBScope({ DATABASE_TYPE: 'postgres', DATABASE_URL: url }, env => testPhase1Database(db, env));
   console.log('PASS isolated Postgres: full migrations/auth schema, DB scope lifetimes, rollback, atomic tick/outbox, BIGINT string, and lease fencing');
 } finally {
   try {

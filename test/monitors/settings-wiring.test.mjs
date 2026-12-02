@@ -113,7 +113,7 @@ const mf = new Miniflare({
   script: built.outputFiles[0].text,
   compatibilityDate: '2025-01-01',
   compatibilityFlags: ['nodejs_compat'],
-  bindings: { ADMIN_TOKEN, PBKDF2_ITERATIONS: '3000' },
+  bindings: { ADMIN_TOKEN, PBKDF2_ITERATIONS: '5000' },
   d1Databases: { DB: 'settings-wiring-test' },
   kvNamespaces: { CONFIG: 'settings-wiring-config' },
 });
@@ -461,10 +461,10 @@ try {
   }
   // 读取失败与未配置是不同状态；缓存清空后不得返回默认维护状态。
   // A read failure is distinct from unset values; do not return default maintenance state.
-  await kv.put('settings', 'not-json');
+  await db.prepare("UPDATE runtime_settings SET json='not-json' WHERE id='main'").run();
   await req('/__reset-cache');
   eq('unreadable settings reject public maintenance', (await req('/api/public/maintenance')).status, 500);
-  await kv.delete('settings');
+  await db.prepare("UPDATE runtime_settings SET json='{}' WHERE id='main'").run();
   await req('/__reset-cache');
   eq('settings recover after the key is removed', (await req('/api/admin/settings', { headers: authed })).status, 200);
 } finally {

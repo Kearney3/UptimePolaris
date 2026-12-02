@@ -35,8 +35,6 @@ func (s *Store) snapshot(ctx context.Context) ([]migrationTable, error) {
 	if s.postgres {
 		return nil, failure("source_unavailable", 409)
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
 	tx, e := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if e != nil {
 		return nil, e

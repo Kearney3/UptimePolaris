@@ -4,6 +4,7 @@ import type { Context } from 'hono';
 import { Hono } from 'hono';
 import type { Env } from '../../types';
 import { readBoundedBody } from '../http/binary';
+import { boundedRequestBody } from '../http/body-limit';
 import { parseTargetUrl } from '../db/data-migration';
 import { bootstrapSchema } from '../db/bootstrap';
 import { getDB, withSelectedDatabase } from '../db/factory';
@@ -51,6 +52,8 @@ import {
 
 /** 初始化账号、登录会话及账号资料接口。 / Endpoints for account setup, login sessions, and account details. */
 export const authRoutes = new Hono<{ Bindings: Env }>();
+
+authRoutes.use('/api/auth/*', boundedRequestBody);
 
 authRoutes.use('/api/auth/*', async (c, next) => {
   c.header('Cache-Control', 'private, no-store');
@@ -320,7 +323,7 @@ authRoutes.post('/api/auth/setup', async (c) => {
   }
   if (!isObjectBody(body)) return c.json({ error: 'invalid_request' }, 400);
   if (!iterationsConfigured(c.env)) {
-    return c.json({ error: 'invalid_auth_config', message: 'PBKDF2_ITERATIONS must be an integer from 1 to 100000' }, 503);
+    return c.json({ error: 'invalid_auth_config', message: 'PBKDF2_ITERATIONS must be an integer from 5000 to 100000' }, 503);
   }
 
   const credential = typeof body.credential === 'string' ? body.credential : '';
@@ -435,7 +438,7 @@ authRoutes.post('/api/auth/login', async (c) => {
   }
   if (!isObjectBody(body)) return c.json({ error: 'invalid_request' }, 400);
   if (!iterationsConfigured(c.env)) {
-    return c.json({ error: 'invalid_auth_config', message: 'PBKDF2_ITERATIONS must be an integer from 1 to 100000' }, 503);
+    return c.json({ error: 'invalid_auth_config', message: 'PBKDF2_ITERATIONS must be an integer from 5000 to 100000' }, 503);
   }
 
   const username = typeof body.username === 'string' ? body.username.trim() : '';
@@ -587,7 +590,7 @@ const changeAccount = async (c: Context<{ Bindings: Env }>) => {
   }
   if (!isObjectBody(body)) return c.json({ error: 'invalid_request' }, 400);
   if (!iterationsConfigured(c.env)) {
-    return c.json({ error: 'invalid_auth_config', message: 'PBKDF2_ITERATIONS must be an integer from 1 to 100000' }, 503);
+    return c.json({ error: 'invalid_auth_config', message: 'PBKDF2_ITERATIONS must be an integer from 5000 to 100000' }, 503);
   }
 
   const current = typeof body.current === 'string' ? body.current : '';

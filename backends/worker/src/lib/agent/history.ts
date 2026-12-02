@@ -2,6 +2,8 @@ import type { HistoryResult } from '../../../../../shared/contracts';
 import type { Env } from '../../types';
 import { analyticsDataset, AnalyticsWriter, dayBounds, queryAnalytics, readAnalyticsHistory } from '../analytics-engine';
 import { getDB } from '../db/factory';
+import { agentLiveSQL } from '../db/sql/agent';
+import type { DBType } from '../db/adapter';
 import type { AgentMinuteSummary, ReportParams } from './protocol';
 
 const SUMMARY_FIELDS = ['bucket_ts', 'cpu_avg', 'cpu_max', 'mem_pct_avg', 'mem_pct_max', 'load_1_avg', 'load_5_avg',
@@ -17,18 +19,29 @@ export interface AgentDayStat extends Omit<AgentHistoryBucket, 'bucket_ts' | 'qu
   sampled: boolean;
 }
 
-export function writeAgentHistory(env: Env, agentId: string, report: ReportParams, now: number): void {
+export function agentSummaryWrites(type: DBType, agentId: string, report: ReportParams, now: number) {
+  return report.summaries
+    .filter(row => row.bucket_ts % 60 === 0 && row.bucket_ts >= now - 86_400 &&
+      row.bucket_ts <= report.observed_at && row.duration_sec <= 3600)
+    .map(row => ({
+      row,
+      sql: agentLiveSQL[type].upsertFinalized,
+      params: [agentId, row.bucket_ts, row.cpu_avg, row.cpu_max, row.mem_pct_avg, row.mem_pct_max,
+        row.load_1_avg, row.load_5_avg, row.sample_count, row.duration_sec, row.net_up_bytes, row.net_down_bytes,
+        row.network_duration_sec, row.cpu_samples, row.mem_samples, ...(type === 'd1' ? [agentId] : [])],
+    }));
+}
+
+export function writeAgentHistory(env: Env, agentId: string, report: ReportParams, advanced: boolean, inserted: AgentMinuteSummary[]): void {
   const writer = new AnalyticsWriter(env);
-  if (!writer.write({ indexes: [agentId], blobs: ['', report.message.slice(0, 512), 'agent_report'], doubles: [
+  if (advanced && !writer.write({ indexes: [agentId], blobs: ['', report.message.slice(0, 512), 'agent_report'], doubles: [
     report.observed_at, report.cpu.usage ?? -1, report.ram.used ?? -1, report.ram.total ?? -1,
     report.swap.used ?? -1, report.swap.total ?? -1, report.load.load1 ?? -1, report.load.load5 ?? -1, report.load.load15 ?? -1,
     report.disk.used ?? -1, report.disk.total ?? -1, report.network.up ?? -1, report.network.down ?? -1,
     report.network.totalUp ?? -1, report.network.totalDown ?? -1, report.connections.tcp ?? -1,
     report.connections.udp ?? -1, report.process ?? -1, report.uptime ?? -1,
   ] })) console.warn(JSON.stringify({ event: 'agent_history_disabled', agent: agentId }));
-  for (const summary of report.summaries) {
-    if (!Number.isInteger(summary.bucket_ts) || summary.bucket_ts % 60 !== 0 || summary.bucket_ts < now - 86400 ||
-        summary.bucket_ts > now + 300 || summary.bucket_ts > report.observed_at || summary.duration_sec > 3600) continue;
+  for (const summary of inserted) {
     if (!writer.write({ indexes: [agentId], blobs: ['', '', 'agent_summary'], doubles: SUMMARY_FIELDS.map(field => summary[field] ?? -1) })) {
       console.warn(JSON.stringify({ event: 'agent_history_partial', agent: agentId }));
       break;

@@ -29,10 +29,9 @@ export function packMinutes(minutes: readonly number[]): string {
   return packed;
 }
 
-/** Invalid windows contain no observations. / 无效窗口不包含观测值。 */
-export function unpackMinutes(minutes: string | undefined): number[] {
+export function unpackMinutes(minutes: string): number[] {
   if (typeof minutes !== 'string' || minutes.length !== PACKED_LENGTH || !minutes.startsWith(PACKED_PREFIX)) {
-    return new Array<number>(WINDOW_MINUTES).fill(0);
+    throw new Error('invalid availability window');
   }
   const window = new Array<number>(WINDOW_MINUTES).fill(0);
   for (let group = 0; group < PACKED_GROUPS; group++) {
@@ -41,11 +40,13 @@ export function unpackMinutes(minutes: string | undefined): number[] {
     for (let slot = 0; slot < 4; slot++) {
       const code = minutes.charCodeAt(at + slot);
       const value = code < 128 ? BASE64_INDEX[code]! : -1;
-      if (value < 0) return new Array<number>(WINDOW_MINUTES).fill(0);
+      if (value < 0) throw new Error('invalid availability window');
       bits = (bits << 6) | value;
     }
     for (let slot = 0; slot < PACKED_GROUP; slot++) {
-      window[group * PACKED_GROUP + slot] = (bits >>> ((7 - slot) * 3)) & 7;
+      const status = (bits >>> ((7 - slot) * 3)) & 7;
+      if (status > 4) throw new Error('invalid availability status');
+      window[group * PACKED_GROUP + slot] = status;
     }
   }
   return window;

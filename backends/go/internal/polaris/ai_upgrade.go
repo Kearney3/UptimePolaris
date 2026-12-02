@@ -3,7 +3,7 @@ package polaris
 import "context"
 
 func (s *Store) upgradeAIPricing(ctx context.Context) error {
-	return s.mutate(ctx, func(tx *transaction) error {
+	return s.mutateDomain(ctx, domainAI, func(tx *transaction) error {
 		models, err := tx.list("ai_model")
 		if err != nil {
 			return err
@@ -27,7 +27,7 @@ func (s *Store) upgradeAIPricing(ctx context.Context) error {
 }
 
 func (s *Store) upgradeAICheckRevisions(ctx context.Context) error {
-	return s.mutate(ctx, func(tx *transaction) error {
+	return s.mutateDomain(ctx, domainAI, func(tx *transaction) error {
 		for _, kind := range []string{"ai_channel", "ai_model"} {
 			rows, err := tx.list(kind)
 			if err != nil {

@@ -3,15 +3,16 @@
 
 import assert from 'node:assert/strict';
 import { build } from 'esbuild';
+import fixture from '../fixtures/agent-report-idempotency.json' with { type: 'json' };
+import { DatabaseSync } from 'node:sqlite';
+import { migrationPlan } from '../../scripts/db/build-schema-bootstrap.mjs';
 
 const bundle = await build({
   entryPoints: ['backends/worker/src/lib/agent/report.ts'], bundle: true, platform: 'node', format: 'esm', write: false,
   plugins: [{ name: 'fixture-db', setup(builder) {
     builder.onResolve({ filter: /\/db\/factory$/ }, () => ({ path: 'factory', namespace: 'fixture' }));
-    builder.onResolve({ filter: /\/db\/sql\/agent$/ }, () => ({ path: 'sql', namespace: 'fixture' }));
-    builder.onLoad({ filter: /.*/, namespace: 'fixture' }, ({ path }) => ({ contents: path === 'factory'
-      ? 'export const getDB = env => env.db; export const withDBScope = (env, fn) => fn(env);'
-      : "export const agentLiveSQL = { fixture: { isActive: 'active', upsertStatic: 'static', upsertDynamic: 'dynamic', upsertFinalized: 'finalized' } };" }));
+    builder.onLoad({ filter: /.*/, namespace: 'fixture' }, () => ({ contents:
+      'export const getDB = env => env.db; export const withDBScope = (env, fn) => fn(env);' }));
   } }],
 });
 const { dispatchRpc, isSupportedFrame } = await import(`data:text/javascript;base64,${Buffer.from(bundle.outputFiles[0].text).toString('base64')}`);
@@ -19,45 +20,73 @@ const originalNow = Date.now;
 const now = 200_040;
 Date.now = () => now * 1000;
 try {
-  const writes = [];
+  const db = new DatabaseSync(':memory:');
+  for (const file of migrationPlan()) {
+    for (const sql of file.statements) db.exec(sql);
+  }
+  const statements = [];
   const points = [];
-  const env = { UPTIME: { writeDataPoint: point => points.push(point) }, db: { type: 'fixture', queryOne: async () => ({ active: 1, reported_at: now - 1, traffic_reset_day: 1 }), execute: async (sql, args) => { writes.push({ sql, args }); }, commit: async statements => { for (const row of statements) writes.push({ sql: row.sql, args: row.params }); return statements.map(() => 1); } } };
+  const env = { UPTIME: { writeDataPoint: point => points.push(point) }, db: {
+    type: 'd1',
+    queryOne: async (sql, params) => db.prepare(sql).get(...params) ?? null,
+    commit: async (writes) => {
+      db.exec('BEGIN');
+      try {
+        const changes = writes.map(({sql, params}) => db.prepare(sql).run(...params).changes);
+        db.exec('COMMIT');
+        statements.push(...writes);
+        return changes;
+      } catch (error) {
+        db.exec('ROLLBACK');
+        throw error;
+      }
+    },
+  } };
   const monitor = { id: 'fixture' };
-  const summary = (bucket_ts) => ({ bucket_ts, sample_count: 1, cpu_samples: 1, cpu_avg: 5, cpu_max: 5, mem_samples: 1, mem_pct_avg: 10, mem_pct_max: 10, load_1_avg: 0, load_5_avg: 0, net_up_bytes: 0, net_down_bytes: 0, network_duration_sec: 1, duration_sec: 1 });
-  const report = (observed_at, summaries) => ({ method: 'report', params: { interfaces: null, mounts: null, message: '', observed_at, summaries,
-    cpu: { usage: 5 }, ram: { total: 100, used: 10 }, swap: { total: 0, used: 0 },
-    load: { load1: 0, load5: 0, load15: 0 }, disk: { total: 100, used: 10 },
-    network: { up: 0, down: 0, totalUp: 0, totalDown: 0 }, connections: { tcp: 0, udp: 0 }, uptime: 1, process: 1,
+  db.prepare('INSERT INTO agents (id,name,token,created_at,updated_at) VALUES (?,?,?,?,?)')
+    .run(monitor.id, 'Fixture', 'fixture-token', now, now);
+  const summary = (bucket_ts) => ({ ...fixture.summary, bucket_ts });
+  const report = (observed_at, summaries, cpu = 5, totalUp = 0) => ({ method: 'report', params: {
+    ...fixture.report, cpu: { usage: cpu }, network: { ...fixture.report.network, totalUp }, observed_at, summaries,
   } });
-  const expired = report(now - 86_401, [summary(now)]);
-  assert.equal(isSupportedFrame(expired), true);
-  assert.deepEqual(await dispatchRpc(env, monitor, expired), { ack: true, ignored: true });
-  assert.equal(writes.length, 0);
-  assert.ok(expired.params.observed_at < now - 86_400 && now > expired.params.observed_at);
-  const validBucket = Math.floor((now - 60) / 60) * 60;
-  const oldBucket = Math.floor((now - 90_000) / 60) * 60;
-  const fresh = report(now, [summary(oldBucket), summary(validBucket)]);
+  for (const step of fixture.steps) {
+    const frame = report(now + step.observed, step.buckets.map(offset => ({
+      ...summary(now + offset), ...(step.name === 'equal-timestamp-conflict' ? { sample_count: 99 } : {}),
+    })), step.cpu, step.totalUp);
+    const ack = { ack: true, ignored: step.ignored, ...(step.deferred ? { deferred: true } : {}) };
+    assert.deepEqual(await dispatchRpc(env, monitor, frame), ack, step.name);
+    const snapshot = db.prepare('SELECT reported_at,cpu_usage FROM machine_live WHERE agent_id=?').get(monitor.id);
+    assert.deepEqual({ ...snapshot }, { reported_at: now + step.latest, cpu_usage: step.latestCpu }, step.name);
+    const rows = db.prepare('SELECT * FROM machine_history WHERE agent_id=? ORDER BY bucket_ts').all(monitor.id);
+    assert.deepEqual(rows.map(row => row.bucket_ts - now), step.stored, step.name);
+    for (const row of rows) {
+      assert.equal(row.quality, 'aggregate');
+      for (const [key, value] of Object.entries(fixture.summary)) assert.equal(row[key], value, key);
+    }
+    assert.equal(db.prepare('SELECT tx_bytes FROM agent_traffic_state WHERE agent_id=?').get(monitor.id).tx_bytes, step.latest === 0 ? 20 : 0);
+    assert.equal(points.filter(point => point.blobs[2] === 'agent_summary').length, rows.length);
+  }
+
+  const validBucket = now - 60;
+  const oldBucket = now - 90_000;
+  const before = points.length;
+  const fresh = report(now + 1, [summary(oldBucket), summary(validBucket)]);
   assert.deepEqual(await dispatchRpc(env, monitor, fresh), { ack: true, ignored: false });
-  assert.equal(writes.filter(row => row.sql === 'finalized').length, 0);
-  assert.equal(points.filter(point => point.blobs[2] === 'agent_summary').length, 1);
-  assert.equal(points.find(point => point.blobs[2] === 'agent_summary').doubles[0], validBucket);
-  assert.deepEqual(await dispatchRpc(env, monitor, report(now + 365 * 86_400, [])), { ack: true, ignored: false, deferred: true });
+  assert.equal(points.length - before, 1, 'only the new live report is published');
   assert.equal(isSupportedFrame(report(now + 301, [])), true);
   assert.equal(isSupportedFrame(report(now + 300, [])), true);
   assert.equal(isSupportedFrame({ method: 'unknown' }), false);
   const beforeBatch = points.length;
-  const fullReport = report(now, Array.from({ length: 32 }, (_, index) => summary(validBucket - index * 60)));
+  const fullReport = report(now + 2, Array.from({ length: 32 }, (_, index) => summary(now - 600 - index * 60)));
   assert.deepEqual(await dispatchRpc(env, monitor, fullReport), { ack: true, ignored: false });
   assert.equal(points.length - beforeBatch, 33);
   assert.ok(points.slice(beforeBatch).every(point => point.doubles.length <= 20 && point.blobs.length <= 20));
   const basic = { method: 'basicReport', params: { kernel: 'fixture-kernel', mem_total: 1024, version: '0.1.0', transport: 'ws', report_interval_secs: 60, capabilities: [], name: 'fixture', os: 'Windows 11', arch: 'x86_64', cpu_model: 'fixture', cpu_cores: 2 } };
   await dispatchRpc(env, monitor, basic);
-  assert.equal(writes.findLast(row => row.sql === 'static').args[9], null, 'missing host geography stays unknown');
-  assert.equal(writes.findLast(row => row.sql === 'static').args[6], null, 'the connection address is not a machine public IP');
-  assert.equal(writes.findLast(row => row.sql === 'static').args[7], null);
+  const identity = () => ({ ...db.prepare('SELECT region,public_ip,public_ipv6 FROM machine_live WHERE agent_id=?').get(monitor.id) });
+  assert.deepEqual(identity(), { region: null, public_ip: null, public_ipv6: null });
   await dispatchRpc(env, monitor, { ...basic, params: { ...basic.params, publicIp: '192.0.2.1', region: 'Shanghai, CN' } });
-  assert.equal(writes.findLast(row => row.sql === 'static').args[9], 'Shanghai, CN');
-  assert.equal(writes.findLast(row => row.sql === 'static').args[6], '192.0.2.1');
+  assert.deepEqual(identity(), { region: 'Shanghai, CN', public_ip: '192.0.2.1', public_ipv6: null });
   // 当前必填字段必须完整；显式 null 明细仍是有效上报。
   // Require current wire fields while retaining explicit null detail collections.
   for (const [frame, keys] of [
@@ -67,10 +96,10 @@ try {
     for (const key of keys) {
       const params = { ...frame.params };
       delete params[key];
-      const before = writes.length;
+      const before = statements.length;
       assert.equal(isSupportedFrame({ ...frame, params }), false, key);
       assert.deepEqual(await dispatchRpc(env, monitor, { ...frame, params }), { ack:false, ignored:false });
-      assert.equal(writes.length, before);
+      assert.equal(statements.length, before);
     }
   }
   for (const patch of [{ summaries: {} }, { interfaces: {} }, { mounts: [1] }, { observed_at: 'now' }]) {
@@ -81,4 +110,4 @@ try {
 } finally {
   Date.now = originalNow;
 }
-console.log('PASS expired and mixed reports use the server clock and retain valid summaries');
+console.log('PASS shared Agent idempotency fixture, report limits, and wire validation (Worker/D1 SQL)');

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"math"
 	"net"
 	"net/http"
@@ -51,6 +52,11 @@ func normalizeMonitorTarget(kind, target string) (string, error) {
 // 合并更新后按固定顺序校验；失败码和已有来源的保留条件随该顺序生效。
 // Validate merged updates in order, preserving error precedence and existing-source rules.
 func (a *App) validateMonitor(t *transaction, input, stored Object) (Object, error) {
+	if stored != nil {
+		if _, err := decodeMonitorOptions(stored); err != nil {
+			return nil, err
+		}
+	}
 	settings := defaultSettings()
 	if config, e := t.get("config", "settings"); e != nil {
 		return nil, e
@@ -564,7 +570,7 @@ func (a *App) monitorRoutes() {
 			return e
 		}
 		var m Object
-		e = a.store.mutate(r.Context(), func(t *transaction) error {
+		e = a.store.mutateDomain(r.Context(), domainInventory, func(t *transaction) error {
 			var e error
 			m, e = a.validateMonitor(t, input, nil)
 			if e != nil {
@@ -573,7 +579,7 @@ func (a *App) monitorRoutes() {
 			id := uuid()
 			if credentials := object(input["push_credentials"]); credentials != nil {
 				id = str(credentials, "id")
-				if existing, err := t.get("monitor", id); err != nil {
+				if existing, err := t.getForUpdate("monitor", id); err != nil {
 					return err
 				} else if existing != nil {
 					return failure("conflict", 409)
@@ -604,9 +610,9 @@ func (a *App) monitorRoutes() {
 			return e
 		}
 		var saved Object
-		e = a.store.mutate(r.Context(), func(t *transaction) error {
+		e = a.store.mutateDomain(r.Context(), domainInventory, func(t *transaction) error {
 			id := r.PathValue("id")
-			m, e := t.get("monitor", id)
+			m, e := t.getForUpdate("monitor", id)
 			if e != nil {
 				return e
 			}
@@ -637,9 +643,9 @@ func (a *App) monitorRoutes() {
 		return nil
 	})
 	a.route("DELETE /api/monitors/{id}", false, func(w http.ResponseWriter, r *http.Request) error {
-		e := a.store.mutate(r.Context(), func(t *transaction) error {
+		e := a.store.mutateDomain(r.Context(), domainInventory, func(t *transaction) error {
 			id := r.PathValue("id")
-			m, e := t.get("monitor", id)
+			m, e := t.getForUpdate("monitor", id)
 			if e != nil {
 				return e
 			}
@@ -686,7 +692,7 @@ func (a *App) monitorRoutes() {
 			return e
 		}
 		var m Object
-		e = a.store.mutate(r.Context(), func(t *transaction) error { var e error; m, e = a.validateMonitor(t, input, nil); return e })
+		e = a.store.mutateDomain(r.Context(), domainInventory, func(t *transaction) error { var e error; m, e = a.validateMonitor(t, input, nil); return e })
 		if e != nil {
 			return e
 		}
@@ -788,9 +794,9 @@ func (a *App) visibility(w http.ResponseWriter, r *http.Request, kind string) er
 		}
 		unique[id] = true
 	}
-	e = a.store.mutate(r.Context(), func(t *transaction) error {
+	e = a.store.mutateDomain(r.Context(), domainInventory, func(t *transaction) error {
 		for id := range unique {
-			o, e := t.get(kind, id)
+			o, e := t.getForUpdate(kind, id)
 			if e != nil {
 				return e
 			}
@@ -815,7 +821,18 @@ func (a *App) visibility(w http.ResponseWriter, r *http.Request, kind string) er
 	return nil
 }
 
+func decodeMonitorOptions(m Object) (Object, error) {
+	value, err := decodeObject(str(m, "options_json"))
+	if err != nil {
+		return nil, fmt.Errorf("monitor %s options: %w", str(m, "id"), err)
+	}
+	return value, nil
+}
+
 func (a *App) execute(ctx context.Context, m Object, force bool) (Object, error) {
+	if _, err := decodeMonitorOptions(m); err != nil {
+		return nil, err
+	}
 	id := str(m, "id")
 	owner := token(16)
 	now := time.Now().Unix()
@@ -826,7 +843,7 @@ func (a *App) execute(ctx context.Context, m Object, force bool) (Object, error)
 	if !claimed {
 		return nil, failure("probe_busy", 409)
 	}
-	defer a.store.release(context.Background(), "monitor:"+id, owner, time.Now().Unix()+integer(m, "interval_sec"))
+	defer func() { a.releaseMonitorLease(id, owner, time.Now().Unix()+integer(m, "interval_sec")) }()
 	previous, err := a.store.get(ctx, "live", id)
 	if err != nil {
 		return nil, err
@@ -835,10 +852,10 @@ func (a *App) execute(ctx context.Context, m Object, force bool) (Object, error)
 	go func() { addonsDone <- a.addons(ctx, m, previous) }()
 	primary := a.probe(ctx, m)
 	addons := <-addonsDone
-	return a.persistCheck(ctx, m, primary, addons, false)
+	return a.persistCheck(ctx, m, primary, addons, false, owner)
 }
 
-func (a *App) persistCheck(ctx context.Context, m Object, primary CheckResult, addons Object, passive bool) (Object, error) {
+func (a *App) persistCheck(ctx context.Context, m Object, primary CheckResult, addons Object, passive bool, owners ...string) (Object, error) {
 	now := time.Now().Unix()
 	id := str(m, "id")
 	settings, err := a.settings(ctx)
@@ -849,12 +866,28 @@ func (a *App) persistCheck(ctx context.Context, m Object, primary CheckResult, a
 	var live Object
 	event, notified := false, false
 	err = a.store.mutate(ctx, func(t *transaction) error {
-		current, e := t.get("monitor", id)
+		if len(owners) > 0 {
+			result, e := t.tx.Exec(t.store.query(`UPDATE polaris_leases SET owner=owner WHERE id=? AND owner=? AND expires_at>?`), "monitor:"+id, owners[0], time.Now().Unix())
+			if e != nil {
+				return e
+			}
+			count, e := result.RowsAffected()
+			if e != nil {
+				return e
+			}
+			if count != 1 {
+				return failure("probe_superseded", 409)
+			}
+		}
+		current, e := t.getForUpdate("monitor", id)
 		if e != nil {
 			return e
 		}
 		if current == nil || !boolean(current["active"]) {
 			return failure("monitor_unavailable", 409)
+		}
+		if _, e := decodeMonitorOptions(current); e != nil {
+			return e
 		}
 		if sourceVersion(current) != sourceVersion(m) {
 			return failure("monitor_changed", 409)
@@ -862,6 +895,16 @@ func (a *App) persistCheck(ctx context.Context, m Object, primary CheckResult, a
 		previous, e := t.get("live", id)
 		if e != nil {
 			return e
+		}
+		if previous != nil {
+			status, ok := previous["st"].(float64)
+			if !ok || status != 0 && status != 1 && status != 2 && status != 4 {
+				return fmt.Errorf("monitor %s has invalid live state", id)
+			}
+		}
+		if m["_source_observed_at"] != nil && (integer(m, "_source_observed_at") < integer(previous, "source_observed_at") ||
+			!passive && integer(m, "_source_observed_at") == integer(previous, "source_observed_at")) {
+			return failure("probe_superseded", 409)
 		}
 		warning := primary.Status == 2
 		message := primary.Message
@@ -991,15 +1034,18 @@ func (a *App) tick() {
 	a.cycle(a.ctx, false)
 }
 func (a *App) cycle(ctx context.Context, wait bool) {
-	monitors, err := a.store.list(ctx, "monitor")
+	a.deliverPending()
+	limit := monitorBatch
+	if !wait {
+		limit = min(limit, cap(a.semaphore)-len(a.semaphore))
+	}
+	monitors, err := a.store.dueMonitors(ctx, time.Now().Unix(), limit)
 	if err != nil {
+		slog.Error("monitor cycle failed", "event", "monitor_list_failed", "error", err)
 		return
 	}
 	var cycle sync.WaitGroup
 	for _, m := range monitors {
-		if !boolean(m["active"]) {
-			continue
-		}
 		if wait {
 			select {
 			case a.semaphore <- struct{}{}:
@@ -1028,19 +1074,22 @@ func (a *App) cycle(ctx context.Context, wait bool) {
 				}
 			}
 			kind := str(m, "type")
-			if multiProbe(m) {
-				_ = a.runConsensusRound(ctx, m, time.Now().Unix())
-				return
+			var err error
+			switch {
+			case multiProbe(m):
+				err = a.runConsensusRound(ctx, m, time.Now().Unix())
+			case kind == "push" || kind == "agent":
+				err = a.passiveCheck(ctx, m)
+			default:
+				if source, _ := checkSource(m); source == "agent" {
+					err = a.scheduleAgentProbe(ctx, m)
+				} else {
+					_, err = a.execute(ctx, m, false)
+				}
 			}
-			if kind == "push" || kind == "agent" {
-				_ = a.passiveCheck(ctx, m)
-				return
+			if err != nil {
+				slog.Error("monitor check failed", "event", "monitor_check_failed", "monitor", str(m, "id"), "error", err)
 			}
-			if source, _ := checkSource(m); source == "agent" {
-				_ = a.scheduleAgentProbe(ctx, m)
-				return
-			}
-			_, _ = a.execute(ctx, m, false)
 		}(m)
 	}
 	if wait {
@@ -1054,7 +1103,6 @@ func (a *App) cycle(ctx context.Context, wait bool) {
 	}
 	a.aiCycle(ctx, wait)
 	a.subscriptionCycle(ctx, wait)
-	a.deliverPending()
 	if time.Now().Unix()%60 == 0 {
 		a.wg.Add(1)
 		store := a.store
@@ -1063,7 +1111,9 @@ func (a *App) cycle(ctx context.Context, wait bool) {
 			a.storeLock.RLock()
 			defer a.storeLock.RUnlock()
 			if a.store == store {
-				_ = a.rollupHistory(a.ctx, false)
+				if err := a.rollupHistory(a.ctx, false); err != nil {
+					slog.Error("history rollup failed", "error", err)
+				}
 			}
 		}()
 	}
@@ -1077,7 +1127,7 @@ func (a *App) passiveCheck(ctx context.Context, m Object) error {
 	if e != nil || !claimed {
 		return e
 	}
-	defer a.store.release(context.Background(), "monitor:"+id, owner, now+5)
+	defer a.releaseMonitorLease(id, owner, now+5)
 	ready, err := a.externalMonitorReady(ctx, m)
 	if err != nil || !ready {
 		return err
@@ -1131,6 +1181,12 @@ func (a *App) passiveCheck(ctx context.Context, m Object) error {
 			}
 		}
 	}
-	_, e = a.persistCheck(ctx, m, result, Object{}, true)
+	_, e = a.persistCheck(ctx, m, result, Object{}, true, owner)
 	return e
+}
+
+func (a *App) releaseMonitorLease(id, owner string, next int64) {
+	if err := a.store.release(context.Background(), "monitor:"+id, owner, next); err != nil {
+		slog.Error("monitor lease release failed", "event", "monitor_lease_release_failed", "monitor", id, "error", err)
+	}
 }

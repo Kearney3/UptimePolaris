@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"os"
@@ -75,7 +76,9 @@ func validateEmptyPostgres(ctx context.Context, db *sql.Tx, allowLoginLimits boo
 	allowed := map[string]bool{"incidents": true, "incident_updates": true, "polaris_documents": true, "polaris_readings": true, "polaris_leases": true, "polaris_sequences": true}
 	allowed["agent_latency_targets"], allowed["agent_latency_samples"] = true, true
 	indexes := map[string]bool{"polaris_documents_pkey": true, "polaris_readings_pkey": true, "polaris_leases_pkey": true, "polaris_sequences_pkey": true, "polaris_readings_monitor_time": true, "polaris_readings_time": true, "polaris_documents_agent_id_state": true, "polaris_documents_monitor_id_state": true, "polaris_documents_scheduled_at_time": true, "polaris_documents_queued_at_time": true}
-	indexes["polaris_subscription_owner"] = true
+	for _, name := range []string{"polaris_subscription_owner", "polaris_active_monitors", "polaris_outbox_due", "polaris_outbox_head", "polaris_outbox_expiry"} {
+		indexes[name] = true
+	}
 	for _, name := range []string{"agent_latency_targets_pkey", "agent_latency_samples_pkey", "idx_agent_latency_samples_series", "idx_agent_latency_samples_retention"} {
 		indexes[name] = true
 	}
@@ -378,12 +381,16 @@ func (a *App) finishDatabaseSetup(w http.ResponseWriter, r *http.Request, body O
 	}
 	// 选库记录先落盘；账号创建失败后重试仍指向同一数据库。
 	// Persist the selection first so retries after account-creation failure use the same database.
-	if candidate != a.store {
-		old := a.store
-		a.store = candidate
-		_ = old.Close()
-	}
+	a.storeLock.Lock()
+	old := a.store
+	a.store = candidate
 	a.config.DatabaseURL = target
+	a.storeLock.Unlock()
+	if old != candidate {
+		if err := old.Close(); err != nil {
+			slog.Error("close previous setup database", "error", err)
+		}
+	}
 	secret := token(32)
 	settings, err := a.settings(ctx)
 	if err != nil {
@@ -391,7 +398,7 @@ func (a *App) finishDatabaseSetup(w http.ResponseWriter, r *http.Request, body O
 	}
 	age := int(number(settings["security.sessionTtlDays"])) * 86400
 	expires := time.Now().Unix() + int64(age)
-	err = a.store.mutate(ctx, func(tx *transaction) error {
+	err = a.store.mutateDomain(ctx, domainAccounts, func(tx *transaction) error {
 		users, err := tx.list("user")
 		if err != nil {
 			return err

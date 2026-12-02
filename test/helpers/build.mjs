@@ -44,12 +44,14 @@ const stubWorkersModules = {
   },
 };
 
-await build({
+const result = await build({
   entryPoints: [entry],
-  outfile,
+  ...(outfile === '--run' ? { write: false } : { outfile }),
   bundle: true,
   platform: 'node',
   format: 'esm',
   logLevel: 'error',
   plugins: [stubWorkersModules],
 });
+
+if (outfile === '--run') await import('data:text/javascript;base64,' + Buffer.from(result.outputFiles[0].text).toString('base64'));

@@ -245,11 +245,11 @@ func aiGuard(tx *transaction, model, channel Object, owner string) error {
 	if leaseOwner != owner || expires <= time.Now().Unix() {
 		return failure("ai_lease_lost", 409)
 	}
-	current, err := tx.get("ai_model", str(model, "id"))
+	current, err := tx.getForUpdate("ai_model", str(model, "id"))
 	if err != nil {
 		return err
 	}
-	parent, err := tx.get("ai_channel", str(channel, "id"))
+	parent, err := tx.getForUpdate("ai_channel", str(channel, "id"))
 	if err != nil {
 		return err
 	}

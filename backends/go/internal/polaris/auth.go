@@ -203,7 +203,7 @@ func (a *App) authRoutes() {
 		window := int64(number(settings["security.loginWindowSec"]))
 		max := int64(number(settings["security.loginMaxAttempts"]))
 		locked := false
-		e = a.store.mutate(r.Context(), func(t *transaction) error {
+		e = a.store.mutateDomain(r.Context(), domainAccounts, func(t *transaction) error {
 			for _, key := range keys {
 				limit, e := t.get("login_limit", key)
 				if e != nil {
@@ -247,7 +247,7 @@ func (a *App) authRoutes() {
 		if !verifyPassword(password, stored) || u == nil {
 			return failure("invalid_credentials", 401)
 		}
-		if e = a.store.mutate(r.Context(), func(t *transaction) error {
+		if e = a.store.mutateDomain(r.Context(), domainAccounts, func(t *transaction) error {
 			for _, key := range keys {
 				if e := t.remove("login_limit", key); e != nil {
 					return e
@@ -266,7 +266,7 @@ func (a *App) authRoutes() {
 	})
 	a.route("POST /api/auth/logout", true, func(w http.ResponseWriter, r *http.Request) error {
 		if c, e := r.Cookie("polaris_session"); e == nil {
-			if e = a.store.mutate(r.Context(), func(t *transaction) error { return t.remove("session", digest(c.Value)) }); e != nil {
+			if e = a.store.mutateDomain(r.Context(), domainAccounts, func(t *transaction) error { return t.remove("session", digest(c.Value)) }); e != nil {
 				return e
 			}
 		}
@@ -306,7 +306,7 @@ func (a *App) authRoutes() {
 		if !verifyPassword(str(b, "current"), str(u, "password_hash")) {
 			return failure("invalid_credentials", 401)
 		}
-		e = a.store.mutate(r.Context(), func(t *transaction) error {
+		e = a.store.mutateDomain(r.Context(), domainAccounts, func(t *transaction) error {
 			stored, e := t.get("user", str(u, "id"))
 			if e != nil {
 				return e
@@ -386,7 +386,7 @@ func (a *App) avatar(w http.ResponseWriter, r *http.Request) error {
 		}
 	}
 	if r.Method == "DELETE" {
-		if e = a.store.mutate(r.Context(), func(t *transaction) error { return t.remove("avatar", id) }); e != nil {
+		if e = a.store.mutateDomain(r.Context(), domainAccounts, func(t *transaction) error { return t.remove("avatar", id) }); e != nil {
 			return e
 		}
 		o = nil

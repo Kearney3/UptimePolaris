@@ -3,7 +3,6 @@ package polaris
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"math"
 	"net/http"
 	"regexp"
@@ -220,7 +219,7 @@ func (a *App) dispatchFrame(ctx context.Context, agent, frame Object) (Object, e
 		return ack, nil
 	}
 	err := a.store.mutate(ctx, func(t *transaction) error {
-		current, e := t.get("agent", str(agent, "id"))
+		current, e := t.getForUpdate("agent", str(agent, "id"))
 		if e != nil {
 			return e
 		}
@@ -259,76 +258,60 @@ func (a *App) dispatchFrame(ctx context.Context, agent, frame Object) (Object, e
 			if e = t.put("agent", str(agent, "id"), current); e != nil {
 				return e
 			}
-		} else {
-			if live["reported_at"] != nil && observed <= integer(live, "reported_at") {
-				ack["ignored"] = true
-				return nil
-			}
-			traffic, e := t.get("agent_traffic", str(agent, "id"))
-			if e != nil {
+			live["updated_at"] = now
+			return t.put("machine", str(agent, "id"), live)
+		}
+
+		wroteHistory, e := t.saveAgentSummaries(str(agent, "id"), array(p["summaries"]), observed, now)
+		if e != nil {
+			return e
+		}
+		if live["reported_at"] != nil && observed <= integer(live, "reported_at") {
+			ack["ignored"] = !wroteHistory
+			return nil
+		}
+		traffic, e := t.get("agent_traffic", str(agent, "id"))
+		if e != nil {
+			return e
+		}
+		network := object(p["network"])
+		traffic = advanceTraffic(traffic, observed, number(network["totalUp"]), number(network["totalDown"]), integer(hostConfig(current), "traffic_reset_day"))
+		if hostNumeric(network["totalUp"], 0, math.MaxFloat64, true) && hostNumeric(network["totalDown"], 0, math.MaxFloat64, true) {
+			if e = t.put("agent_traffic", str(agent, "id"), traffic); e != nil {
 				return e
 			}
-			network := object(p["network"])
-			traffic = advanceTraffic(traffic, observed, number(network["totalUp"]), number(network["totalDown"]), integer(hostConfig(current), "traffic_reset_day"))
-			if hostNumeric(network["totalUp"], 0, math.MaxFloat64, true) && hostNumeric(network["totalDown"], 0, math.MaxFloat64, true) {
-				if e = t.put("agent_traffic", str(agent, "id"), traffic); e != nil {
-					return e
-				}
+		}
+		for key, fields := range map[string]map[string]string{"cpu": {"usage": "cpu_usage"}, "ram": {"used": "mem_used", "total": "mem_total"}, "swap": {"used": "swap_used", "total": "swap_total"}, "load": {"load1": "load_1", "load5": "load_5", "load15": "load_15"}, "disk": {"used": "disk_used", "total": "disk_total"}, "network": {"up": "net_up_rate", "down": "net_down_rate", "totalUp": "net_up_total", "totalDown": "net_down_total"}, "connections": {"tcp": "connections_tcp", "udp": "connections_udp"}} {
+			values := object(p[key])
+			for source, dest := range fields {
+				live[dest] = values[source]
 			}
-			for key, fields := range map[string]map[string]string{"cpu": {"usage": "cpu_usage"}, "ram": {"used": "mem_used", "total": "mem_total"}, "swap": {"used": "swap_used", "total": "swap_total"}, "load": {"load1": "load_1", "load5": "load_5", "load15": "load_15"}, "disk": {"used": "disk_used", "total": "disk_total"}, "network": {"up": "net_up_rate", "down": "net_down_rate", "totalUp": "net_up_total", "totalDown": "net_down_total"}, "connections": {"tcp": "connections_tcp", "udp": "connections_udp"}} {
-				values := object(p[key])
-				for source, dest := range fields {
-					live[dest] = values[source]
-				}
-			}
-			live["uptime"] = p["uptime"]
-			live["process_count"] = p["process"]
-			live["message"] = p["message"]
-			live["interfaces"], _ = normalizedMetricRows(p["interfaces"], []string{"up_rate", "down_rate", "total_up_bytes", "total_down_bytes"})
-			live["mounts"], _ = normalizedMetricRows(p["mounts"], []string{"total_bytes", "used_bytes", "free_bytes", "used_percent"})
-			live["interfaces_json"] = nil
-			live["mounts_json"] = nil
-			if live["interfaces"] != nil {
-				live["interfaces_json"] = encode(live["interfaces"])
-			}
-			if live["mounts"] != nil {
-				live["mounts_json"] = encode(live["mounts"])
-			}
-			live["reported_at"] = observed
-			if p["gpus"] != nil {
-				gpus, _ := normalizedGPUs(p["gpus"])
-				live["gpus_json"] = encode(gpus)
-			}
-			if p["sensors"] != nil {
-				sensors, _ := normalizedSensors(p["sensors"])
-				live["sensors_json"] = encode(sensors)
-			}
-			if p["containers"] != nil {
-				containers, _ := normalizedContainers(p["containers"])
-				live["containers_json"] = encode(containers)
-			}
-			for _, v := range array(p["summaries"]) {
-				summary := object(v)
-				ts := integer(summary, "bucket_ts")
-				if !validSummary(summary) || ts%60 != 0 || ts < now-86400 || ts > observed || ts > now+300 || number(summary["duration_sec"]) > 3600 || number(summary["duration_sec"]) < 0 || integer(summary, "sample_count") < 1 {
-					continue
-				}
-				id := fmt.Sprintf("%s:%d", str(agent, "id"), ts)
-				existing, e := t.get("machine_history", id)
-				if e != nil {
-					return e
-				}
-				if existing != nil {
-					continue
-				}
-				summary = clone(summary)
-				summary["id"] = id
-				summary["agent_id"] = agent["id"]
-				summary["quality"] = "aggregate"
-				if e = t.put("machine_history", id, summary); e != nil {
-					return e
-				}
-			}
+		}
+		live["uptime"] = p["uptime"]
+		live["process_count"] = p["process"]
+		live["message"] = p["message"]
+		live["interfaces"], _ = normalizedMetricRows(p["interfaces"], []string{"up_rate", "down_rate", "total_up_bytes", "total_down_bytes"})
+		live["mounts"], _ = normalizedMetricRows(p["mounts"], []string{"total_bytes", "used_bytes", "free_bytes", "used_percent"})
+		live["interfaces_json"] = nil
+		live["mounts_json"] = nil
+		if live["interfaces"] != nil {
+			live["interfaces_json"] = encode(live["interfaces"])
+		}
+		if live["mounts"] != nil {
+			live["mounts_json"] = encode(live["mounts"])
+		}
+		live["reported_at"] = observed
+		if p["gpus"] != nil {
+			gpus, _ := normalizedGPUs(p["gpus"])
+			live["gpus_json"] = encode(gpus)
+		}
+		if p["sensors"] != nil {
+			sensors, _ := normalizedSensors(p["sensors"])
+			live["sensors_json"] = encode(sensors)
+		}
+		if p["containers"] != nil {
+			containers, _ := normalizedContainers(p["containers"])
+			live["containers_json"] = encode(containers)
 		}
 		live["updated_at"] = now
 		return t.put("machine", str(agent, "id"), live)
@@ -481,7 +464,7 @@ func (a *App) agentConfigExchange(w http.ResponseWriter, r *http.Request) error 
 		return failure("agent_config_invalid", 400)
 	}
 	var result Object
-	e = a.store.mutate(r.Context(), func(t *transaction) error {
+	e = a.store.mutateDomain(r.Context(), domainInventory, func(t *transaction) error {
 		id := str(agent, "id")
 		row, e := t.get("runtime_config", id)
 		if e != nil {

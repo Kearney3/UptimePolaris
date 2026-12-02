@@ -47,7 +47,7 @@ import {
   prepareAvailabilityDayWrites,
   prepareHeartbeatWrites,
 } from '../monitor/store';
-import { commitMonitorWrites, MonitorChanged } from '../monitor/writes';
+import { commitMonitorWrites, liveSnapshotGuard, lockLiveSnapshots, MonitorChanged } from '../monitor/writes';
 import { prepareNotificationOutbox, retryPending } from '../notification/dispatch';
 import type { NotifyEvent } from '../notification/message';
 import { monitorNotificationIds } from '../../../../../shared/notification-routing';
@@ -332,7 +332,10 @@ export async function runClaimedTick(env: Env, now: number, tickOwner: string, e
     const agentAlertEvents = agentAlerts.map(agentAlertEvent);
     const alertEvents = applyMaintenanceToAlerts(monitors, live, next, agentAlertEvents, maintenance.suppressed, now, await loadMonitorAlertDependencies(env, monitors));
     const outbox = await prepareNotificationOutbox(env, alertEvents, Math.floor(Date.now() / 1000));
+    for (const entry of Object.values(next)) entry.revision = crypto.randomUUID();
+    const snapshotIds = Object.keys(next);
     const writes = [
+      ...(db.type === 'd1' ? [liveSnapshotGuard(live, snapshotIds, now)] : []),
       { sql: liveStateSQL[db.type].merge, params: ['all', JSON.stringify(next), Math.floor(Date.now() / 1000)] },
       ...await prepareAvailabilityDayWrites(env, completedDays, Math.floor(Date.now() / 1000)),
       ...await prepareHeartbeatWrites(env, ring, live),
@@ -342,7 +345,7 @@ export async function runClaimedTick(env: Env, now: number, tickOwner: string, e
       })),
       ...outbox,
     ];
-    await commitTickWrites(getDB(env), tickOwner, Math.floor(Date.now() / 1000), writes, monitors);
+    await commitTickWrites(getDB(env), tickOwner, Math.floor(Date.now() / 1000), writes, monitors, [tx => lockLiveSnapshots(tx, live, snapshotIds)]);
     invalidateLive();
     if (alertEvents.length&&!options.deferNotifications) await retryPending(env, Math.floor(Date.now() / 1000), externalBudget, 10);
     console.log(JSON.stringify({
@@ -552,7 +555,10 @@ export async function runClaimedTick(env: Env, now: number, tickOwner: string, e
   const db = getDB(env);
   const alertEvents = applyMaintenanceToAlerts(monitors, live, next, notifyEvents, maintenance.suppressed, nowSec, await loadMonitorAlertDependencies(env, monitors));
   const outbox = await prepareNotificationOutbox(env, alertEvents, nowSec);
+  for (const entry of Object.values(next)) entry.revision = crypto.randomUUID();
+  const snapshotIds = Object.keys(next);
   const commitWrites = [
+    ...(db.type === 'd1' ? [liveSnapshotGuard(live, snapshotIds, nowSec)] : []),
     { sql: liveStateSQL[db.type].merge, params: ['all', JSON.stringify(next), nowSec] },
     ...await prepareAvailabilityDayWrites(env, completedDays, nowSec),
     ...await prepareHeartbeatWrites(env, ring, live),
@@ -577,8 +583,8 @@ export async function runClaimedTick(env: Env, now: number, tickOwner: string, e
   } else {
     writeHeartbeatBatch(env, historyPoints, nowSec);
   }};
-  if(options.batch){options.batch.writes.push(...commitWrites);options.batch.monitors.push(...monitors);options.batch.afterCommit.push(publish);return;}
-  await commitTickWrites(getDB(env), tickOwner, Math.floor(Date.now() / 1000), commitWrites, monitors);
+  if(options.batch){options.batch.writes.push(...commitWrites);options.batch.checks.push(tx => lockLiveSnapshots(tx, live, snapshotIds));options.batch.monitors.push(...monitors);options.batch.afterCommit.push(publish);return;}
+  await commitTickWrites(getDB(env), tickOwner, Math.floor(Date.now() / 1000), commitWrites, monitors, [tx => lockLiveSnapshots(tx, live, snapshotIds)]);
   publish();
 
   /** Send eligible outbox notifications after live state, history and transitions commit together. / 实时状态、历史和状态变化一起提交后，发送符合条件的发件箱通知。 */
@@ -643,11 +649,12 @@ async function runMonitorCheckSnapshot(env: Env, monitor: Monitor): Promise<Moni
   if (monitor.type === 'agent') return { status: 'refused', reason: 'agent' };
   if (multiProbeOptions(monitor) || monitorProbeSource(monitor).type === 'agent') return { status: 'refused', reason: 'agent_source' };
 
+  const live = await loadLiveFresh(env);
   const budget = new ExternalRequestBudget();
   let primary: CheckResult;
   let addons: { ssl?: AddonReading; domain?: AddonReading; dns?: DnsAddonReading };
   try {
-    const previousSsl = monitor.check_ssl ? (await loadLiveFresh(env))[monitor.id]?.ssl : undefined;
+    const previousSsl = monitor.check_ssl ? live[monitor.id]?.ssl : undefined;
     /** Primary and add-ons share one settings snapshot; keep add-on failure isolated. / 主检查与附加检查共用设置快照；附加失败单独处理。 */
     [primary, addons] = await Promise.all([
       runCheck(monitor, budget),
@@ -672,7 +679,6 @@ async function runMonitorCheckSnapshot(env: Env, monitor: Monitor): Promise<Moni
      * 检查器抛错：保留上次状态并累加 fails，与 tick 路径一致。
      */
     const nowSec = Math.floor(Date.now() / 1000);
-    const live = await loadLiveFresh(env);
     const prev = live[monitor.id];
     const maintenance = await alertsSuppressed(env, new Date(nowSec * 1000));
     const maxRetries = (await readAll(env)).values['monitor.defaultRetries'] as number;
@@ -686,7 +692,7 @@ async function runMonitorCheckSnapshot(env: Env, monitor: Monitor): Promise<Moni
       code: prev?.code ?? 0,
       msg: `${CHECK_INCOMPLETE_PREFIX}: ${detail}`.slice(0, 512),
     };
-    const preserved = preserveAvailability(entry, prev);
+    const preserved = { ...preserveAvailability(entry, prev), revision: crypto.randomUUID() };
     const eventWrites = transitionWrites(env, monitor, prev, preserved, {}, nowSec, maxRetries);
     const alertEvents = eventWrites.notify;
     const queueable = applyMaintenanceToAlerts([monitor], live, { [monitor.id]: preserved }, alertEvents, maintenance.suppressed, nowSec, await loadMonitorAlertDependencies(env, [monitor]));
@@ -696,7 +702,7 @@ async function runMonitorCheckSnapshot(env: Env, monitor: Monitor): Promise<Moni
       { sql: liveStateSQL[db.type].merge, params: ['all', JSON.stringify({ [monitor.id]: preserved }), nowSec] },
       ...eventWrites.rows,
       ...outbox,
-    ]);
+    ], live);
     invalidateLive();
     if (queueable.length) await retryPending(env, nowSec, budget, 10);
     return {
@@ -712,14 +718,12 @@ async function runMonitorCheckSnapshot(env: Env, monitor: Monitor): Promise<Moni
   if (isWorkerCapacityError(primary.message)) return { status: 'budget_exhausted' };
 
   const nowSec = Math.floor(Date.now() / 1000);
-  /** Read after the probe so a concurrent tick cannot cost a minute of availability. / 探测后读取，避免并发 tick 丢失一分钟可用率。 */
-  const live = await loadLiveFresh(env);
   const prev = live[monitor.id];
   const maintenance = await alertsSuppressed(env, new Date(nowSec * 1000));
   const maxRetries = (await readAll(env)).values['monitor.defaultRetries'] as number;
 
   const { entry, heartbeat } = buildReading(primary, addons, prev, nowSec, monitorAlertPolicy(monitor, maxRetries));
-  const preserved = preserveAvailability(entry, prev);
+  const preserved = { ...preserveAvailability(entry, prev), revision: crypto.randomUUID() };
   const ring = new Map([[monitor.id, heartbeat]]);
   const completedDays = recordAvailability({ [monitor.id]: preserved }, ring);
   const eventWrites = transitionWrites(env, monitor, prev, preserved, addons, nowSec, maxRetries);
@@ -733,7 +737,7 @@ async function runMonitorCheckSnapshot(env: Env, monitor: Monitor): Promise<Moni
     ...await prepareHeartbeatWrites(env, ring, live),
     ...eventWrites.rows,
     ...outbox,
-  ]);
+  ], live);
   invalidateLive();
   try {
     writeHeartbeat(env, {

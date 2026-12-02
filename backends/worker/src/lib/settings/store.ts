@@ -1,8 +1,9 @@
-/** Runtime defaults and validation for the KV settings object; deployment bindings and secrets remain in Worker configuration. / KV 设置对象的运行时默认值和验证；部署绑定与密钥仍留在 Worker 配置中。 */
+/** SQL-backed runtime settings; deployment bindings and secrets remain in Worker configuration. / SQL 运行时设置；部署绑定与密钥仍留在 Worker 配置中。 */
 
 import type { Env } from '../../types';
 import { PROJECT_NAME } from '../../../../../shared/project';
-import { deploymentEnv } from '../db/setup-control';
+import { databaseIdentity, deploymentEnv } from '../db/setup-control';
+import { getDB } from '../db/factory';
 
 /** Every setting this build understands, with its default and validator. / 此构建认识的所有设置及其默认值和验证器。 */
 export interface SettingSpec<T> {
@@ -104,55 +105,40 @@ export type SettingValue<K extends SettingKey> = (typeof SPECS)[K]['default'];
 
 export const SETTING_KEYS = Object.keys(SPECS) as SettingKey[];
 
-/**
- * One JSON object holds every override, so a write is one read-modify-write and a read is one
- * `get` per cache miss. `database` in the same namespace belongs to the setup selection.
- * 单个 JSON 对象保存全部覆盖值：一次读取一次 get，一次写入一次读改写；同命名空间的
- * `database` 键属于初始化选库记录。
- */
-const SETTINGS_KEY = 'settings';
-
-interface StoredSettings {
-  [key: string]: unknown;
-}
-
-// Writes invalidate this isolate; other isolates refresh after the TTL.
-// 写入使当前 isolate 的缓存失效；其他 isolate 在 TTL 后刷新。
 const CACHE_TTL_MS = 15_000;
-let cache: { at: number; target: KVNamespace | null; values: Record<SettingKey, unknown>; stored: Set<string> } | null = null;
+let cache: { at: number; target: string | D1Database; values: Record<SettingKey, unknown>; stored: Set<string>; invalid: SettingsSnapshot['invalid'] } | null = null;
 
-// 同一 isolate 内的并发读改写排队执行，避免两个请求互相覆盖。
-// Serialize read-modify-write pairs inside one isolate so concurrent requests do not lose each other's keys.
-let writeChain: Promise<unknown> = Promise.resolve();
-function serializeWrite<T>(work: () => Promise<T>): Promise<T> {
-  const next = writeChain.then(work, work);
-  writeChain = next.catch(() => {});
-  return next;
-}
+type StoredSettings = Record<string, unknown>;
 
-function settingsNamespace(env: Env): KVNamespace | null {
-  return deploymentEnv(env).CONFIG ?? null;
-}
-
-/** Missing namespace means no overrides; a malformed stored object is a read failure, not defaults. / 未绑定命名空间视为没有覆盖值；存储对象格式错误是读取故障，不是默认值。 */
-async function loadStored(namespace: KVNamespace | null): Promise<StoredSettings> {
-  if (!namespace) return {};
-  const value = await namespace.get(SETTINGS_KEY, 'json');
-  if (value === null) return {};
+function parseStored(json: string): StoredSettings {
+  const value: unknown = JSON.parse(json);
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('settings_unavailable');
   return value as StoredSettings;
 }
 
+async function loadStored(env: Env): Promise<{ values: StoredSettings; revision: string }> {
+  const row = await getDB(env).queryOne<{ json: string; revision: string }>("SELECT json,revision FROM runtime_settings WHERE id='main'");
+  if (!row) throw new Error('settings_unavailable');
+  return { values: parseStored(row.json), revision: row.revision };
+}
+
+export class SettingsConflict extends Error {}
+
 async function mutateStored(env: Env, mutate: (stored: StoredSettings) => boolean): Promise<void> {
-  const namespace = settingsNamespace(env);
-  if (!namespace) throw new Error('settings_unavailable');
-  await serializeWrite(async () => {
-    const stored = await loadStored(namespace);
-    if (!mutate(stored)) return;
-    if (Object.keys(stored).length === 0) await namespace.delete(SETTINGS_KEY);
-    else await namespace.put(SETTINGS_KEY, JSON.stringify(stored));
-  });
+  const db = getDB(env);
+  const previous = await loadStored(env);
+  if (!mutate(previous.values)) return;
+  const result = await db.execute(db.type === 'postgres'
+    ? "UPDATE runtime_settings SET json=$1,revision=$2 WHERE id='main' AND revision=$3"
+    : "UPDATE runtime_settings SET json=?,revision=? WHERE id='main' AND revision=?",
+    [JSON.stringify(previous.values), crypto.randomUUID(), previous.revision]);
+  if (result.rowsAffected !== 1) throw new SettingsConflict('revision_conflict');
   resetSettingsCache();
+  const namespace = deploymentEnv(env).CONFIG;
+  if (namespace) {
+    try { await namespace.delete('settings'); }
+    catch (error) { console.error(JSON.stringify({ event: 'settings_cache_invalidation_failed', err: String(error) })); }
+  }
 }
 
 /** Test hook: drop the cache so a suite can assert a value it just wrote. / 测试钩子：清除缓存，使测试可断言刚写入的值。 */
@@ -171,15 +157,15 @@ export interface SettingsSnapshot {
 
 export async function readAll(env: Env, fresh = false): Promise<SettingsSnapshot> {
   const now = Date.now();
-  const namespace = settingsNamespace(env);
-  if (!fresh && cache && cache.target === namespace && now - cache.at < CACHE_TTL_MS) {
-    return { values: cache.values as Record<SettingKey, unknown>, invalid: [], stored: [...cache.stored] };
+  const target = databaseIdentity(env);
+  if (!fresh && cache && cache.target === target && now - cache.at < CACHE_TTL_MS) {
+    return { values: cache.values as Record<SettingKey, unknown>, invalid: cache.invalid, stored: [...cache.stored] };
   }
 
   const values = {} as Record<SettingKey, unknown>;
   for (const key of SETTING_KEYS) values[key] = SPECS[key].default;
 
-  const stored = await loadStored(namespace);
+  const { values: stored } = await loadStored(env);
   const invalid: Array<{ key: string; reason: string }> = [];
   for (const [key, value] of Object.entries(stored)) {
     if (!Object.hasOwn(SPECS, key)) {
@@ -195,7 +181,7 @@ export async function readAll(env: Env, fresh = false): Promise<SettingsSnapshot
     values[key as SettingKey] = accepted;
   }
 
-  cache = { at: now, target: namespace, values, stored: new Set(Object.keys(stored)) };
+  cache = { at: now, target, values, invalid, stored: new Set(Object.keys(stored)) };
   return { values, invalid, stored: [...cache.stored] };
 }
 

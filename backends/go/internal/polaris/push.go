@@ -92,7 +92,7 @@ func (a *App) publicPush(w http.ResponseWriter, r *http.Request) error {
 		message = text
 	}
 	err = a.store.mutate(r.Context(), func(t *transaction) error {
-		current, err := t.get("monitor", id)
+		current, err := t.getForUpdate("monitor", id)
 		if err != nil {
 			return err
 		}

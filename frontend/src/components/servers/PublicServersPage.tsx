@@ -4,6 +4,7 @@ import { Footer } from '@/components/status-page/Footer';
 import { ThemeSwitch } from '@/components/ui/ThemeSwitch';
 import { useLocale } from '@/i18n/IntlProvider';
 import { LocaleSwitch } from '@/i18n/LocaleSwitch';
+import { resolveSiteIconUrl } from '@/lib/icon-proxy';
 import { PROJECT_NAME } from '@/lib/project';
 import { RouteError } from '@/routes/RouteStates';
 import clsx from 'clsx';
@@ -107,6 +108,13 @@ export function PublicServersPage({ config, configError, configRefreshing, onRef
   useEffect(() => {
     document.title = current && id ? `${current.name} · ${siteTitle}` : compare.length ? `${t('compareTitle', { n: compare.length })} · ${siteTitle}` : siteTitle;
   }, [current, id, compare.length, siteTitle, t]);
+
+  useEffect(() => {
+    const link = document.querySelector<HTMLLinkElement>('link[rel="icon"]');
+    if (!link) return;
+    const href = resolveSiteIconUrl({ icon: config.siteMeta.icon });
+    if (link.getAttribute('href') !== href) link.setAttribute('href', href);
+  }, [config.siteMeta.icon]);
   const compareParam = params.get('compare');
   useEffect(() => {
     setSelection(previous => {

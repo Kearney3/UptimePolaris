@@ -19,7 +19,7 @@ const db = await mf.getD1Database('DB');
 const admin = postgres(`postgres://postgres@127.0.0.1:${port}/postgres`, { max: 1 });
 const ctx = { waitUntil() {} };
 const config = name => ({ DATABASE_TYPE: 'postgres', DATABASE_URL: `postgres://postgres@127.0.0.1:${port}/${name}?sslmode=disable`,
-  ADMIN_TOKEN: 'fixture-setup-credential', PBKDF2_ITERATIONS: '3000', UPTIME: { writeDataPoint() {} } });
+  ADMIN_TOKEN: 'fixture-setup-credential', PBKDF2_ITERATIONS: '5000', UPTIME: { writeDataPoint() {} } });
 async function request(env, path, body, cookie) {
   const headers = new Headers();
   if (body) headers.set('content-type', 'application/json');
@@ -89,7 +89,7 @@ async function pageConfiguration() {
   const store = await mf.getKVNamespace('CONFIG');
   let writes = 0;
   const kv = { get: (...args) => store.get(...args), put: async (...args) => { writes++; return store.put(...args); } };
-  const env = { ADMIN_TOKEN: 'fixture-setup-credential', PBKDF2_ITERATIONS: '3000', UPTIME: { writeDataPoint() {} }, CONFIG: kv };
+  const env = { ADMIN_TOKEN: 'fixture-setup-credential', PBKDF2_ITERATIONS: '5000', UPTIME: { writeDataPoint() {} }, CONFIG: kv };
   const credential = env.ADMIN_TOKEN;
   const target = name => ({ type: 'postgres', url: `postgresql://fixture:private-password@db.fixture.test/${name}?sslmode=require` });
   const session = await request(env, '/api/auth/session');

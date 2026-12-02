@@ -2,7 +2,8 @@ import { dualStack } from '../../../../../shared/host-monitor';
 import { hostSQL, trafficWrite } from './host-monitor';
 import type { Agent, Env } from '../../types';
 import { getDB, withDBScope } from '../db/factory';
-import { writeAgentHistory } from './history';
+import { agentSummaryWrites, writeAgentHistory } from './history';
+import type { DBAdapter } from '../db/adapter';
 import { agentLiveSQL } from '../db/sql/agent';
 import { visibilityRevisionWrite } from '../public/cache';
 import { asBasicReportParams, asReportParams, type AgentRpcFrame } from './protocol';
@@ -62,24 +63,44 @@ export async function dispatchRpc(
   }
 }
 
+async function withAgentWrite<T>(
+  env: Env,
+  agentId: string,
+  write: (db: DBAdapter) => Promise<T>,
+): Promise<T | null> {
+  return withDBScope(env, async scopedEnv => {
+    const db = getDB(scopedEnv);
+    if (db.type === 'd1') return write(db);
+    return db.transaction(async tx => {
+      const agent = await tx.queryOne<{ active: number }>('SELECT active FROM agents WHERE id=$1 FOR UPDATE', [agentId]);
+      return agent?.active === 1 ? write(tx) : null;
+    });
+  });
+}
+
+async function writeBatch(db: DBAdapter, statements: { sql: string; params: unknown[] }[]): Promise<number[]> {
+  if (db.type === 'd1') return db.commit(statements);
+  const counts: number[] = [];
+  for (const { sql, params } of statements) counts.push((await db.execute(sql, params)).rowsAffected);
+  return counts;
+}
+
 async function handleBasicReport(
   env: Env,
   monitorId: string,
   p: import('./protocol').BasicReportParams,
 ): Promise<boolean> {
-  return withDBScope(env, (scopedEnv) => persistBasicReport(scopedEnv, monitorId, p));
+  return (await withAgentWrite(env, monitorId, db => persistBasicReport(db, monitorId, p))) === true;
 }
 
 async function persistBasicReport(
-  env: Env,
+  db: DBAdapter,
   monitorId: string,
   p: import('./protocol').BasicReportParams,
 ): Promise<boolean> {
   const now = Math.floor(Date.now() / 1000);
-  const db = getDB(env);
-  if (!(await db.queryOne<{ active: number }>(agentLiveSQL[db.type].isActive, [monitorId]))?.active) return false;
   const flags = dualStack(p as unknown as Record<string, unknown>);
-  await db.commit([{ sql: agentLiveSQL[db.type].upsertStatic, params: [
+  const [applied] = await writeBatch(db, [{ sql: agentLiveSQL[db.type].upsertStatic, params: [
     monitorId,
     p.os,
     p.arch,
@@ -96,43 +117,41 @@ async function persistBasicReport(
     p.report_interval_secs,
     JSON.stringify(p.capabilities),
     now,
-  ] }, { sql: hostSQL(db, 'UPDATE agents SET has_ipv4=?,has_ipv6=? WHERE id=?'), params: [Number(flags.has_ipv4), Number(flags.has_ipv6), monitorId] }]);
-  return true;
+    ...(db.type === 'd1' ? [monitorId] : []),
+  ] }, { sql: hostSQL(db, 'UPDATE agents SET has_ipv4=?,has_ipv6=? WHERE id=? AND active=1'), params: [Number(flags.has_ipv4), Number(flags.has_ipv6), monitorId] }]);
+  return applied > 0;
 }
 
 async function handleReport(
   env: Env,
-  monitorId: string,
+  agentId: string,
   p: import('./protocol').ReportParams,
 ): Promise<boolean> {
-  return withDBScope(env, (scopedEnv) => persistReport(scopedEnv, monitorId, p));
+  const result = await withAgentWrite(env, agentId, db => persistReport(db, agentId, p));
+  if (!result || (!result.advanced && result.inserted.length === 0)) return false;
+  writeAgentHistory(env, agentId, p, result.advanced, result.inserted);
+  return true;
 }
 
 async function persistReport(
-  env: Env,
-  monitorId: string,
+  db: DBAdapter,
+  agentId: string,
   p: import('./protocol').ReportParams,
-): Promise<boolean> {
+) {
   const now = Math.floor(Date.now() / 1000);
-  const db = getDB(env);
   const previous = await db.queryOne<{ active: number; reported_at: number | null }>(
-    `SELECT a.active,ml.reported_at FROM agents a LEFT JOIN machine_live ml ON ml.agent_id=a.id WHERE a.id=${db.type === 'postgres' ? '$1' : '?'}`, [monitorId]);
-  if (!previous?.active) return false;
+    hostSQL(db, 'SELECT a.active,ml.reported_at FROM agents a LEFT JOIN machine_live ml ON ml.agent_id=a.id WHERE a.id=?'), [agentId]);
+  if (!previous?.active) return null;
   const observedAt = p.observed_at;
-  if (!Number.isInteger(observedAt) || observedAt < now - 86_400 || observedAt > now + 300) return false;
-  /**
-   * Per-NIC / per-mount snapshots land as TEXT JSON. The guard already
-   * narrowed them to a valid array or null; JSON.stringify(null) is the
-   * string "null", and we want a genuine NULL in the column instead, so
-   * the ternary short-circuits on null rather than letting String(...) run.
-   * 网卡和挂载点快照作为 TEXT JSON 存储。前面的检查已将其收窄为有效数组或 null；
-   * JSON.stringify(null) 会产生字符串 "null"，而此处需要真正的 SQL NULL，
-   * 所以三元表达式在 null 时短路，不执行 String(...)。
-   */
+  const history = agentSummaryWrites(db.type, agentId, p, now);
+  if (previous.reported_at !== null && observedAt <= previous.reported_at) {
+    const counts = await writeBatch(db, history);
+    return { advanced: false, inserted: history.filter((_, i) => counts[i] > 0).map(write => write.row) };
+  }
   const interfacesJson = p.interfaces == null ? null : JSON.stringify(p.interfaces);
   const mountsJson = p.mounts == null ? null : JSON.stringify(p.mounts);
   const write = { sql: agentLiveSQL[db.type].upsertDynamic, params: [
-    monitorId,
+    agentId,
     p.cpu.usage,
     p.ram.used,
     p.ram.total,
@@ -159,10 +178,13 @@ async function persistReport(
     p.gpus == null ? null : JSON.stringify(p.gpus),
     p.sensors == null ? null : JSON.stringify(p.sensors),
     p.containers == null ? null : JSON.stringify(p.containers),
+    ...(db.type === 'd1' ? [agentId] : []),
   ] };
-  const traffic = await trafficWrite(env, monitorId, observedAt, p.network.totalUp, p.network.totalDown);
-  await db.commit([...traffic, write, ...(previous.reported_at == null ? [visibilityRevisionWrite(now, db.type === 'postgres')] : [])]);
-
-  writeAgentHistory(env, monitorId, p, now);
-  return true;
+  const traffic = await trafficWrite(db, agentId, observedAt, p.network.totalUp, p.network.totalDown);
+  const revision = previous.reported_at === null ? [visibilityRevisionWrite(now, db.type === 'postgres')] : [];
+  const counts = await writeBatch(db, [...traffic, write, ...history, ...revision]);
+  return {
+    advanced: counts[traffic.length] > 0,
+    inserted: history.filter((_, i) => counts[traffic.length + 1 + i] > 0).map(write => write.row),
+  };
 }

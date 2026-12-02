@@ -4,7 +4,9 @@
 import assert from 'node:assert/strict';
 import { build } from 'esbuild';
 import { Miniflare } from 'miniflare';
-import { resolve } from 'node:path';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
+import { mkdtempSync } from 'node:fs';
 
 const source = `
 import app from './backends/worker/src/index.ts';
@@ -46,7 +48,7 @@ const bundle = await build({ stdin: { contents: source, resolveDir: process.cwd(
 
 function worker(persist, name = crypto.randomUUID()) {
   return new Miniflare({ modules: true, script: bundle.outputFiles[0].text, compatibilityDate: '2025-01-01',
-    compatibilityFlags: ['nodejs_compat'], bindings: { ADMIN_TOKEN: 'fixture-secret', PBKDF2_ITERATIONS: '3000' },
+    compatibilityFlags: ['nodejs_compat'], bindings: { ADMIN_TOKEN: 'fixture-secret', PBKDF2_ITERATIONS: '5000' },
     kvNamespaces: { CONFIG: name + '-config' },
     analyticsEngineDatasets: { UPTIME: { dataset: 'setup_fixture' } }, d1Databases: { DB: name }, ...(persist ? {d1Persist: persist} : {}) });
 }
@@ -123,7 +125,7 @@ try {
     console.log('PASS D1 pending lock and business access gate');
   } finally { await pending.dispose(); }
 
-  const persist = resolve('artifacts/tmp/database-setup-d1-cold');
+  const persist = mkdtempSync(join(tmpdir(), 'polaris-database-setup-'));
   const name = crypto.randomUUID();
   const before = worker(persist, name);
   try {

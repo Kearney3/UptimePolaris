@@ -6,6 +6,10 @@ export function bytesToBase64(bytes: Uint8Array): string {
   return btoa(binary);
 }
 
+export class BodyTooLarge extends Error {}
+
+export const MAX_INGEST_BYTES = 2 * 1024 * 1024;
+
 export async function readBoundedBody(stream: ReadableStream<Uint8Array> | null, maxBytes: number): Promise<Uint8Array<ArrayBuffer>> {
   if (!stream) return new Uint8Array();
   const reader = stream.getReader();
@@ -17,8 +21,9 @@ export async function readBoundedBody(stream: ReadableStream<Uint8Array> | null,
       if (done) break;
       total += value.byteLength;
       if (total > maxBytes) {
-        await reader.cancel();
-        throw new Error(`request body exceeds ${maxBytes} bytes`);
+        try { await reader.cancel(); }
+        catch (error) { console.error(JSON.stringify({ event: 'request_body_cancel_failed', err: String(error) })); }
+        throw new BodyTooLarge(`body exceeds ${maxBytes} bytes`);
       }
       chunks.push(value);
     }

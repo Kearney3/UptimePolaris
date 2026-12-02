@@ -24,7 +24,7 @@ assert.deepEqual(config.compatibility_flags, tomlArray('compatibility_flags'));
 assert.equal(config.name, 'uptime-polaris');
 assert.equal(config.main, 'backends/worker/src/index.ts');
 assert.equal(config.compatibility_date, '2025-01-01');
-assert.deepEqual(config.vars, { PBKDF2_ITERATIONS: '3000' });
+assert.deepEqual(config.vars, { PBKDF2_ITERATIONS: '5000' });
 assert.equal(config.keep_vars, true);
 assert.equal(config.assets.binding, 'ASSETS');
 assert.equal(config.assets.directory, './public');

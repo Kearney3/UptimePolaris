@@ -296,11 +296,11 @@ func (a *App) monitorProbeDetail(ctx context.Context, m Object, now int64, publi
 
 func (a *App) runConsensusRound(ctx context.Context, m Object, now int64) error {
 	owner := token(12)
-	claimed, err := a.store.claim(ctx, "monitor:"+str(m, "id"), owner, now, integer(m, "timeout_ms")/1000+30, false)
+	claimed, err := a.store.claim(ctx, "monitor:"+str(m, "id"), owner, time.Now().Unix(), integer(m, "timeout_ms")/1000+30, false)
 	if err != nil || !claimed {
 		return err
 	}
-	defer a.store.release(context.Background(), "monitor:"+str(m, "id"), owner, now+1)
+	defer a.releaseMonitorLease(str(m, "id"), owner, now+1)
 	interval := integer(m, "interval_sec")
 	slot := now / interval * interval
 	for _, node := range checkNodes(m) {
@@ -333,7 +333,7 @@ func (a *App) runConsensusRound(ctx context.Context, m Object, now int64) error 
 				}
 			}
 			err = a.store.mutate(ctx, func(t *transaction) error {
-				current, e := t.get("monitor", str(m, "id"))
+				current, e := t.getForUpdate("monitor", str(m, "id"))
 				if e != nil {
 					return e
 				}
@@ -403,7 +403,7 @@ func (a *App) runConsensusRound(ctx context.Context, m Object, now int64) error 
 		return nil
 	}
 	snapshot["_consensus"] = Object{"round": round, "version": sourceVersion(m), "latency_ms": consensus["latency_ms"], "available": len(samples) > 0}
-	_, err = a.persistCheck(ctx, snapshot, CheckResult{Status: int(integer(consensus, "status")), LatencyMs: number(consensus["latency_ms"]), Message: message}, Object{}, false)
+	_, err = a.persistCheck(ctx, snapshot, CheckResult{Status: int(integer(consensus, "status")), LatencyMs: number(consensus["latency_ms"]), Message: message}, Object{}, false, owner)
 	return err
 }
 
@@ -414,7 +414,7 @@ func (a *App) enqueueProbeNode(ctx context.Context, m Object, agentID string, sl
 		if err != nil || existing != nil {
 			return err
 		}
-		current, err := t.get("monitor", str(m, "id"))
+		current, err := t.getForUpdate("monitor", str(m, "id"))
 		if err != nil {
 			return err
 		}

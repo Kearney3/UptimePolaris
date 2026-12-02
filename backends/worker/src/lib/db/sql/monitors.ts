@@ -70,8 +70,8 @@ const postgres: MonitorSQL = {
     'SELECT id, name, type, target, group_id, active, interval_sec, timeout_ms FROM monitors WHERE num_id = $1 AND is_public = 1',
   agentByNumId:
     "SELECT id, name, type, target, group_id, active, agent_id FROM monitors WHERE num_id = $1 AND type = 'agent' AND is_public = 1",
-  insert: `INSERT INTO monitors (id,num_id,name,type,target,method,expected_status,keyword,interval_sec,timeout_ms,warn_days,check_ssl,check_domain,check_dns,options_json,push_token,agent_id,is_public,group_id,active,created_at,updated_at)
-    VALUES ($1,(SELECT COALESCE(MAX(num_id),0)+1 FROM monitors),$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,1,$19,$20)`,
+  insert: `INSERT INTO monitors (id,name,type,target,method,expected_status,keyword,interval_sec,timeout_ms,warn_days,check_ssl,check_domain,check_dns,options_json,push_token,agent_id,is_public,group_id,active,created_at,updated_at)
+    VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,1,$19,$20)`,
   update: `UPDATE monitors SET name=COALESCE($1,name), type=$2, target=$3,
     method=COALESCE($4,method), expected_status=COALESCE($5,expected_status), keyword=COALESCE($6,keyword),
     interval_sec=COALESCE($7,interval_sec), timeout_ms=COALESCE($8,timeout_ms), warn_days=COALESCE($9,warn_days),

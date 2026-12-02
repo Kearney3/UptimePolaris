@@ -24,7 +24,7 @@ const db = await mf.getD1Database('DB');
 const originalFetch = globalThis.fetch;
 const originalNow = Date.now;
 try {
-  const env = { DB: db, CONFIG: await mf.getKVNamespace('CONFIG'), UPTIME: { writeDataPoint() {} }, DATABASE_TYPE: 'd1', PBKDF2_ITERATIONS: '3000', ADMIN_TOKEN: 'subscription-test-admin-material', AUTOMATIC_NOTIFICATIONS_DISABLED: 'true' } as unknown as Env;
+  const env = { DB: db, CONFIG: await mf.getKVNamespace('CONFIG'), UPTIME: { writeDataPoint() {} }, DATABASE_TYPE: 'd1', PBKDF2_ITERATIONS: '5000', ADMIN_TOKEN: 'subscription-test-admin-material', AUTOMATIC_NOTIFICATIONS_DISABLED: 'true' } as unknown as Env;
   if (process.env.SUBSCRIPTION_TEST_POSTGRES_URL) { env.DATABASE_TYPE = 'postgres'; env.DATABASE_URL = process.env.SUBSCRIPTION_TEST_POSTGRES_URL; }
   else await bootstrapSchema(env);
   await withDBScope(env, async env => {

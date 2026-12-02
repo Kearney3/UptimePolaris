@@ -71,8 +71,8 @@ func (a *App) taxonomyRoutes() {
 		if e != nil {
 			return e
 		}
-		e = a.store.mutate(r.Context(), func(t *transaction) error {
-			row, e := t.get("agent", r.PathValue("id"))
+		e = a.store.mutateDomain(r.Context(), domainInventory, func(t *transaction) error {
+			row, e := t.getForUpdate("agent", r.PathValue("id"))
 			if e != nil {
 				return e
 			}
@@ -143,7 +143,7 @@ func (a *App) taxonomyWrite(w http.ResponseWriter, r *http.Request, kind string)
 	if created {
 		id = uuid()
 	}
-	e = a.store.mutate(r.Context(), func(t *transaction) error {
+	e = a.store.mutateDomain(r.Context(), domainInventory, func(t *transaction) error {
 		if r.Method == "DELETE" {
 			return removeTaxonomy(t, kind, id)
 		}
@@ -383,7 +383,7 @@ func (a *App) managedGroupWrite(w http.ResponseWriter, r *http.Request) error {
 		return failure("invalid_request", 400)
 	}
 	resultKey := ""
-	e = a.store.mutate(r.Context(), func(t *transaction) error {
+	e = a.store.mutateDomain(r.Context(), domainInventory, func(t *transaction) error {
 		for _, side := range []string{"monitor", "agent"} {
 			idField, kind := "monitorId", "group"
 			if side == "agent" {
@@ -475,9 +475,9 @@ func (a *App) managedGroupMembers(w http.ResponseWriter, r *http.Request) error 
 	if groupID == "" {
 		return failure("invalid_group", 400)
 	}
-	e = a.store.mutate(r.Context(), func(t *transaction) error {
+	e = a.store.mutateDomain(r.Context(), domainInventory, func(t *transaction) error {
 		for _, id := range ids {
-			row, e := t.get(side, id)
+			row, e := t.getForUpdate(side, id)
 			if e != nil {
 				return e
 			}

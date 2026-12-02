@@ -202,7 +202,7 @@ func (a *App) subscriptionRepositoryRoutes() {
 		if !regexp.MustCompile(`^repo-[a-f0-9]{32}$`).MatchString(id) {
 			return failure("invalid_request", 400)
 		}
-		if err := a.store.mutate(r.Context(), func(tx *transaction) error { return tx.remove("subscription_repository", id) }); err != nil {
+		if err := a.store.mutateDomain(r.Context(), domainSubscriptions, func(tx *transaction) error { return tx.remove("subscription_repository", id) }); err != nil {
 			return err
 		}
 		respond(w, 200, Object{"ok": true})

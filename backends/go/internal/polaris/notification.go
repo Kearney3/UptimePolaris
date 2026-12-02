@@ -111,7 +111,10 @@ func (a *App) notificationRoutes() {
 			copy = notificationCopy["en-US"]
 		}
 		event := Object{"monitorName": copy["testName"], "monitorTarget": "https://example.com", "monitorType": "http", "status": 0, "prevStatus": 1, "message": copy["testBody"], "at": time.Now().Unix()}
-		result := a.sendNotification(r.Context(), channel, event)
+		result, err := a.sendNotification(r.Context(), channel, event)
+		if err != nil {
+			return err
+		}
 		respond(w, 200, result)
 		return nil
 	})
@@ -241,8 +244,8 @@ func (a *App) notificationWrite(w http.ResponseWriter, r *http.Request) error {
 			return e
 		}
 	}
-	e = a.store.mutate(r.Context(), func(t *transaction) error {
-		row, e := t.get("notification", id)
+	e = a.store.mutateDomain(r.Context(), domainNotifications, func(t *transaction) error {
+		row, e := t.getForUpdate("notification", id)
 		if e != nil {
 			return e
 		}
@@ -436,7 +439,12 @@ func scrubProviderError(message string, config Object) string {
 
 // 通知正文清理监控目标中的凭据；提供商错误在写入投递记录前脱敏。
 // Scrub monitored-target credentials from messages and provider errors from delivery records.
-func (a *App) sendNotification(ctx context.Context, channel, event Object) Object {
+func (a *App) sendNotification(ctx context.Context, channel, event Object) (Object, error) {
+	result, delivery := notificationAttempt(ctx, channel, event)
+	return result, a.store.put(ctx, "delivery", str(delivery, "id"), delivery)
+}
+
+func notificationAttempt(ctx context.Context, channel, event Object) (Object, Object) {
 	start := time.Now()
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
@@ -524,9 +532,11 @@ func (a *App) sendNotification(ctx context.Context, channel, event Object) Objec
 		e = err
 		if e == nil {
 			body, readErr := io.ReadAll(io.LimitReader(response.Body, 65536))
-			_ = response.Body.Close()
+			closeErr := response.Body.Close()
 			if readErr != nil {
 				e = readErr
+			} else if closeErr != nil {
+				e = closeErr
 			} else if response.StatusCode < 200 || response.StatusCode >= 300 {
 				reason := strings.TrimSpace(string(body))
 				if reason != "" {
@@ -534,18 +544,21 @@ func (a *App) sendNotification(ctx context.Context, channel, event Object) Objec
 				} else {
 					e = fmt.Errorf("http_%d", response.StatusCode)
 				}
-			} else {
-				var data Object
-				_ = json.Unmarshal(body, &data)
-				switch kind {
-				case "telegram":
-					if data["ok"] != true {
-						e = fmt.Errorf("telegram_not_ok: %s", str(data, "description"))
-					}
-				case "feishu", "serverchan":
-					code, ok := data["code"].(float64)
-					if !ok || code != 0 {
-						e = fmt.Errorf("%s_not_ok: %s", kind, str(data, "msg")+str(data, "message"))
+			} else if kind == "telegram" || kind == "feishu" || kind == "serverchan" {
+				data, err := decodeObject(string(body))
+				if err != nil {
+					e = fmt.Errorf("%s response is not a JSON object", kind)
+				} else {
+					switch kind {
+					case "telegram":
+						if data["ok"] != true {
+							e = fmt.Errorf("telegram_not_ok: %s", str(data, "description"))
+						}
+					case "feishu", "serverchan":
+						code, ok := data["code"].(float64)
+						if !ok || code != 0 {
+							e = fmt.Errorf("%s_not_ok: %s", kind, str(data, "msg")+str(data, "message"))
+						}
 					}
 				}
 			}
@@ -558,8 +571,7 @@ func (a *App) sendNotification(ctx context.Context, channel, event Object) Objec
 	}
 	id := uuid()
 	delivery := Object{"id": id, "channel_id": channel["id"], "monitor_id": event["monitorId"], "monitor_name": event["monitorName"], "status": event["status"], "ok": result["ok"], "latency_ms": elapsed(start), "error": result["error"], "created_at": time.Now().Unix()}
-	_ = a.store.put(context.Background(), "delivery", id, delivery)
-	return result
+	return result, delivery
 }
 
 func (a *App) queueNotifications(t *transaction, m, live Object) (bool, error) {
@@ -606,127 +618,6 @@ func (a *App) queueNotifications(t *transaction, m, live Object) (bool, error) {
 	return queued, nil
 }
 
-// 每个渠道与监控组合只处理队首，失败重试不得越过更早事件。
-// Process only the head of each channel/monitor queue, preserving event order across retries.
-func (a *App) deliverPending() {
-	rows, e := a.store.list(a.ctx, "outbox")
-	if e != nil {
-		return
-	}
-	heads := map[string]Object{}
-	for _, row := range rows {
-		if str(row, "state") != "pending" {
-			continue
-		}
-		key := encode([]string{str(row, "channel_id"), notificationSourceID(object(row["event"]))})
-		head := heads[key]
-		if head == nil || integer(row, "sequence") < integer(head, "sequence") {
-			heads[key] = row
-		}
-	}
-	for key, row := range heads {
-		if integer(row, "next_at") > time.Now().Unix() && integer(row, "created_at")+7*86400 > time.Now().Unix() {
-			continue
-		}
-		select {
-		case a.semaphore <- struct{}{}:
-		default:
-			return
-		}
-		a.wg.Add(1)
-		store := a.store
-		go func(key string, row Object) {
-			a.storeLock.RLock()
-			defer a.storeLock.RUnlock()
-			defer a.wg.Done()
-			defer func() { <-a.semaphore }()
-			if a.store != store {
-				return
-			}
-			owner := token(12)
-			lease := "delivery-group:" + key
-			claimed, e := a.store.claim(a.ctx, lease, owner, time.Now().Unix(), 30, true)
-			if e != nil || !claimed {
-				return
-			}
-			defer a.store.release(context.Background(), lease, owner, 0)
-			latest, e := a.store.get(a.ctx, "outbox", str(row, "id"))
-			if e != nil || latest == nil || str(latest, "state") != "pending" {
-				return
-			}
-			// Recheck the queue after acquiring the group lease.
-			pending, e := a.store.list(a.ctx, "outbox")
-			if e != nil {
-				return
-			}
-			for _, other := range pending {
-				if str(other, "state") == "pending" && str(other, "channel_id") == str(latest, "channel_id") && notificationSourceID(object(other["event"])) == notificationSourceID(object(latest["event"])) && integer(other, "sequence") < integer(latest, "sequence") {
-					return
-				}
-			}
-			now := time.Now().Unix()
-			if integer(latest, "created_at")+7*86400 <= now {
-				latest["state"] = "failed"
-			} else if integer(latest, "next_at") > now {
-				return
-			} else {
-				channel, err := a.store.get(a.ctx, "notification", str(row, "channel_id"))
-				if err != nil {
-					return
-				}
-				settings, err := a.settings(a.ctx)
-				if err != nil {
-					return
-				}
-				aiCurrent, err := a.aiNotificationCurrent(a.ctx, object(latest["event"]), str(channel, "id"))
-				if err != nil {
-					return
-				}
-				event := object(latest["event"])
-				if str(event, "subscriptionId") != "" {
-					aiCurrent, err = a.subscriptionNotificationCurrent(a.ctx, event, channel)
-					if err != nil {
-						return
-					}
-				} else if str(event, "agentId") != "" {
-					agent, err := a.store.get(a.ctx, "agent", str(event, "agentId"))
-					if err != nil {
-						return
-					}
-					event["groupId"] = agent["group_id"]
-					aiCurrent = agent != nil && boolean(agent["active"]) && notificationRoutingReason(channel, event) == ""
-				} else if str(event, "aiModelId") == "" && str(event, "monitorId") != "" {
-					monitor, err := a.store.get(a.ctx, "monitor", str(event, "monitorId"))
-					if err != nil {
-						return
-					}
-					event["notificationEnabled"], event["notificationChannelIds"], event["groupId"] = options(monitor)["notificationEnabled"] != false, options(monitor)["notificationChannelIds"], monitor["group_id"]
-					aiCurrent = monitor != nil && boolean(monitor["active"]) && notificationRoutingReason(channel, event) == ""
-				}
-				if channel == nil || !boolean(channel["active"]) {
-					latest["state"] = "cancelled"
-				} else if !aiCurrent {
-					latest["state"] = "cancelled"
-				} else if boolean(maintenance(settings)["active"]) {
-					latest["next_at"] = now + 30
-				} else {
-					result := a.sendNotification(a.ctx, channel, object(latest["event"]))
-					attempts := integer(latest, "attempts") + 1
-					latest["attempts"] = attempts
-					if boolean(result["ok"]) {
-						latest["state"] = "delivered"
-					} else if attempts >= 8 {
-						latest["state"] = "failed"
-					} else {
-						latest["next_at"] = time.Now().Unix() + attempts*30
-					}
-				}
-			}
-			_ = a.store.put(a.ctx, "outbox", str(latest, "id"), latest)
-		}(key, row)
-	}
-}
-
 func (a *App) notificationStats(w http.ResponseWriter, r *http.Request) error {
 	rows, e := a.store.list(r.Context(), "delivery")
 	if e != nil {
@@ -763,11 +654,4 @@ func (a *App) notificationStats(w http.ResponseWriter, r *http.Request) error {
 	}
 	respond(w, 200, Object{"channels": channels, "now": now})
 	return nil
-}
-
-func notificationSourceID(event Object) string {
-	if id := str(event, "agentId"); id != "" {
-		return "agent:" + id
-	}
-	return str(event, "monitorId")
 }

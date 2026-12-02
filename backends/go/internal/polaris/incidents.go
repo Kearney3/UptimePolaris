@@ -163,7 +163,7 @@ func (a *App) incidentRoutes() {
 		a.operationRoute(method+" "+path, false, func(w http.ResponseWriter, r *http.Request) error { return a.incidentWrite(w, r, mode) })
 	}
 	a.operationRoute("DELETE /api/admin/incidents/{id}", false, func(w http.ResponseWriter, r *http.Request) error {
-		err := a.store.mutate(r.Context(), func(t *transaction) error {
+		err := a.store.mutateDomain(r.Context(), domainIncidents, func(t *transaction) error {
 			result, err := t.tx.Exec(a.store.query("DELETE FROM incidents WHERE id=?"), r.PathValue("id"))
 			if err != nil {
 				return err
@@ -198,7 +198,7 @@ func (a *App) incidentWrite(w http.ResponseWriter, r *http.Request, mode string)
 		id = uuid()
 	}
 	now := time.Now().Unix()
-	err = a.store.mutate(r.Context(), func(t *transaction) error {
+	err = a.store.mutateDomain(r.Context(), domainIncidents, func(t *transaction) error {
 		if mode != "create" {
 			var exists bool
 			if err := t.tx.QueryRow(a.store.query("SELECT EXISTS(SELECT 1 FROM incidents WHERE id=?)"), id).Scan(&exists); err != nil {

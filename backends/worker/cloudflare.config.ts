@@ -41,7 +41,7 @@ export default defineConfig({
 		},
 		env: {
 			// CONFIG: bindings.kv({ id: "<KV namespace ID>" }),
-			PBKDF2_ITERATIONS: bindings.text("3000"),
+			PBKDF2_ITERATIONS: bindings.text("5000"),
 			ANALYTICS_SQL: bindings.analytics(),
 			/**
 			 * Analytics Engine, which must be enabled once in the dashboard

@@ -188,7 +188,7 @@ func (a *App) subscriptionConfigRoutes() {
 		}
 		id := "local-" + uuid()
 		config := Object{"id": id, "descriptor": descriptor, "sourceUrl": address, "origin": "local", "fetchedAt": time.Now().Unix()}
-		if err := a.store.mutate(r.Context(), func(tx *transaction) error {
+		if err := a.store.mutateDomain(r.Context(), domainSubscriptions, func(tx *transaction) error {
 			var count int
 			if err := tx.tx.QueryRowContext(r.Context(), "SELECT COUNT(*) FROM polaris_documents WHERE kind='subscription_library'").Scan(&count); err != nil {
 				return err
@@ -242,7 +242,7 @@ func (a *App) subscriptionConfigRoutes() {
 		if !strings.HasPrefix(id, "local-") {
 			return failure("invalid_request", 400)
 		}
-		if err := a.store.mutate(r.Context(), func(tx *transaction) error { return tx.remove("subscription_library", id) }); err != nil {
+		if err := a.store.mutateDomain(r.Context(), domainSubscriptions, func(tx *transaction) error { return tx.remove("subscription_library", id) }); err != nil {
 			return err
 		}
 		respond(w, 200, Object{"ok": true})
@@ -421,7 +421,7 @@ func (a *App) applySubscriptionConfig(w http.ResponseWriter, r *http.Request) er
 	}
 	config["subscriptionId"] = r.PathValue("id")
 	var result Object
-	err = a.store.mutate(r.Context(), func(tx *transaction) error {
+	err = a.store.mutateDomain(r.Context(), domainSubscriptions, func(tx *transaction) error {
 		row, err := tx.get("subscription", r.PathValue("id"))
 		if err != nil {
 			return err

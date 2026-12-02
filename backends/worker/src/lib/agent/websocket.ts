@@ -7,6 +7,7 @@ import { databaseIdentity, requireReadyDatabase } from '../db/setup-control';
 import { findAgentByToken } from './registry';
 import type { AgentRpcFrame } from './protocol';
 import { dispatchRpc } from './report';
+import { MAX_INGEST_BYTES } from '../http/binary';
 
 /** Agent WebSocket route; resolves a per-Agent credential before upgrading. / Agent WebSocket 路由；升级前验证各 Agent 的凭据。 */
 export async function handleAgentWebSocket(
@@ -38,7 +39,7 @@ export async function handleAgentWebSocket(
   return new Response(null, { status: 101, webSocket: client });
 }
 
-function handleAgentConnection(
+export function handleAgentConnection(
   env: Env,
   ws: WebSocket,
   monitor: Agent,
@@ -46,23 +47,47 @@ function handleAgentConnection(
 ): void {
   let tail = Promise.resolve();
   let queued = 0;
+  let queuedBytes = 0;
+  let closed = false;
   // 串行持久化帧，保证同一连接的 ACK 与上报顺序一致。
   // Persist frames serially so ACKs follow report order on the same connection.
   ws.addEventListener('message', (event: MessageEvent) => {
+    if (closed) return;
+    const data: unknown = event.data;
+    let bytes = 0;
+    if (typeof data === 'string') {
+      bytes = data.length;
+      if (bytes <= MAX_INGEST_BYTES) bytes = new TextEncoder().encode(data).byteLength;
+    } else if (data instanceof ArrayBuffer || ArrayBuffer.isView(data)) bytes = data.byteLength;
+    else if (data instanceof Blob) bytes = data.size;
+    if (bytes > MAX_INGEST_BYTES || queuedBytes + bytes > MAX_INGEST_BYTES) {
+      closed = true;
+      ws.close(1009, 'frame byte limit exceeded');
+      return;
+    }
+    if (typeof data !== 'string') {
+      closed = true;
+      ws.close(1003, 'text frames required');
+      return;
+    }
     if (queued >= 32) {
+      closed = true;
       ws.close(1013, 'frame queue full');
       return;
     }
     queued++;
+    queuedBytes += bytes;
     const work = tail.then(async () => {
+      if (closed) return;
       return dispatchFrameSafely(env, ws, monitor, event.data);
     });
-    const tracked = work.catch(() => undefined);
+    const tracked = work.catch(() => { closed = true; });
     executionCtx.waitUntil(tracked);
-    tail = tracked.finally(() => { queued--; });
+    tail = tracked.finally(() => { queued--; queuedBytes -= bytes; });
   });
 
   ws.addEventListener('close', (event: CloseEvent) => {
+    closed = true;
     if (ws.readyState !== WebSocket.CLOSED) {
       const code = event.code === 1005 || event.code === 1006 ? 1000 : event.code;
       ws.close(code, event.reason.slice(0, 123));

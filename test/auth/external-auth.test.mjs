@@ -125,7 +125,7 @@ function worker(bindings = {}) {
     compatibilityFlags: ['nodejs_compat'],
     bindings: {
       ADMIN_TOKEN,
-      PBKDF2_ITERATIONS: '3000',
+      PBKDF2_ITERATIONS: '5000',
       AUTH_MODE: 'cloudflare-access',
       AUTH_CF_TEAM_DOMAIN: TEAM_DOMAIN,
       AUTH_CF_AUDIENCE: AUDIENCE,
@@ -283,7 +283,7 @@ const baseClaims = () => {
     assert.equal(avatarUp.res.status, 200);
     assert.equal(avatarUp.body.uploaded, true);
     const db = await mf.getD1Database('DB');
-    const liveState = { 'avatar-test-monitor': { status: 'up', ts: 100 } };
+    const liveState = { 'avatar-test-monitor': { st: 1, ts: 100, v: 0, code: 200, msg: 'up', fails: 0 } };
     const avatarId = 'external-avatar:' + session.body.user.id;
     await db.prepare('INSERT INTO live_state (id, json, updated_at) VALUES (?, ?, ?)')
       .bind('all', JSON.stringify(liveState), 100).run();

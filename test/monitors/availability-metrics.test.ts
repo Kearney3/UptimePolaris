@@ -66,14 +66,11 @@ assert.equal(endedState.monitor.availability?.daily, null);
   assert.equal(packMinutes(allValues).length, 3 + (1440 / 8) * 4);
   assert.deepEqual(unpackMinutes(packMinutes(new Array(1440).fill(0))), new Array(1440).fill(0));
 
-  // Damage reads as an empty window rather than throwing inside a tick.
-  // 损坏数据读取为空窗口，而非在 tick 中抛错。
-  const emptyWindow = new Array(1440).fill(0);
-  assert.deepEqual(unpackMinutes(undefined), emptyWindow);
-  assert.deepEqual(unpackMinutes('nonsense'), emptyWindow);
-  assert.deepEqual(unpackMinutes('v2:' + packMinutes(allValues).slice(3)), emptyWindow);
-  assert.deepEqual(unpackMinutes(packMinutes(allValues).slice(0, 40)), emptyWindow);
-  assert.deepEqual(unpackMinutes(`${packMinutes(allValues).slice(0, 10)}${'\u00e9'}${packMinutes(allValues).slice(11)}`), emptyWindow);
+  for (const damaged of ['nonsense', 'v2:' + packMinutes(allValues).slice(3), packMinutes(allValues).slice(0, 40), `${packMinutes(allValues).slice(0, 10)}${'\u00e9'}${packMinutes(allValues).slice(11)}`]) {
+    assert.throws(() => unpackMinutes(damaged), /invalid availability/);
+  }
+  assert.throws(() => unpackMinutes(undefined as unknown as string), /invalid availability/);
+  assert.throws(() => unpackMinutes(packMinutes(new Array(1440).fill(7))), /invalid availability/);
 
   /*
     End to end through `recordAvailability`: after a write the entry holds the

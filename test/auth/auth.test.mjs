@@ -33,11 +33,13 @@ export default {
       if (url.pathname === '/iteration-policy') {
         let rejectsOverCap = false;
         try { pbkdf2Iterations({ PBKDF2_ITERATIONS: '100001' }); }
-        catch (e) { rejectsOverCap = /1 to 100000/.test(String(e && e.message || e)); }
+        catch (e) { rejectsOverCap = /5000 to 100000/.test(String(e && e.message || e)); }
         return Response.json({
-          defaultIsConfigured: PBKDF2_ITERATIONS === 3000,
+          defaultIsConfigured: PBKDF2_ITERATIONS === 5000,
+          acceptsMinimum: pbkdf2Iterations({ PBKDF2_ITERATIONS: '5000' }) === 5000,
           acceptsCap: pbkdf2Iterations({ PBKDF2_ITERATIONS: '100000' }) === 100000,
           rejectsOverCap,
+          rejectsWeak: (() => { try { pbkdf2Iterations({ PBKDF2_ITERATIONS: '4999' }); return false; } catch { return true; } })(),
           rejectsInvalid: (() => { try { pbkdf2Iterations({ PBKDF2_ITERATIONS: '1.5' }); return false; } catch { return true; } })(),
         });
       }

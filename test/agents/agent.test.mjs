@@ -475,13 +475,13 @@ let httpToken = null;
   live = await db.prepare('SELECT * FROM machine_live WHERE agent_id = ?')
     .bind(httpMachineId)
     .first();
-  eq('the last frame in the batch wins', [live?.cpu_usage, live?.process_count, live?.message], [50, 20, 'last']);
+  eq('the first snapshot at the same observation time wins', [live?.cpu_usage, live?.process_count, live?.message], [10, 10, 'first']);
   eq('and reported_at retains the shared observation time', live?.reported_at, batchObservedAt);
 
   const replay = await readJson(await post(`/api/public/agent/push/${httpToken}`, batchFrames));
   eq('the batch can be replayed', [replay.status, replay.body.applied], [200, 2]);
   live = await db.prepare('SELECT * FROM machine_live WHERE agent_id = ?').bind(httpMachineId).first();
-  eq('replaying the batch preserves its final snapshot', [live?.cpu_usage, live?.process_count, live?.message, live?.reported_at], [50, 20, 'last', batchObservedAt]);
+  eq('replaying the batch preserves its first snapshot', [live?.cpu_usage, live?.process_count, live?.message, live?.reported_at], [10, 10, 'first', batchObservedAt]);
 
   const newerFrame = {
     ...batchFrames[1],
@@ -561,10 +561,8 @@ console.log('\nagent rollup\n');
       uptime: 100, process: 10, message: '',
     },
   });
-  // A repeated report of the same minute adds another point; aggregation is the reader's job.
-  // 同一分钟的重复上报会再写一个数据点，聚合由读取侧承担。
   summaries = await summaryOf();
-  eq('a repeated report writes one more bucket point', summaries.length, 2);
+  eq('a repeated report leaves one bucket point', summaries.length, 1);
 
   const alertOptions = { alerts: {
     cpu: { enabled: true, threshold: 80, duration_sec: 120, recovery_pct: 90 },
@@ -638,10 +636,8 @@ console.log('\nagent rollup\n');
     ...summaryFrame,
     params: { ...summaryFrame.params, summaries: [{ ...summary, cpu_avg: 99, cpu_max: 99 }] },
   });
-  // Every valid summary becomes its own point; duplicate protection is the reader's aggregation.
-  // 每个有效摘要都会写入自己的数据点，去重由读取侧聚合完成。
   finalized = await httpSummaries();
-  eq('a repeated aggregate appends its own point', finalized.map((point) => point.doubles[1]), [30, 99]);
+  eq('a repeated aggregate preserves the first finalized point', finalized.map((point) => point.doubles[1]), [30]);
   const overflow = await readJson(await post(`/api/public/agent/push/${httpToken}`, {
     ...summaryFrame,
     params: { ...summaryFrame.params, summaries: Array(33).fill(summary) },
@@ -681,7 +677,7 @@ console.log('\nagent rollup\n');
     agentRing);
   // The cron only touches liveness; it never fabricates metric buckets, so the count is unchanged.
   // 定时任务只更新在线状态，不会生成指标桶，因此数据点数量不变。
-  eq('stale rollups do not fabricate metric buckets', (await summaryOf()).length, 2);
+  eq('stale rollups do not fabricate metric buckets', (await summaryOf()).length, 1);
   const detail = await readJson(await mf.dispatchFetch(`${origin}/api/public/agent/detail/${(await db.prepare('SELECT num_id FROM monitors WHERE id = ?').bind(agentMonitorId).first()).num_id}?minutes=60`));
   eq('detail uses the same offline verdict', detail.body.online, false);
   // History is read from Analytics Engine, which this fixture does not emulate, so the detail

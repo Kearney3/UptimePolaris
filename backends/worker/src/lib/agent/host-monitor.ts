@@ -10,9 +10,8 @@ export function hostSQL(db: DBAdapter, sql: string): string {
   let index = 0;
   return db.type === 'postgres' ? sql.replace(/\?/g, () => `$${++index}`) : sql;
 }
-export async function trafficWrite(env: Env, id: string, observed: number, tx: number, rx: number) {
+export async function trafficWrite(db: DBAdapter, id: string, observed: number, tx: number, rx: number) {
   if (!Number.isInteger(tx) || !Number.isInteger(rx) || tx < 0 || rx < 0) return [];
-  const db = getDB(env);
   const agent = await db.queryOne<{ traffic_reset_day: number }>(hostSQL(db, 'SELECT traffic_reset_day FROM agents WHERE id=?'), [id]);
   if (!agent) return [];
   const day = Number(agent.traffic_reset_day), cycle = trafficCycle(observed, day);

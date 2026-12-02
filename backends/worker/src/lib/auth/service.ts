@@ -9,17 +9,18 @@ import { postgresIsEmpty } from '../db/setup-postgres';
 // ---------------------------------------------------------------- constants
 // ---------------------------------------------------------------- 常量 / constants
 
-/** Local timings do not establish production CPU capacity. / 本地耗时不能证明生产环境的 CPU 容量。 */
-const DEFAULT_PBKDF2_ITERATIONS = 3_000;
+// Workers WebCrypto caps PBKDF2 at 100,000 iterations.
+const DEFAULT_PBKDF2_ITERATIONS = 5_000;
 
+const MIN_PBKDF2_ITERATIONS = 5_000;
 const MAX_PBKDF2_ITERATIONS = 100_000;
 
 export function pbkdf2Iterations(env: Partial<Env>): number {
   const configured = (env as { PBKDF2_ITERATIONS?: string }).PBKDF2_ITERATIONS;
   if (configured === undefined) return DEFAULT_PBKDF2_ITERATIONS;
   const raw = Number(configured);
-  if (!Number.isInteger(raw) || raw < 1 || raw > MAX_PBKDF2_ITERATIONS) {
-    throw new Error(`PBKDF2_ITERATIONS must be an integer from 1 to ${MAX_PBKDF2_ITERATIONS}`);
+  if (!Number.isInteger(raw) || raw < MIN_PBKDF2_ITERATIONS || raw > MAX_PBKDF2_ITERATIONS) {
+    throw new Error(`PBKDF2_ITERATIONS must be an integer from ${MIN_PBKDF2_ITERATIONS} to ${MAX_PBKDF2_ITERATIONS}`);
   }
   return raw;
 }
@@ -100,7 +101,7 @@ export async function verifyPassword(
   if (parts.length !== 4 || parts[0] !== 'pbkdf2') return { ok: false, needsRehash: false };
 
   const iterations = Number(parts[1]);
-  if (!Number.isInteger(iterations) || iterations <= 0) return { ok: false, needsRehash: false };
+  if (!Number.isInteger(iterations) || iterations <= 0 || iterations > MAX_PBKDF2_ITERATIONS) return { ok: false, needsRehash: false };
 
   let salt: Uint8Array;
   let expected: Uint8Array;
@@ -111,6 +112,7 @@ export async function verifyPassword(
     return { ok: false, needsRehash: false };
   }
 
+  if (salt.length !== 16 || expected.length !== 32) return { ok: false, needsRehash: false };
   const key = await crypto.subtle.importKey('raw', enc.encode(password), 'PBKDF2', false, [
     'deriveBits',
   ]);

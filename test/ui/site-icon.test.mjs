@@ -65,7 +65,7 @@ const mf = new Miniflare({
   script: built.outputFiles[0].text,
   compatibilityDate: '2025-01-01',
   compatibilityFlags: ['nodejs_compat'],
-  bindings: { ADMIN_TOKEN, PBKDF2_ITERATIONS: '3000' },
+  bindings: { ADMIN_TOKEN, PBKDF2_ITERATIONS: '5000' },
   d1Databases: { DB: 'site-icon-test' },
 });
 

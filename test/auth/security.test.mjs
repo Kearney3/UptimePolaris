@@ -34,7 +34,7 @@ const built = await build({
   bundle: true, write: false, format: 'esm', target: 'es2022', plugins: workerBundlePlugins(),
 });
 const mf = new Miniflare({ modules: true, script: built.outputFiles[0].text, compatibilityDate: '2025-01-01',
-  bindings: { ADMIN_TOKEN: 'fixture-admin', PBKDF2_ITERATIONS: '3000' },
+  bindings: { ADMIN_TOKEN: 'fixture-admin', PBKDF2_ITERATIONS: '5000' },
   d1Databases: { DB: 'security-fixture' }, kvNamespaces: { CONFIG: 'security-fixture' },
 });
 try {

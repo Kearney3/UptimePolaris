@@ -109,7 +109,7 @@ func (a *App) latencyRoutes() {
 	a.route("POST /api/admin/agent-latency-targets", false, a.saveLatencyTarget)
 	a.route("PUT /api/admin/agent-latency-targets/{id}", false, a.saveLatencyTarget)
 	a.route("DELETE /api/admin/agent-latency-targets/{id}", false, func(w http.ResponseWriter, r *http.Request) error {
-		err := a.store.mutate(r.Context(), func(t *transaction) error {
+		err := a.store.mutateDomain(r.Context(), domainLatency, func(t *transaction) error {
 			result, err := t.tx.Exec(t.store.query("DELETE FROM agent_latency_targets WHERE id=?"), r.PathValue("id"))
 			if err != nil {
 				return err
@@ -141,7 +141,7 @@ func (a *App) saveLatencyTarget(w http.ResponseWriter, r *http.Request) error {
 	}
 	id := r.PathValue("id")
 	var target Object
-	err = a.store.mutate(r.Context(), func(t *transaction) error {
+	err = a.store.mutateDomain(r.Context(), domainLatency, func(t *transaction) error {
 		var previous Object
 		if id != "" {
 			var err error
@@ -218,7 +218,7 @@ func (a *App) scheduleLatencyJobs(ctx context.Context, now int64, agentID string
 	if len(targets) == 0 {
 		return nil
 	}
-	return a.store.mutate(ctx, func(t *transaction) error {
+	return a.store.mutateDomain(ctx, domainLatency, func(t *transaction) error {
 		agents, err := t.list("agent")
 		if err != nil {
 			return err

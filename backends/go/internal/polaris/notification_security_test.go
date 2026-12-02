@@ -41,7 +41,10 @@ func TestNotificationOutboundRedaction(t *testing.T) {
 		t.Run(tc.expected, func(t *testing.T) {
 			event := Object{"monitorName": "fixture", "monitorTarget": tc.target, "monitorType": tc.kind, "status": 0, "prevStatus": 1, "message": "HTTP 503 at " + tc.target, "at": time.Now().Unix()}
 			original := encode(event)
-			result := s.app.sendNotification(context.Background(), channel, event)
+			result, err := s.app.sendNotification(context.Background(), channel, event)
+			if err != nil {
+				t.Fatal(err)
+			}
 			if result["ok"] != true {
 				t.Fatal(result)
 			}

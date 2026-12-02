@@ -52,6 +52,8 @@ const EXPECTED_PG_MIGRATIONS = [
   '0041_middleware.postgres.sql',
   '0042_host_monitor.postgres.sql',
   '0043_agent_probe_capabilities.postgres.sql',
+  '0044_runtime_settings.postgres.sql',
+  '0045_agent_summary_samples.postgres.sql',
 ] as const;
 
 export interface MigrateProbeResult {
@@ -93,6 +95,7 @@ export async function probeSchema(
   );
   const columns = new Set(schema.map((row) => `${row.table_name}.${row.column_name}`));
   const required = [
+    'runtime_settings.id', 'runtime_settings.json', 'runtime_settings.revision',
     ...['has_ipv4','has_ipv6','billing_amount','billing_currency','billing_cycle','billing_expires_at','billing_auto_renew','billing_alert_days','billing_public','traffic_quota_bytes','traffic_quota_mode','traffic_reset_day','traffic_alert_percent'].map(column => `agents.${column}`),
     ...['id','name','protocol','host','port','agent_ids','is_public','enabled','interval_seconds','timeout_ms','sort_order','created_at','updated_at'].map(column => `agent_latency_targets.${column}`),
     ...['id','target_id','agent_id','latency_ms','success','error','checked_at'].map(column => `agent_latency_samples.${column}`),
@@ -120,7 +123,7 @@ export async function probeSchema(
     ...['key_hash', 'attempts', 'window_started', 'locked_until'].map((column) => `auth_login_limits.${column}`),
     ...['agent_id', 'version', 'public_ipv6', 'report_interval_secs', 'probe_capabilities', 'gpus_json', 'sensors_json', 'containers_json'].map((column) => `machine_live.${column}`),
     ...['agent_id', 'days_json', 'updated_at'].map(column => `agent_history_daily.${column}`),
-    ...['agent_id', 'sample_count', 'duration_sec', 'quality', 'net_up_bytes', 'net_down_bytes', 'network_duration_sec'].map((column) => `machine_history.${column}`),
+    ...['agent_id', 'sample_count', 'duration_sec', 'quality', 'net_up_bytes', 'net_down_bytes', 'network_duration_sec', 'cpu_samples', 'mem_samples'].map((column) => `machine_history.${column}`),
   ];
   const missingColumns = required.filter((column) => !columns.has(column));
   if (missingColumns.length) missing.push(`schema:${missingColumns.join(',')}`);
@@ -129,6 +132,7 @@ export async function probeSchema(
   );
   const indexNames = new Set(indexes.map((row) => row.indexname));
   const requiredIndexes = [
+    'idx_monitors_num_id',
     'idx_pending_notifications_due',
     'idx_agent_probe_jobs_poll',
     'idx_agent_probe_jobs_latest',

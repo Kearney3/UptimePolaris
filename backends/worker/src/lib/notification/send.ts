@@ -1,3 +1,4 @@
+import { readBoundedBody } from '../http/binary';
 import type { ExternalRequestBudget } from '../http/request-budget';
 import { budgetedFetch } from '../http/request-budget';
 import type { MonitorType } from '../../types';
@@ -13,6 +14,11 @@ export const SEND_TIMEOUT_MS = 10_000;
 
 /** Bounds an error string taken from a provider so one failure cannot fill the log. / 限制提供商错误字符串长度，避免一次失败填满日志。 */
 const MAX_ERROR_CHARS = 300;
+export const MAX_NOTIFY_RESPONSE_BYTES = 64 * 1024;
+
+async function readText(res: Response): Promise<string> {
+  return new TextDecoder().decode(await readBoundedBody(res.body, MAX_NOTIFY_RESPONSE_BYTES));
+}
 
 /** First non-empty provider error string, capped for the log. / 取第一个非空的提供商错误文本，并限制长度。 */
 function describe(...candidates: unknown[]): string | null {
@@ -84,10 +90,11 @@ function scrubNotificationText(text: string, config: Record<string, string>, tar
 
 async function readJson(res: Response): Promise<Record<string, unknown> | null> {
   try {
-    const body = (await res.json()) as unknown;
+    const body = (JSON.parse(await readText(res))) as unknown;
     return body !== null && typeof body === 'object' ? (body as Record<string, unknown>) : null;
-  } catch {
-    return null;
+  } catch (error) {
+    if (error instanceof SyntaxError) return null;
+    throw error;
   }
 }
 
@@ -178,7 +185,10 @@ async function sendTelegram(
     signal: AbortSignal.timeout(timeoutMs),
   }, budget);
 
-  if (!res.ok) return { ok: false, error: `http_${res.status}` };
+  if (!res.ok) {
+    await res.body?.cancel();
+    return { ok: false, error: `http_${res.status}` };
+  }
 
   const body = await readJson(res);
   // `ok` must be boolean true; missing or non-boolean is not a delivery. / `ok` 必须是布尔 true，缺失或非布尔都不算送达。
@@ -207,7 +217,10 @@ async function sendFeishu(
     signal: AbortSignal.timeout(timeoutMs),
   }, budget);
 
-  if (!res.ok) return { ok: false, error: `http_${res.status}` };
+  if (!res.ok) {
+    await res.body?.cancel();
+    return { ok: false, error: `http_${res.status}` };
+  }
 
   const body = await readJson(res);
   if (typeof body?.code !== 'number') return { ok: false, error: 'feishu_invalid_response' };
@@ -248,10 +261,13 @@ async function sendSlack(
     signal: AbortSignal.timeout(timeoutMs),
   }, budget);
 
-  if (res.ok) return { ok: true };
+  if (res.ok) {
+    await res.body?.cancel();
+    return { ok: true };
+  }
   // Slack puts the reason in the body as plain text (`invalid_payload`), not JSON.
   // Slack 将原因作为纯文本放在响应体中（`invalid_payload`），而非 JSON。
-  const reason = await res.text().catch(() => '');
+  const reason = await readText(res);
   return { ok: false, error: reason.trim() || `http_${res.status}` };
 }
 
@@ -279,7 +295,10 @@ async function sendDiscord(
     signal: AbortSignal.timeout(timeoutMs),
   }, budget);
 
-  if (res.ok) return { ok: true };
+  if (res.ok) {
+    await res.body?.cancel();
+    return { ok: true };
+  }
   const body = await readJson(res);
   return { ok: false, error: describe(body?.message, body?.code && `code_${body.code}`) ?? `http_${res.status}` };
 }
@@ -318,9 +337,12 @@ async function sendApprise(
     signal: AbortSignal.timeout(timeoutMs),
   }, budget);
 
-  if (res.ok) return { ok: true };
+  if (res.ok) {
+    await res.body?.cancel();
+    return { ok: true };
+  }
 
-  const text = await res.text().catch(() => '');
+  const text = await readText(res);
   const detail = describe(extractAppriseError(text));
   // 424 is the actionable one: the request was accepted but a destination failed.
   // 424 是可操作的信息：请求已接受，但某个目标发送失败。
@@ -386,7 +408,10 @@ async function sendServerChan(
     signal: AbortSignal.timeout(timeoutMs),
   }, budget);
 
-  if (!res.ok) return { ok: false, error: `http_${res.status}` };
+  if (!res.ok) {
+    await res.body?.cancel();
+    return { ok: false, error: `http_${res.status}` };
+  }
 
   const json = await readJson(res);
   if (typeof json?.code !== 'number') return { ok: false, error: 'serverchan_invalid_response' };
@@ -443,7 +468,10 @@ async function sendWebhook(
     signal: AbortSignal.timeout(timeoutMs),
   }, budget);
 
-  if (res.ok) return { ok: true };
-  const body = await res.text().catch(() => '');
+  if (res.ok) {
+    await res.body?.cancel();
+    return { ok: true };
+  }
+  const body = await readText(res);
   return { ok: false, error: body.trim() || `http_${res.status}` };
 }

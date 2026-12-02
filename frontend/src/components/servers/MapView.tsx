@@ -127,6 +127,48 @@ function CountryMap({ groups, region, onRegion }: { groups: RegionGroup[]; regio
   </div>;
 }
 
+/**
+ * Single-region country plate map matching the overview map style: renders all world country silhouettes
+ * and highlights the active country in its status tone.
+ * 与大屏风格一致的单地区板块地图：渲染世界各国轮廓，并以状态色高亮当前所在国家/地区板块。
+ */
+export function CountryFocusMap({
+  country,
+  tone,
+  label,
+  className,
+  markers,
+}: {
+  country: string;
+  tone: MarkerTone;
+  label: string;
+  className?: string;
+  markers?: MapMarker[];
+}) {
+  const activePath = pathFor(country);
+  if (!activePath && markers?.length) {
+    return <WorldMap compact markers={markers} className={className} />;
+  }
+  return (
+    <div className={clsx('server-country-map server-country-focus-map', className)}>
+      <svg viewBox="0 0 1000 430" aria-label={label} role="img" className="server-country-svg" preserveAspectRatio="xMidYMid meet">
+        <g aria-hidden="true" className="server-country-base">
+          {Object.entries(COUNTRY_PATHS).map(([code, d]) => <path key={code} d={d} vectorEffect="non-scaling-stroke" />)}
+        </g>
+        {activePath ? (
+          <path
+            d={activePath}
+            data-country={country}
+            data-tone={tone}
+            vectorEffect="non-scaling-stroke"
+            className="server-country is-active pointer-events-none"
+          />
+        ) : null}
+      </svg>
+    </div>
+  );
+}
+
 export function MapOverview({ servers, region, onRegion, expanded = false, collapsible = false }: { servers: PublicServer[]; region: string; onRegion: (code: string) => void; expanded?: boolean; collapsible?: boolean }) {
   const t = useTranslations('presentation');
   const { locale } = useLocale();

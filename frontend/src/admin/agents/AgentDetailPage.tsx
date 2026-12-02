@@ -5,7 +5,8 @@ import { TrendChart, type TrendPoint } from '@/components/charts/TrendChart';
 import { CustomLayoutBlock } from '@/components/layout/CustomLayoutBlocks';
 import { LayoutBlockWrapper } from '@/components/layout/LayoutBlockWrapper';
 import { COUNTRY_CENTRES, countryCode, regionLabel } from '@/components/servers/geo';
-import { WorldMap } from '@/components/servers/MapView';
+import { CountryFocusMap } from '@/components/servers/MapView';
+import '@/components/servers/servers.css';
 import { OutboundLatencyCard } from '@/components/servers/OutboundLatencyCard';
 import { IpStackBadges } from '@/components/servers/SegmentedBar';
 import { ServerBillingQuotaCard } from '@/components/servers/ServerBillingQuotaCard';
@@ -948,7 +949,7 @@ function AgentDetailContent() {
               <Info size={15} className="text-[var(--polaris-ink-4)]" aria-hidden="true" />
               {t('sectionIdentity')}
             </h3>
-            <div className={clsx('grid grid-cols-1 gap-6 items-start', centre && 'lg:grid-cols-[minmax(0,1fr)_minmax(420px,1.35fr)]')}>
+            <div className={clsx('grid grid-cols-1 gap-6 items-stretch', centre && 'lg:grid-cols-[minmax(0,1fr)_minmax(380px,1.25fr)]')}>
               <KeyValueList
                 items={[
                   { label: presT('os'), value: agent.os ?? '—' },
@@ -962,9 +963,12 @@ function AgentDetailContent() {
                 ]}
               />
               {centre && country ? (
-                <figure className="flex min-w-0 flex-col rounded-xl border border-[var(--polaris-line-soft)] bg-[var(--polaris-well)] p-4">
-                  <div className="min-h-[240px] w-full">
-                    <WorldMap
+                <figure className="flex h-full min-w-0 flex-col justify-between rounded-xl border border-[var(--polaris-line-soft)] bg-[var(--polaris-well)] p-4">
+                  <div className="flex min-h-[240px] w-full flex-1 items-center justify-center">
+                    <CountryFocusMap
+                      country={country}
+                      tone={stateTone === 'up' ? 'up' : stateTone === 'down' ? 'down' : 'idle'}
+                      label={regionLabel(agent.region, locale) ?? country}
                       markers={[
                         {
                           key: country,

@@ -630,4 +630,18 @@ export const BOOTSTRAP_FILES: readonly BootstrapFile[] = [
       "CREATE INDEX idx_agent_probe_jobs_latency ON agent_probe_jobs(latency_target_id,agent_id,scheduled_at)",
     ],
   },
+  {
+    name: "0063_runtime_settings.sql",
+    statements: [
+      "CREATE TABLE runtime_settings (\n  id TEXT PRIMARY KEY CHECK (id='main'),\n  json TEXT NOT NULL,\n  revision TEXT NOT NULL\n)",
+      "INSERT INTO runtime_settings(id,json,revision) VALUES('main','{}','initial')",
+    ],
+  },
+  {
+    name: "0064_agent_summary_samples.sql",
+    statements: [
+      "ALTER TABLE machine_history ADD COLUMN cpu_samples REAL",
+      "ALTER TABLE machine_history ADD COLUMN mem_samples REAL",
+    ],
+  },
 ];

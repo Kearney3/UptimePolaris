@@ -250,13 +250,13 @@ function asMinuteSummary(value: unknown): AgentMinuteSummary | undefined {
   if (value === undefined || value === null) return undefined;
   const row = obj(value);
   if (!row) return undefined;
-  const bucketTs = num(row.bucket_ts);
+  const bucketTs = nonnegativeInteger(row.bucket_ts);
   const sampleCount = positiveInteger(row.sample_count);
   const durationSec = nonnegativeInteger(row.duration_sec);
   const networkDurationSec = nonnegativeInteger(row.network_duration_sec);
   const cpuSamples = num(row.cpu_samples);
   const memSamples = num(row.mem_samples);
-  if (bucketTs === null || sampleCount === undefined || durationSec === undefined || networkDurationSec === undefined || cpuSamples === null || memSamples === null) return undefined;
+  if (bucketTs === undefined || sampleCount === undefined || durationSec === undefined || networkDurationSec === undefined || cpuSamples === null || memSamples === null) return undefined;
   const nullableNumber = (v: unknown) => v === null ? null : num(v) ?? undefined;
   const values = [row.cpu_avg, row.cpu_max, row.mem_pct_avg, row.mem_pct_max, row.load_1_avg, row.load_5_avg, row.net_up_bytes, row.net_down_bytes].map(nullableNumber);
   if (values.some((v) => v === undefined)) return undefined;

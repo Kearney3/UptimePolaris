@@ -85,7 +85,10 @@ func (a *App) completeProbeJobs(ctx context.Context, m Object, jobs []Object, ag
 		if !(str(job, "monitor_id") == str(m, "id") && str(job, "state") == "completed" && !boolean(job["consumed"]) && str(job, "source_version") == sourceVersion(m)) {
 			continue
 		}
-		live, _ := a.store.get(ctx, "live", str(m, "id"))
+		live, err := a.store.get(ctx, "live", str(m, "id"))
+		if err != nil {
+			return err
+		}
 		if integer(live, "source_observed_at") < integer(job, "observed_at") {
 			addons := object(job["addons"])
 			if addons == nil {
@@ -193,7 +196,7 @@ func (a *App) agentPoll(w http.ResponseWriter, r *http.Request) error {
 		}
 	}
 	e = a.store.mutate(r.Context(), func(t *transaction) error {
-		current, e := t.get("agent", str(agent, "id"))
+		current, e := t.getForUpdate("agent", str(agent, "id"))
 		if e != nil {
 			return e
 		}
@@ -380,14 +383,14 @@ func (a *App) agentProbeResult(w http.ResponseWriter, r *http.Request) error {
 	now := time.Now().Unix()
 	duplicate := false
 	e = a.store.mutate(r.Context(), func(t *transaction) error {
-		currentAgent, e := t.get("agent", str(agent, "id"))
+		currentAgent, e := t.getForUpdate("agent", str(agent, "id"))
 		if e != nil {
 			return e
 		}
 		if currentAgent == nil || !boolean(currentAgent["active"]) || !boolean(currentAgent["probe_enabled"]) {
 			return failure("stale", 409)
 		}
-		job, e := t.get("probe_job", str(b, "run_id"))
+		job, e := t.getForUpdate("probe_job", str(b, "run_id"))
 		if e != nil {
 			return e
 		}
@@ -617,7 +620,10 @@ func (a *App) agentCommandResult(w http.ResponseWriter, r *http.Request) error {
 	}
 	duplicate := false
 	e = a.store.mutate(r.Context(), func(t *transaction) error {
-		row, e := t.get("command", str(b, "id"))
+		if _, err := t.getForUpdate("agent", str(agent, "id")); err != nil {
+			return err
+		}
+		row, e := t.getForUpdate("command", str(b, "id"))
 		if e != nil {
 			return e
 		}

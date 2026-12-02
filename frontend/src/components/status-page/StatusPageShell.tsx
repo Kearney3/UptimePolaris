@@ -7,7 +7,7 @@ import { useConfig } from '@/components/status-page/useStatusPageData';
 import { ThemeSwitch } from '@/components/ui/ThemeSwitch';
 import { LocaleSwitch } from '@/i18n/LocaleSwitch';
 import { useLocale } from '@/i18n/IntlProvider';
-import { resolveSiteIconUrl } from '@/lib/icon-proxy';
+import { buildIconProxyUrl, resolveSiteIconUrl } from '@/lib/icon-proxy';
 import { statusPagePath } from '@/lib/public-navigation';
 import { applyDefaultTheme } from '@/lib/browser-preferences';
 import { CONTENT_TRANSITION } from '@/lib/motion';
@@ -55,13 +55,13 @@ export function StatusPageShell({ children, footerConfig }: StatusPageShellProps
    * `index.html` 只能带内置图标；运行时只改 `link[rel=icon]`，不触发重渲染。
    */
   useEffect(() => {
-    const configured = liveConfig?.config.icon;
-    if (!configured) return;
+    if (!liveConfig) return;
     const link = document.querySelector<HTMLLinkElement>('link[rel="icon"]');
     if (!link) return;
-    const href = resolveSiteIconUrl({ icon: configured });
+    const configured = liveConfig.config.icon;
+    const href = configured ? resolveSiteIconUrl({ icon: configured }) : buildIconProxyUrl();
     if (link.getAttribute('href') !== href) link.setAttribute('href', href);
-  }, [liveConfig?.config.icon]);
+  }, [liveConfig]);
 
   return (
     <div className="polaris relative flex min-h-dvh flex-col bg-[var(--polaris-canvas)] text-[var(--polaris-ink)]" style={presentation ? { '--polaris-accent': presentation.accent, '--polaris-chart': presentation.accent, '--polaris-page-width': `${presentation.width}px`, '--polaris-page-radius': `${presentation.radius}px` } as React.CSSProperties : undefined}>

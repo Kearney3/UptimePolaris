@@ -6,6 +6,17 @@ type Write = { sql: string; params: unknown[] };
 type ItemIndex = Omit<SubscriptionItem, 'days' | 'recent'>;
 export class SubscriptionStore {
   constructor(readonly db: DBAdapter) {}
+  private async commitLocked(id: string, writes: Write[]): Promise<void> {
+    if (this.db.type === 'd1') {
+      await this.db.commit(writes);
+      return;
+    }
+    await this.db.transaction(async tx => {
+      await tx.queryOne('SELECT id FROM subscriptions WHERE id=$1 FOR UPDATE', [id]);
+      await tx.query('SELECT id FROM subscription_items WHERE subscription_id=$1 ORDER BY id FOR UPDATE', [id]);
+      for (const write of writes) await tx.execute(write.sql, write.params);
+    });
+  }
   sql(value: string): string { let i = 0; return this.db.type === 'postgres' ? value.replace(/\?/g, () => `$${++i}`) : value; }
   write(sql: string, params: unknown[]): Write { return { sql: this.sql(sql), params }; }
 
@@ -128,7 +139,7 @@ export class SubscriptionStore {
     const token = crypto.randomUUID();
     const guard = this.write("INSERT INTO subscription_documents(kind,id,json) VALUES('guard',?,CASE WHEN EXISTS(SELECT 1 FROM subscriptions WHERE id=? AND revision=? AND json=?) THEN '{}' ELSE NULL END)", [token, previous.id, previous.revision, JSON.stringify(previous)]);
     try {
-      await this.db.commit([guard, this.write('UPDATE subscriptions SET json=?,revision=?,sync_revision=?,enabled=?,next_due=? WHERE id=?', [JSON.stringify(next), next.revision, next.syncRevision, Number(next.enabled && next.archivedAt === null), next.runtime.nextDueAt, previous.id]), ...writes, this.write("DELETE FROM subscription_documents WHERE kind='guard' AND id=?", [token])]);
+      await this.commitLocked(previous.id, [guard, this.write('UPDATE subscriptions SET json=?,revision=?,sync_revision=?,enabled=?,next_due=? WHERE id=?', [JSON.stringify(next), next.revision, next.syncRevision, Number(next.enabled && next.archivedAt === null), next.runtime.nextDueAt, previous.id]), ...writes, this.write("DELETE FROM subscription_documents WHERE kind='guard' AND id=?", [token])]);
     } catch (error) {
       if (/subscription_documents.*json|json.*not.null/i.test(String(error))) throw new SubscriptionError('revision_conflict', 409);
       throw error;
@@ -143,7 +154,7 @@ export class SubscriptionStore {
     const guardId = crypto.randomUUID();
     const guard = this.write("INSERT INTO subscription_documents(kind,id,json) VALUES('guard',?,CASE WHEN EXISTS(SELECT 1 FROM subscriptions WHERE id=? AND revision=? AND sync_revision=? AND lease_token=? AND lease_until>? AND enabled=1) THEN '{}' ELSE NULL END)", [guardId, subscription.id, subscription.revision, subscription.syncRevision, token, now]);
     const finish = final ? [this.write('UPDATE subscriptions SET lease_token=NULL,lease_until=0,next_due=? WHERE id=? AND lease_token=?', [subscription.runtime.nextDueAt, subscription.id, token])] : [this.write('UPDATE subscriptions SET lease_until=? WHERE id=? AND lease_token=?', [now + 90, subscription.id, token])];
-    try { await this.db.commit([guard, ...writes, ...finish, this.write("DELETE FROM subscription_documents WHERE kind='guard' AND id=?", [guardId])]); }
+    try { await this.commitLocked(subscription.id, [guard, ...writes, ...finish, this.write("DELETE FROM subscription_documents WHERE kind='guard' AND id=?", [guardId])]); }
     catch (error) {
       if (/subscription_documents.*json|json.*not.null/i.test(String(error))) throw new SubscriptionError('subscription_run_obsolete', 409);
       throw error;

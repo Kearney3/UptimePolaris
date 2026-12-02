@@ -365,7 +365,7 @@ func (a *App) settingsRoutes() {
 			respond(w, 400, Object{"error": "invalid_settings", "failures": failures})
 			return nil
 		}
-		e = a.store.mutate(r.Context(), func(t *transaction) error {
+		e = a.store.mutateDomain(r.Context(), domainSettings, func(t *transaction) error {
 			s, e := t.get("config", "settings")
 			if e != nil {
 				return e
@@ -394,7 +394,7 @@ func (a *App) settingsRoutes() {
 		if !ok {
 			return failure("unknown_key", 404)
 		}
-		e := a.store.mutate(r.Context(), func(t *transaction) error {
+		e := a.store.mutateDomain(r.Context(), domainSettings, func(t *transaction) error {
 			s, e := t.get("config", "settings")
 			if e != nil {
 				return e
@@ -434,7 +434,7 @@ func (a *App) settingsRoutes() {
 			}
 		}
 		var state Object
-		e = a.store.mutate(r.Context(), func(t *transaction) error {
+		e = a.store.mutateDomain(r.Context(), domainPresentation, func(t *transaction) error {
 			for _, v := range object(config["pages"]) {
 				page := object(v)
 				selected := object(page["theme"])
@@ -522,7 +522,7 @@ func (a *App) siteIcon(w http.ResponseWriter, r *http.Request) error {
 		return e
 	}
 	if r.Method == "DELETE" {
-		e = a.store.mutate(r.Context(), func(t *transaction) error { return t.remove("config", "site_icon") })
+		e = a.store.mutateDomain(r.Context(), domainPresentation, func(t *transaction) error { return t.remove("config", "site_icon") })
 		if e != nil {
 			return e
 		}
@@ -611,7 +611,7 @@ func (a *App) rollupHistory(ctx context.Context, force bool) error {
 				return e
 			}
 			for _, stat := range stats {
-				monitor, err := t.get("monitor", str(stat, "monitor_id"))
+				monitor, err := t.getForUpdate("monitor", str(stat, "monitor_id"))
 				if err != nil {
 					return err
 				}
@@ -681,67 +681,24 @@ func (a *App) rollupHistory(ctx context.Context, force bool) error {
 				return e
 			}
 		}
-		for _, kind := range []string{"day_stat", "machine_history", "event", "delivery", "session", "login_limit", "outbox"} {
-			rows, e := t.tx.Query(t.store.query(`SELECT id,data FROM polaris_documents WHERE kind=?`), kind)
-			if e != nil {
+		for _, cutoff := range []struct {
+			kind, field string
+			before      int64
+		}{
+			{"day_stat", "day_ts", now - int64(number(settings["retention.availabilityDays"]))*86400},
+			{"machine_history", "bucket_ts", now - 86400},
+			{"event", "created_at", now - int64(number(settings["retention.eventDays"]))*86400},
+			{"delivery", "created_at", now - 90*86400},
+			{"session", "expires_at", now},
+			{"login_limit", "started", now - 86400},
+		} {
+			stamp := t.store.documentInt("data", cutoff.field)
+			query := "DELETE FROM polaris_documents WHERE kind=? AND id IN (SELECT id FROM polaris_documents WHERE kind=? AND " + stamp + "<? ORDER BY " + stamp + ",id LIMIT 5000) AND " + stamp + "<?"
+			if _, e := t.tx.Exec(t.store.query(query), cutoff.kind, cutoff.kind, cutoff.before, cutoff.before); e != nil {
 				return e
-			}
-			ids := []string{}
-			expiredPending := []Object{}
-			for rows.Next() {
-				var id, raw string
-				if e = rows.Scan(&id, &raw); e != nil {
-					rows.Close()
-					return e
-				}
-				o, e := decodeObject(raw)
-				if e != nil {
-					rows.Close()
-					return e
-				}
-				expired := false
-				switch kind {
-				case "day_stat":
-					expired = integer(o, "day_ts") < now-int64(number(settings["retention.availabilityDays"]))*86400
-				case "machine_history":
-					expired = integer(o, "bucket_ts") < now-86400
-				case "event":
-					expired = integer(o, "created_at") < now-int64(number(settings["retention.eventDays"]))*86400
-				case "delivery":
-					expired = integer(o, "created_at") < now-90*86400
-				case "session":
-					expired = integer(o, "expires_at") < now
-				case "login_limit":
-					expired = integer(o, "started") < now-86400
-				case "outbox":
-					if str(o, "state") == "pending" && integer(o, "created_at") <= now-7*86400 {
-						o["state"] = "failed"
-						expiredPending = append(expiredPending, o)
-					} else {
-						expired = str(o, "state") != "pending" && integer(o, "next_at") < now-86400
-					}
-				}
-				if expired {
-					ids = append(ids, id)
-				}
-			}
-			e = rows.Err()
-			rows.Close()
-			if e != nil {
-				return e
-			}
-			for _, row := range expiredPending {
-				if e = t.put("outbox", str(row, "id"), row); e != nil {
-					return e
-				}
-			}
-			for _, id := range ids {
-				if e = t.remove(kind, id); e != nil {
-					return e
-				}
 			}
 		}
-		return nil
+		return t.pruneNotificationOutbox(now)
 	})
 }
 

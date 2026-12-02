@@ -32,7 +32,7 @@ const built = await build({
 async function worker(bindings, { config = true } = {}) {
   const instance = new Miniflare({ modules: true, script: built.outputFiles[0].text,
     compatibilityDate: '2025-01-01', compatibilityFlags: ['nodejs_compat'],
-    bindings: { PBKDF2_ITERATIONS: '3000', ...bindings }, analyticsEngineDatasets: { UPTIME: { dataset: 'setup_fixture' } }, d1Databases: { DB: crypto.randomUUID() },
+    bindings: { PBKDF2_ITERATIONS: '5000', ...bindings }, analyticsEngineDatasets: { UPTIME: { dataset: 'setup_fixture' } }, d1Databases: { DB: crypto.randomUUID() },
     ...(config ? { kvNamespaces: { CONFIG: 'auth-setup-config' } } : {}) });
   const db = await instance.getD1Database('DB');
   await applyD1Migrations(db);

@@ -64,9 +64,14 @@ func TestNotificationQueueOrderRetryAndAge(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	deliver := func() {
+		t.Helper()
+		if found, err := s.app.deliverNextNotification(ctx); err != nil || !found {
+			t.Fatalf("deliver: found=%v err=%v", found, err)
+		}
+	}
 	for attempt := 1; attempt <= 8; attempt++ {
-		s.app.deliverPending()
-		s.app.wg.Wait()
+		deliver()
 		rows, err := s.app.store.list(ctx, "outbox")
 		if err != nil {
 			t.Fatal(err)
@@ -93,8 +98,7 @@ func TestNotificationQueueOrderRetryAndAge(t *testing.T) {
 	mu.Lock()
 	fail = false
 	mu.Unlock()
-	s.app.deliverPending()
-	s.app.wg.Wait()
+	deliver()
 	mu.Lock()
 	got := append([]string(nil), calls...)
 	mu.Unlock()
@@ -103,8 +107,7 @@ func TestNotificationQueueOrderRetryAndAge(t *testing.T) {
 	}
 	old := time.Now().Unix() - 8*86400
 	put("outbox", "old", Object{"id": "old", "channel_id": channelID, "event": Object{"monitorId": "old", "status": 0}, "state": "pending", "sequence": 100, "next_at": old, "created_at": old})
-	s.app.deliverPending()
-	s.app.wg.Wait()
+	deliver()
 	row, err := s.app.store.get(ctx, "outbox", "old")
 	if err != nil || str(row, "state") != "failed" {
 		t.Fatal(row, err)

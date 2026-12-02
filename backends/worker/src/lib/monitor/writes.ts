@@ -1,4 +1,4 @@
-import type { Env, Monitor } from '../../types';
+import type { Env, LiveState, Monitor } from '../../types';
 import type { DBAdapter } from '../db/adapter';
 import { getDB } from '../db/factory';
 import { liveStateSQL } from '../db/sql/live-state';
@@ -7,16 +7,52 @@ import { invalidateConfig, invalidateLive } from './store';
 import { visibilityRevisionWrite } from '../public/cache';
 import { monitorAlertParent } from './alerts';
 import { monitorAlertParentError } from '../../../../../shared/monitor-alerts';
+import { parseLiveState } from './stored-json';
 
 const CHECK_FIELDS = ['active', 'name', 'type', 'target', 'method', 'expected_status', 'keyword', 'timeout_ms', 'interval_sec', 'warn_days', 'check_ssl', 'check_domain', 'check_dns', 'options_json', 'group_id', 'agent_id', 'is_public', 'updated_at'] as const;
+const INVALID_D1_LIVE_STATE = `EXISTS (SELECT 1 FROM live_state current WHERE current.id='all' AND (
+  json_type(current.json) IS NOT 'object' OR EXISTS (
+    SELECT 1 FROM json_each(current.json) entry
+    WHERE json_type(entry.value) IS NOT 'object'
+      OR COALESCE(json_extract(entry.value,'$.st') IN (0,1,2,4),0)=0
+      OR COALESCE(json_type(entry.value,'$.ts') IN ('integer','real'),0)=0
+  )
+))`;
 
 export class MonitorChanged extends Error {}
 export class MonitorAlertParentInvalid extends Error {}
 
+export function liveSnapshotGuard(previous: LiveState, ids: string[], now: number): { sql: string; params: unknown[] } {
+  return {
+    sql: `INSERT INTO live_state(id,json,updated_at)
+      SELECT 'all', CASE WHEN NOT ${INVALID_D1_LIVE_STATE} AND NOT EXISTS (
+        SELECT 1 FROM json_each(?) snapshot
+        WHERE json_extract(COALESCE((SELECT json FROM live_state WHERE id='all'),'{}'),
+          '$.' || json_quote(json_extract(snapshot.value,'$.id'))) IS NOT json_extract(snapshot.value,'$.entry')
+      ) THEN COALESCE((SELECT json FROM live_state WHERE id='all'),'{}') ELSE NULL END, ?
+      ON CONFLICT(id) DO UPDATE SET json=excluded.json`,
+    params: [JSON.stringify(ids.map(id => ({ id, entry: previous[id] ?? null }))), now],
+  };
+}
+
+export async function lockLiveSnapshots(tx: DBAdapter, previous: LiveState, ids: string[]): Promise<void> {
+  await tx.execute("INSERT INTO live_state(id,json,updated_at) VALUES('all','{}',0) ON CONFLICT(id) DO NOTHING");
+  const expected = Object.fromEntries(ids.map(id => [id, previous[id] ?? null]));
+  const row = await tx.queryOne<{ json: string; unchanged: boolean }>(`SELECT json, NOT EXISTS (
+    SELECT 1 FROM jsonb_each($1::text::jsonb) snapshot
+    WHERE COALESCE(live_state.json::jsonb->snapshot.key,'null'::jsonb) IS DISTINCT FROM snapshot.value
+  ) AS unchanged FROM live_state WHERE id='all' FOR UPDATE`, [JSON.stringify(expected)]);
+  if (!row) throw new Error('live state missing under lock');
+  parseLiveState(row.json);
+  if (!row.unchanged) throw new MonitorChanged('live_revision_conflict');
+}
+
 export async function commitMonitorConfiguration(db: DBAdapter, id: string, optionsJson: string, now: number,
-  writes: { sql: string; params: unknown[] }[]): Promise<number[]> {
+  writes: { sql: string; params: unknown[] }[], refs: { groupId?: string | null; tagIds?: string[] } = {}): Promise<number[]> {
   const parent = monitorAlertParent({ options_json: optionsJson });
-  if (parent === undefined) return db.commit(writes);
+  const tags = [...new Set(refs.tagIds ?? [])];
+  const hasRefs = Boolean(refs.groupId || tags.length);
+  if (parent === undefined && !hasRefs) return db.commit(writes);
   const snapshot = async (reader: DBAdapter): Promise<Monitor[]> => {
     const monitors = await reader.query<Monitor>(monitorSQL[reader.type].listAll);
     const parents = new Map(monitors.map(m => [m.id, monitorAlertParent(m)]));
@@ -28,20 +64,38 @@ export async function commitMonitorConfiguration(db: DBAdapter, id: string, opti
   };
   if (db.type === 'postgres') {
     return db.transaction(async tx => {
-      await tx.execute('LOCK TABLE monitors IN SHARE ROW EXCLUSIVE MODE');
-      await snapshot(tx);
+      if (refs.groupId && !await tx.queryOne('SELECT id FROM monitor_groups WHERE id=$1 FOR KEY SHARE', [refs.groupId])) throw new MonitorChanged('group_not_found');
+      if (tags.length) {
+        const rows = await tx.query('SELECT id FROM tags WHERE id=ANY($1::text[]) ORDER BY id FOR KEY SHARE', [tags]);
+        if (rows.length !== tags.length) throw new MonitorChanged('tag_not_found');
+      }
+      if (parent !== undefined) {
+        await tx.execute('LOCK TABLE monitors IN SHARE ROW EXCLUSIVE MODE');
+        await snapshot(tx);
+      }
       const changes: number[] = [];
       for (const write of writes) changes.push((await tx.execute(write.sql, write.params)).rowsAffected);
       return changes;
     });
   }
-  const monitors = await snapshot(db);
+  const guards = [];
+  if (hasRefs) guards.push({
+    sql: `INSERT INTO live_state(id,json,updated_at)
+      SELECT 'all', CASE WHEN NOT ${INVALID_D1_LIVE_STATE}
+        AND (?1 IS NULL OR EXISTS(SELECT 1 FROM monitor_groups WHERE id=?1))
+        AND NOT EXISTS(SELECT 1 FROM json_each(?2) expected LEFT JOIN tags t ON t.id=expected.value WHERE t.id IS NULL)
+        THEN COALESCE((SELECT json FROM live_state WHERE id='all'),'{}') ELSE NULL END, ?3
+      ON CONFLICT(id) DO UPDATE SET json=excluded.json`,
+    params: [refs.groupId ?? null, JSON.stringify(tags), now],
+  });
+  if (parent !== undefined) guards.push(monitorSnapshotGuard(await snapshot(db), now));
   try {
-    const changes = await db.commit([monitorSnapshotGuard(monitors, now), ...writes]);
-    return changes.slice(1);
+    const changes = await db.commit([...guards, ...writes]);
+    return changes.slice(guards.length);
   } catch (error) {
     if (!String(error).includes('NOT NULL constraint failed: live_state.json')) throw error;
-    await snapshot(db);
+    if (parent !== undefined) await snapshot(db);
+    else if (hasRefs) throw new MonitorChanged('group_or_tag_changed');
     throw new MonitorChanged();
   }
 }
@@ -57,7 +111,7 @@ export function monitorSnapshotGuard(monitors: Monitor[], now: number): { sql: s
     // A failed NOT NULL check rolls back the entire D1 batch, including history and outbox.
     // NOT NULL 检查失败会回滚整个 D1 批次，包括历史记录和待发送通知。
     sql: `INSERT INTO live_state (id, json, updated_at)
-      SELECT 'all', CASE WHEN NOT EXISTS (
+      SELECT 'all', CASE WHEN NOT ${INVALID_D1_LIVE_STATE} AND NOT EXISTS (
         SELECT 1 FROM json_each(?) snapshot LEFT JOIN monitors m ON m.id=json_extract(snapshot.value, '$.id')
         WHERE m.id IS NULL OR ${mismatch}
       ) THEN COALESCE((SELECT json FROM live_state WHERE id='all'), '{}') ELSE NULL END, ?
@@ -93,16 +147,17 @@ export async function lockMonitorSnapshots(tx: DBAdapter, monitors: Monitor[]): 
 }
 
 /** 提交前核对探测时的监控快照，拒绝将旧配置结果写入已变更的监控。 / Check the probe's monitor snapshot before committing to reject results for a changed configuration. */
-export async function commitMonitorWrites(db: DBAdapter, monitor: Monitor, now: number, writes: { sql: string; params: unknown[] }[]): Promise<void> {
+export async function commitMonitorWrites(db: DBAdapter, monitor: Monitor, now: number, writes: { sql: string; params: unknown[] }[], previous: LiveState): Promise<void> {
   if (db.type === 'postgres') {
     await db.transaction(async (tx) => {
       await lockMonitorSnapshots(tx, [monitor]);
+      await lockLiveSnapshots(tx, previous, [monitor.id]);
       for (const write of writes) await tx.execute(write.sql, write.params);
     });
     return;
   }
   try {
-    await db.commit(guardMonitorWrites([monitor], now, writes));
+    await db.commit([liveSnapshotGuard(previous, [monitor.id], now), ...guardMonitorWrites([monitor], now, writes)]);
   } catch (error) {
     if (String(error).includes('NOT NULL constraint failed: live_state.json')) throw new MonitorChanged();
     throw error;

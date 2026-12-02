@@ -285,7 +285,7 @@ func (a *App) executeSubscription(ctx context.Context, subscription, run Object,
 			}
 			_ = a.store.put(context.Background(), "subscription_run", token, run)
 			nextDue = time.Now().Unix() + 3600
-			_ = a.store.mutate(context.Background(), func(tx *transaction) error {
+			_ = a.store.mutateDomain(context.Background(), domainSubscriptions, func(tx *transaction) error {
 				current, err := tx.get("subscription", id)
 				if err != nil || current == nil {
 					return err
@@ -422,7 +422,7 @@ func (a *App) executeSubscription(ctx context.Context, subscription, run Object,
 	for offset := int(integer(checkpoint, "offset")); ; offset += 25 {
 		lastBatch := offset+25 >= len(allSources)
 		batch := allSources[min(offset, len(allSources)):min(offset+25, len(allSources))]
-		err = a.store.mutate(ctx, func(tx *transaction) error {
+		err = a.store.mutateDomain(ctx, domainSubscriptions, func(tx *transaction) error {
 			current, err := tx.get("subscription", id)
 			if err != nil {
 				return err

@@ -119,7 +119,7 @@ func (a *App) aiRoutes() {
 			if err != nil {
 				return err
 			}
-			err = a.store.mutate(r.Context(), func(tx *transaction) error {
+			err = a.store.mutateDomain(r.Context(), domainAI, func(tx *transaction) error {
 				row, err := tx.get(aiKind(kind), r.PathValue("id"))
 				if err != nil {
 					return err
@@ -222,7 +222,7 @@ func (a *App) aiSave(w http.ResponseWriter, r *http.Request, kind string, create
 		delete(input, "headers")
 	}
 	var saved Object
-	err = a.store.mutate(r.Context(), func(tx *transaction) error {
+	err = a.store.mutateDomain(r.Context(), domainAI, func(tx *transaction) error {
 		var previous Object
 		if !create {
 			var err error

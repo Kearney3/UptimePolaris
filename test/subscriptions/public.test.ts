@@ -21,7 +21,7 @@ Object.defineProperty(globalThis, 'caches', { configurable: true, value: { defau
   async delete(key: Request) { deleted.push(key.url); return cached.delete(key.url); },
 } } });
 try {
-  const env = { DB: await mf.getD1Database('DB'), CONFIG: await mf.getKVNamespace('CONFIG'), UPTIME: { writeDataPoint() {} }, DATABASE_TYPE: 'd1', PBKDF2_ITERATIONS: '3000', ADMIN_TOKEN: 'public-visibility-fixture-token', AUTOMATIC_NOTIFICATIONS_DISABLED: 'true' } as unknown as Env;
+  const env = { DB: await mf.getD1Database('DB'), CONFIG: await mf.getKVNamespace('CONFIG'), UPTIME: { writeDataPoint() {} }, DATABASE_TYPE: 'd1', PBKDF2_ITERATIONS: '5000', ADMIN_TOKEN: 'public-visibility-fixture-token', AUTOMATIC_NOTIFICATIONS_DISABLED: 'true' } as unknown as Env;
   await bootstrapSchema(env);
   await withDBScope(env, async env => {
     const request = async (method: string, path: string, body: unknown, admin: boolean, want: number) => {

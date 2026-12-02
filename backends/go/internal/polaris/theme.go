@@ -470,7 +470,7 @@ func (a *App) installTheme(ctx context.Context, raw []byte, source string) (Obje
 	for _, content := range files {
 		total += len(content)
 	}
-	e = a.store.mutate(ctx, func(t *transaction) error {
+	e = a.store.mutateDomain(ctx, domainPresentation, func(t *transaction) error {
 		all, e := t.list("theme")
 		if e != nil {
 			return e
@@ -851,7 +851,7 @@ func (a *App) deleteTheme(w http.ResponseWriter, r *http.Request) error {
 		return failure("theme_busy", 409)
 	}
 	defer a.store.release(context.Background(), "theme:"+id, owner, 0)
-	e = a.store.mutate(r.Context(), func(t *transaction) error {
+	e = a.store.mutateDomain(r.Context(), domainPresentation, func(t *transaction) error {
 		state, e := t.get("config", "presentation")
 		if e != nil {
 			return e
@@ -892,7 +892,7 @@ func (a *App) deleteTheme(w http.ResponseWriter, r *http.Request) error {
 	if e = os.RemoveAll(target); e != nil {
 		return failure("theme_delete_failed", 503)
 	}
-	e = a.store.mutate(r.Context(), func(t *transaction) error {
+	e = a.store.mutateDomain(r.Context(), domainPresentation, func(t *transaction) error {
 		versions, e := t.list("theme_version")
 		if e != nil {
 			return e

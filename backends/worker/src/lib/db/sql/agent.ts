@@ -7,7 +7,8 @@ const d1 = {
        (agent_id, os, arch, kernel, cpu_model, cpu_cores,
         public_ip, public_ipv6, isp, region, virtualization, transport, version, report_interval_secs, probe_capabilities,
         updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+     SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+       WHERE EXISTS (SELECT 1 FROM agents WHERE id = ? AND active = 1)
      ON CONFLICT(agent_id) DO UPDATE SET
        os             = excluded.os,
        arch           = excluded.arch,
@@ -36,7 +37,8 @@ const d1 = {
         process_count, uptime, message,
         interfaces_json, mounts_json,
         reported_at, updated_at, gpus_json, sensors_json, containers_json)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+     SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+       WHERE EXISTS (SELECT 1 FROM agents WHERE id = ? AND active = 1)
      ON CONFLICT(agent_id) DO UPDATE SET
        cpu_usage        = excluded.cpu_usage,
        mem_used         = excluded.mem_used,
@@ -64,13 +66,13 @@ const d1 = {
        containers_json  = COALESCE(excluded.containers_json, machine_live.containers_json),
        reported_at      = excluded.reported_at,
        updated_at       = excluded.updated_at
-     WHERE machine_live.reported_at IS NULL OR excluded.reported_at >= machine_live.reported_at`,
+     WHERE machine_live.reported_at IS NULL OR excluded.reported_at > machine_live.reported_at`,
 
   upsertFinalized: `INSERT INTO machine_history
        (agent_id, bucket_ts, cpu_avg, cpu_max, mem_pct_avg, mem_pct_max,
         load_1_avg, load_5_avg, sample_count, duration_sec, quality,
-        net_up_bytes, net_down_bytes, network_duration_sec)
-     SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'aggregate', ?, ?, ?
+        net_up_bytes, net_down_bytes, network_duration_sec, cpu_samples, mem_samples)
+     SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'aggregate', ?, ?, ?, ?, ?
       WHERE EXISTS (SELECT 1 FROM agents WHERE id = ? AND active = 1)
      ON CONFLICT(agent_id, bucket_ts) DO NOTHING`,
   recordAvailability: `INSERT INTO agent_uptime_daily(monitor_id, day, total, up, warn, last_minute_ts)
@@ -198,13 +200,13 @@ const postgresLive: AgentLiveSQL = {
        containers_json  = COALESCE(EXCLUDED.containers_json, machine_live.containers_json),
        reported_at      = EXCLUDED.reported_at,
        updated_at       = EXCLUDED.updated_at
-     WHERE machine_live.reported_at IS NULL OR EXCLUDED.reported_at >= machine_live.reported_at`,
+     WHERE machine_live.reported_at IS NULL OR EXCLUDED.reported_at > machine_live.reported_at`,
   upsertFinalized: `INSERT INTO machine_history
        (agent_id, bucket_ts, cpu_avg, cpu_max, mem_pct_avg, mem_pct_max,
         load_1_avg, load_5_avg, sample_count, duration_sec, quality,
-        net_up_bytes, net_down_bytes, network_duration_sec)
-     SELECT $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 'aggregate', $11, $12, $13
-      WHERE EXISTS (SELECT 1 FROM agents WHERE id = $14 AND active = 1)
+        net_up_bytes, net_down_bytes, network_duration_sec, cpu_samples, mem_samples)
+     SELECT $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 'aggregate', $11, $12, $13, $14, $15
+      WHERE EXISTS (SELECT 1 FROM agents WHERE id = $1 AND active = 1)
      ON CONFLICT(agent_id, bucket_ts) DO NOTHING`,
   recordAvailability: `INSERT INTO agent_uptime_daily(monitor_id, day, total, up, warn, last_minute_ts)
      SELECT $1, to_char(to_timestamp($2) AT TIME ZONE 'UTC', 'YYYY-MM-DD'), 1,

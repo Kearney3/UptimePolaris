@@ -50,6 +50,8 @@ type App struct {
 	cancel             context.CancelFunc
 	wg                 sync.WaitGroup
 	semaphore          chan struct{}
+	notificationWake   chan struct{}
+	notificationWG     sync.WaitGroup
 	icmpAvailable      bool
 	startedAt          time.Time
 	storeLock          sync.RWMutex
@@ -133,10 +135,16 @@ func newApp(ctx context.Context, c Config, offlineMigration bool) (*App, error) 
 	}
 	a.routes()
 	a.updateRoutes()
+	a.startNotificationWorkers()
 	return a, nil
 }
 
-func (a *App) Close() error { a.cancel(); a.wg.Wait(); return a.store.Close() }
+func (a *App) Close() error {
+	a.cancel()
+	a.notificationWG.Wait()
+	a.wg.Wait()
+	return a.store.Close()
+}
 func (a *App) Start() {
 	a.wg.Add(1)
 	go func() {
@@ -203,14 +211,6 @@ func (a *App) Handler() http.Handler {
 				return
 			}
 			defer a.setupLock.Unlock()
-			select {
-			case <-a.setupReady:
-				a.storeLock.RLock()
-				defer a.storeLock.RUnlock()
-			default:
-				a.storeLock.Lock()
-				defer a.storeLock.Unlock()
-			}
 		} else if !isAgentSocket {
 			a.storeLock.RLock()
 			defer a.storeLock.RUnlock()

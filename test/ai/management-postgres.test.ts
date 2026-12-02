@@ -51,7 +51,7 @@ try {
         assert.deepEqual(await new AiStore(adapter).channels(), []);
       } finally { await adapter.close(); }
       if (!fresh) {
-        const env = { DATABASE_TYPE: 'postgres', DATABASE_URL: url, CONFIG: await mf.getKVNamespace('CONFIG'), ADMIN_TOKEN: 'fixture-ai-installation-key', PBKDF2_ITERATIONS: '3000', UPTIME: { writeDataPoint() {} } } as Env;
+        const env = { DATABASE_TYPE: 'postgres', DATABASE_URL: url, CONFIG: await mf.getKVNamespace('CONFIG'), ADMIN_TOKEN: 'fixture-ai-installation-key', PBKDF2_ITERATIONS: '5000', UPTIME: { writeDataPoint() {} } } as Env;
         await workerApiScenario(env, async id => (await sql`SELECT credential_ciphertext FROM ai_channels WHERE id=${id}`)[0].credential_ciphertext);
       }
       console.log(`PASS AI Worker PostgreSQL ${fresh ? 'fresh schema' : 'upgrade and complete management API contract'}`);

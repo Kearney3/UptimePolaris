@@ -3,7 +3,7 @@
 
 import { randomUUID } from 'node:crypto';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, rmdirSync, unlinkSync, writeFileSync } from 'node:fs';
 import net from 'node:net';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -13,7 +13,8 @@ const root = mkdtempSync(join(tmpdir(), 'uptime-polaris-pg-real-'));
 const dataDir = join(root, 'data');
 const owner = randomUUID();
 const marker = join(root, '.uptime-polaris-pg-owner');
-const output = resolve('artifacts/tmp/postgres-real.mjs');
+const bundleDir = mkdtempSync(resolve('test/.postgres-real-'));
+const output = join(bundleDir, 'postgres-real.mjs');
 let startAttempted = false;
 let port;
 let pgCtl;
@@ -75,6 +76,8 @@ try {
     },
   });
 } finally {
+  if (existsSync(output)) unlinkSync(output);
+  rmdirSync(bundleDir);
   const resolvedRoot = realpathSync(root);
   const tempRoot = realpathSync(tmpdir());
   if (!resolvedRoot.startsWith(tempRoot + (process.platform === 'win32' ? '\\' : '/'))) {

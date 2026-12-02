@@ -1,3 +1,5 @@
+import { dailySyncSQL } from '../db/sql/daily-sync';
+import { parseLiveState, parseDayStats } from '../monitor/stored-json';
 import { pruneLatency } from '../agent/latency';
 import { pruneAgentDaily, queryAgentDaily, storeAgentDaily } from '../agent/history';
 import { mergeDayObservation } from '../monitor/daily-stats';
@@ -59,7 +61,7 @@ export function runSync(env: Env): Promise<SyncResult> {
 
 async function runSyncScoped(env: Env): Promise<SyncResult> {
   try { await archiveAiDays(env, Math.floor(Date.now()/1000)); }
-  catch { console.warn(JSON.stringify({ event: 'ai_archive_incomplete' })); }
+  catch (error) { console.warn(JSON.stringify({ event: 'ai_archive_incomplete', err: String(error) })); }
   const db = getDB(env);
   const monitors = await db.query<{ id: string; type: string; active?: number }>(monitorSQL[db.type].listAll);
   const agents = await db.query<{ id: string }>('SELECT id FROM agents');
@@ -201,10 +203,8 @@ async function materializeEndedNativeDays(
   const materialized = new Set<string>();
   const db = getDB(env);
   const row = await db.queryOne<{ json: string }>(liveStateSQL[db.type].read, ['all']);
-  if (!row?.json) return materialized;
-  let state: LiveState;
-  try { state = JSON.parse(row.json) as LiveState; }
-  catch { return materialized; }
+  if (!row) return materialized;
+  const state = parseLiveState(row.json);
   const completed = closeEndedAvailabilityDays(state, dayKeyOffset(0));
   if (completed.size === 0) return materialized;
   const existing = await loadUptime(env, monitors.map((monitor) => monitor.id));
@@ -231,12 +231,12 @@ function sameDayStat(left: DayStat, right: DayStat): boolean {
 async function readSyncCursor(env: Env): Promise<string | null> {
   const db = getDB(env);
   const row = await db.queryOne<{ json: string }>(liveStateSQL[db.type].read, ['sync']);
-  try {
-    const cursor = (JSON.parse(row?.json ?? '{}') as { cursor?: unknown }).cursor;
-    return typeof cursor === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(cursor) ? cursor : null;
-  } catch {
-    return null;
-  }
+  if (!row) return null;
+  const value: unknown = JSON.parse(row.json);
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('invalid sync cursor');
+  const cursor = (value as { cursor?: unknown }).cursor;
+  if (typeof cursor !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(cursor)) throw new Error('invalid sync cursor');
+  return cursor;
 }
 
 async function writeSyncCursor(env: Env, cursor: string): Promise<void> {
@@ -258,15 +258,12 @@ interface SyncMarker {
 async function readSyncMarker(env: Env): Promise<SyncMarker> {
   const db = getDB(env);
   const row = await db.queryOne<{ json: string }>(liveStateSQL[db.type].read, ['sync-meta']);
-  try {
-    const value = JSON.parse(row?.json ?? '{}') as { day?: unknown; retryAt?: unknown };
-    return {
-      ...(typeof value.day === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value.day) ? { day: value.day } : {}),
-      ...(typeof value.retryAt === 'number' && Number.isFinite(value.retryAt) ? { retryAt: value.retryAt } : {}),
-    };
-  } catch {
-    return {};
-  }
+  if (!row) return {};
+  const value = JSON.parse(row.json) as SyncMarker;
+  if (!value || typeof value !== 'object' || Array.isArray(value) ||
+      value.day !== undefined && (typeof value.day !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value.day)) ||
+      value.retryAt !== undefined && (typeof value.retryAt !== 'number' || !Number.isFinite(value.retryAt))) throw new Error('invalid sync marker');
+  return value;
 }
 
 async function writeSyncMarker(env: Env, marker: SyncMarker): Promise<void> {
@@ -286,15 +283,8 @@ async function writeSyncMarker(env: Env, marker: SyncMarker): Promise<void> {
  */
 async function claimDailySync(env: Env, day: string, now: number): Promise<boolean> {
   const db = getDB(env);
-  const pg = db.type === 'postgres';
-  // D1 用 json_extract；PostgreSQL 用 `->>` 与显式转型。 / D1 uses json_extract; PostgreSQL uses `->>` with an explicit cast.
-  const storedDay = pg ? "COALESCE(live_state.json->>'day', '')" : "COALESCE(json_extract(live_state.json, '$.day'), '')";
-  const storedRetry = pg ? "COALESCE((live_state.json->>'retryAt')::bigint, 0)" : "COALESCE(json_extract(live_state.json, '$.retryAt'), 0)";
-  const arg = (n: number) => (pg ? `$${n}` : `?${n}`);
   const result = await db.execute(
-    `INSERT INTO live_state (id, json, updated_at) VALUES ('sync-meta', ${arg(1)}, ${arg(2)})
-     ON CONFLICT(id) DO UPDATE SET json = excluded.json, updated_at = excluded.updated_at
-     WHERE ${storedDay} <> ${arg(3)} AND ${storedRetry} <= ${arg(4)}`,
+    dailySyncSQL[db.type],
     [JSON.stringify({ retryAt: now + SYNC_RETRY_SECONDS }), now, day, now],
   );
   return result.rowsAffected === 1;
@@ -343,12 +333,7 @@ async function pruneHistory(env: Env, maxDays = MAX_DAYS): Promise<void> {
   const pending: { monitor_id: string; days: DayStat[] }[] = [];
 
   for (const row of rows) {
-    let days: DayStat[];
-    try {
-      days = JSON.parse(row.days_json) as DayStat[];
-    } catch {
-      continue;
-    }
+    const days = parseDayStats(row.days_json);
     const kept = days.filter((d) => d.d >= cutoff);
     if (kept.length !== days.length) pending.push({ monitor_id: row.monitor_id, days: kept });
   }

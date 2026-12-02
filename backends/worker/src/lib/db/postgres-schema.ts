@@ -159,5 +159,13 @@ export const POSTGRES_MIGRATIONS: readonly { name: string; sql: string }[] = [
   {
     "name": "0043_agent_probe_capabilities.postgres.sql",
     "sql": "ALTER TABLE agent_probe_jobs DROP CONSTRAINT IF EXISTS agent_probe_jobs_probe_type_check;\nALTER TABLE agent_probe_jobs ADD CONSTRAINT agent_probe_jobs_probe_type_check CHECK (probe_type IN ('http','tcp','udp','icmp','dns','tls','websocket','http_chain','redis','postgres','mysql','grpc','smtp','imap','mqtt'));\n"
+  },
+  {
+    "name": "0044_runtime_settings.postgres.sql",
+    "sql": "CREATE TABLE runtime_settings (\n  id TEXT PRIMARY KEY CHECK (id='main'),\n  json TEXT NOT NULL,\n  revision TEXT NOT NULL\n);\nINSERT INTO runtime_settings(id,json,revision) VALUES('main','{}','initial');\nCREATE UNIQUE INDEX idx_monitors_num_id ON monitors(num_id);\nSELECT setval(pg_get_serial_sequence('monitors','num_id'),\n  GREATEST(COALESCE((SELECT MAX(num_id) FROM monitors),1),(SELECT last_value FROM monitors_num_id_seq)),\n  (SELECT is_called FROM monitors_num_id_seq) OR EXISTS(SELECT 1 FROM monitors));\n"
+  },
+  {
+    "name": "0045_agent_summary_samples.postgres.sql",
+    "sql": "ALTER TABLE machine_history ADD COLUMN IF NOT EXISTS cpu_samples DOUBLE PRECISION;\nALTER TABLE machine_history ADD COLUMN IF NOT EXISTS mem_samples DOUBLE PRECISION;\n"
   }
 ];

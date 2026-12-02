@@ -8,6 +8,9 @@ import { handleAgentHttpPush } from './http-push';
 import { handleAgentCommandResult, handleAgentProbePoll, handleAgentProbeResult, handleProbeSources } from './probes';
 import { handleAgentWebSocket } from './websocket';
 import { handleAgentConfigurationExchange } from './runtime-config';
+import { boundedRequestBody } from '../http/body-limit';
+
+agentTransportRoutes.use('/api/public/agent/*', boundedRequestBody);
 
 agentTransportRoutes.get('/api/public/agent/capabilities', agentCapabilities);
 agentTransportRoutes.post('/api/public/agent/config/:token', handleAgentConfigurationExchange);

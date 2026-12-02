@@ -20,9 +20,9 @@ const bundled = await build({
       export default { async fetch(request, env, ctx) {
         const path = new URL(request.url).pathname;
         if (path === '/__timeouts') return Response.json(timeouts);
-        /** 模拟 KV 写入失败：设置写入必须整体失败，不得留下部分值。 / Simulate a KV write failure; the settings write must fail without partial values. */
+        // SQL failure must leave the previous settings intact.
         if (path === '/__fail-settings-write') {
-          const broken = { ...env, CONFIG: { get: async () => ({}), put: async () => { throw new Error('kv unavailable'); }, delete: async () => {} } };
+          const broken = { ...env, DB: { prepare() { throw new Error('sql unavailable'); } } };
           try { await writeSettings(broken, { 'site.title': 'changed' }); return Response.json({ ok: true }); }
           catch { resetSettingsCache(); return Response.json({ ok: false }, { status: 503 }); }
         }
@@ -90,7 +90,7 @@ try {
     await db.prepare('INSERT INTO pending_notifications(id,event_id,channel_id,payload_json,created_at) VALUES(?,?,?,?,?)')
       .bind(id, id + ':outage', 'fixture-channel', JSON.stringify({ event: { monitorId: id } }), now).run();
   }
-  await db.prepare('INSERT INTO live_state(id,json,updated_at) VALUES(?,?,?)')
+  await db.prepare('INSERT INTO live_state(id,json,updated_at) VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET json=excluded.json,updated_at=excluded.updated_at')
     .bind('all', JSON.stringify(Object.fromEntries(agents.map((id) => [id, { st: 1, ts: now, v: 0, code: 0, msg: '', fails: 0 }]))), now).run();
   await request('/api/public/status');
   assert.equal((await request('/api/admin/agents/' + machines[0], 'DELETE')).status, 409);
@@ -107,8 +107,7 @@ try {
   await request('/api/admin/settings', 'PUT', { 'site.title': 'original' });
   const failed = await request('/__fail-settings-write');
   assert.equal(failed.status, 503);
-  const kv = await mf.getKVNamespace('CONFIG');
-  assert.equal((await kv.get('settings', 'json'))['site.title'], 'original');
+  assert.equal(JSON.parse((await db.prepare("SELECT json FROM runtime_settings WHERE id='main'").first()).json)['site.title'], 'original');
 
   const preview = await request('/api/monitors/check', 'POST', { name: 'preview', type: 'http', target: 'https://fixture.test', timeout_ms: 60000 });
   assert.equal(preview.status, 200);

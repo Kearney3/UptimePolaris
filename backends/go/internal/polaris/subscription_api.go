@@ -393,7 +393,7 @@ func (a *App) createSubscription(w http.ResponseWriter, r *http.Request) error {
 	row["sourceHosts"] = subscriptionSourceHosts(config)
 	row["sourcePageUrl"] = subscriptionSourcePage(config)
 	object(row["runtime"])["itemCount"], object(row["runtime"])["selectedCount"] = len(available), len(chosen)
-	err = a.store.mutate(r.Context(), func(tx *transaction) error {
+	err = a.store.mutateDomain(r.Context(), domainSubscriptions, func(tx *transaction) error {
 		replay, err := tx.get("subscription_create", requestID)
 		if err != nil {
 			return err
@@ -479,7 +479,7 @@ func (a *App) patchSubscription(w http.ResponseWriter, r *http.Request) error {
 		changes["notifications"] = policy
 	}
 	var result Object
-	err = a.store.mutate(r.Context(), func(tx *transaction) error {
+	err = a.store.mutateDomain(r.Context(), domainSubscriptions, func(tx *transaction) error {
 		row, err := tx.get("subscription", r.PathValue("id"))
 		if err != nil {
 			return err
@@ -538,7 +538,7 @@ func (a *App) patchSubscriptionItems(w http.ResponseWriter, r *http.Request) err
 			return err
 		}
 		var result Object
-		err = a.store.mutate(r.Context(), func(tx *transaction) error {
+		err = a.store.mutateDomain(r.Context(), domainSubscriptions, func(tx *transaction) error {
 			row, err := tx.get("subscription_item", id)
 			if err != nil {
 				return err
@@ -614,7 +614,7 @@ func (a *App) deleteSubscription(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	id := r.PathValue("id")
-	err = a.store.mutate(r.Context(), func(tx *transaction) error {
+	err = a.store.mutateDomain(r.Context(), domainSubscriptions, func(tx *transaction) error {
 		row, err := tx.get("subscription", id)
 		if err != nil {
 			return err

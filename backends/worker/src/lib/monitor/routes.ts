@@ -19,7 +19,7 @@ import { getDB } from '../db/factory';
 import { agentSQL } from '../db/sql/agent';
 import { monitorSQL } from '../db/sql/monitors';
 import { groupExists } from '../group/groups';
-import { existingTagIds, loadMonitorTags, setMonitorTags } from '../group/tags';
+import { existingTagIds, loadMonitorTags, monitorTagWrites } from '../group/tags';
 import { runMonitorCheck } from '../jobs/tick';
 import { invalidateMonitorDetail, visibilityRevisionWrite } from '../public/cache';
 import { readAll } from '../settings/store';
@@ -151,7 +151,7 @@ monitorRoutes.post('/api/monitors', async (c) => {
   const defaults = (await readAll(c.env)).values;
   const defaultIntervalSec = defaults['monitor.defaultIntervalSec'] as number;
   const defaultTimeoutMs = defaults['monitor.defaultTimeoutMs'] as number;
-  const insertWrites = [{ sql: monitorSQL[db.type].insert + ' ON CONFLICT (id) DO NOTHING', params: [
+  const insertWrites = [{ sql: monitorSQL[db.type].insert + (db.type === 'postgres' ? ' RETURNING num_id' : ''), params: [
     id,
 
     nonEmptyString(body.name)!,
@@ -175,19 +175,18 @@ monitorRoutes.post('/api/monitors', async (c) => {
     now,
     now,
   ] }, visibilityRevisionWrite(now, db.type === 'postgres')];
+  insertWrites.push(...monitorTagWrites(db, id, body.tag_ids ?? []));
   let inserted: number;
   try {
-    [inserted] = await commitMonitorConfiguration(db, id, options, now, insertWrites);
+    [inserted] = await commitMonitorConfiguration(db, id, options, now, insertWrites, { groupId: body.group_id, tagIds: body.tag_ids });
   } catch (error) {
+    if (/UNIQUE constraint failed: monitors.id|monitors_pkey/.test(String(error))) return c.json({ error: 'conflict' }, 409);
     if (error instanceof MonitorAlertParentInvalid) return c.json({ error: error.message }, 400);
     if (error instanceof MonitorChanged) return c.json({ error: 'monitor_changed' }, 409);
     throw error;
   }
   if (!inserted) return c.json({ error: 'conflict' }, 409);
 
-  if (body.tag_ids !== undefined) {
-    await setMonitorTags(c.env, id, body.tag_ids);
-  }
 
   invalidateConfig();
   logMeta('insert_monitor', lastD1Meta(db));
@@ -244,9 +243,9 @@ monitorRoutes.put('/api/monitors/:id', async (c) => {
   const parentError = await validateMonitorAlertParent(c.env, id, options);
   if (parentError) return c.json({ error: parentError }, 400);
   let oldSource: { type?: string; agent_id?: string } | undefined;
-  try { oldSource = (JSON.parse(stored.options_json) as { check_source?: { type?: string; agent_id?: string } }).check_source; } catch { oldSource = undefined; }
+  oldSource = (JSON.parse(stored.options_json) as { check_source?: { type?: string; agent_id?: string } }).check_source;
   let nextSource: { type?: string; agent_id?: string } | undefined;
-  try { nextSource = (JSON.parse(options) as { check_source?: { type?: string; agent_id?: string } }).check_source; } catch { nextSource = undefined; }
+  nextSource = (JSON.parse(options) as { check_source?: { type?: string; agent_id?: string } }).check_source;
   const preserveUnavailableSource = oldSource?.type === 'agent' && oldSource.agent_id === nextSource?.agent_id && type === stored.type;
   const checks = { ssl: Boolean(body.check_ssl ?? stored.check_ssl), domain: Boolean(body.check_domain ?? stored.check_domain), dns: Boolean(body.check_dns ?? stored.check_dns) };
   const preserveChecks = Boolean(stored.check_ssl) === checks.ssl && Boolean(stored.check_domain) === checks.domain && Boolean(stored.check_dns) === checks.dns;
@@ -298,25 +297,19 @@ monitorRoutes.put('/api/monitors/:id', async (c) => {
       { sql: monitorSQL[updateDb.type].removeLiveEntry, params: [updateDb.type === 'postgres' ? id : '$.' + JSON.stringify(id)] },
     );
   }
+  if (body.group_id !== undefined) updateWrites.push({ sql: monitorSQL[updateDb.type].setGroup, params: [body.group_id ?? null, now, id] });
+  if (body.tag_ids !== undefined) updateWrites.push(...monitorTagWrites(updateDb, id, body.tag_ids));
   let updateResults: number[];
   try {
-    updateResults = await commitMonitorConfiguration(updateDb, id, options, now, updateWrites);
+    updateResults = await commitMonitorConfiguration(updateDb, id, options, now, updateWrites, { groupId: body.group_id, tagIds: body.tag_ids });
   } catch (error) {
+    if (/UNIQUE constraint failed: monitors.id|monitors_pkey/.test(String(error))) return c.json({ error: 'conflict' }, 409);
     if (error instanceof MonitorAlertParentInvalid) return c.json({ error: error.message }, 400);
     if (error instanceof MonitorChanged) return c.json({ error: 'monitor_changed' }, 409);
     throw error;
   }
 
   if (updateResults[0] === 0) return c.json({ error: 'not_found' }, 404);
-
-  if (body.group_id !== undefined) {
-    const groupDb = getDB(c.env);
-    await groupDb.execute(monitorSQL[groupDb.type].setGroup, [body.group_id ?? null, now, id]);
-  }
-
-  if (body.tag_ids !== undefined) {
-    await setMonitorTags(c.env, id, body.tag_ids);
-  }
 
   invalidateConfig();
   invalidateLive();
@@ -328,7 +321,7 @@ monitorRoutes.put('/api/monitors/:id', async (c) => {
       [id],
     );
     await invalidateMonitorDetail(caches.default, new URL(c.req.url).origin, { uuid: id, numId: row?.num_id ?? null });
-  } catch {}
+  } catch (error) { console.error(JSON.stringify({ event: 'monitor_cache_invalidation_failed', err: String(error) })); }
 
   return c.json({
     ok: true,
@@ -380,7 +373,7 @@ monitorRoutes.post('/api/monitors/:id/check', async (c) => {
 
   try {
     await invalidateMonitorDetail(caches.default, new URL(c.req.url).origin, { uuid: id, numId: monitor.num_id });
-  } catch {}
+  } catch (error) { console.error(JSON.stringify({ event: 'monitor_cache_invalidation_failed', err: String(error) })); }
 
   return c.json({
     ok: true,

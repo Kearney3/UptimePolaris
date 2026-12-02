@@ -6,6 +6,7 @@ import { heartbeatSQL } from '../db/sql/heartbeat';
 import { liveStateSQL } from '../db/sql/live-state';
 import { monitorSQL } from '../db/sql/monitors';
 import { mergeDay, mergeDayObservation } from './daily-stats';
+import { parseLiveState, parseDayStats, parseHeartbeatRing } from './stored-json';
 import { readSetting } from '../settings/store';
 
 /** The last heartbeat of one push monitor, as `push_heartbeats` stores it. / `push_heartbeats` 中存储的单个 Push 监控最新心跳。 */
@@ -83,14 +84,7 @@ export async function loadLiveFresh(env: Env): Promise<LiveState> {
   const db = getDB(env);
   const row = await db.queryOne<{ json: string }>(liveStateSQL[db.type].read, ['all']);
 
-  let state: LiveState = {};
-  if (row?.json) {
-    try {
-      state = JSON.parse(row.json) as LiveState;
-    } catch {
-      state = {};
-    }
-  }
+  const state = row ? parseLiveState(row.json) : {};
   liveCache = { at: Date.now(), target: databaseIdentity(env), state };
   return state;
 }
@@ -112,11 +106,7 @@ export async function loadUptime(
       batch,
     );
     for (const row of rows) {
-      try {
-        out.set(row.monitor_id, JSON.parse(row.days_json) as DayStat[]);
-      } catch {
-        out.set(row.monitor_id, []);
-      }
+      out.set(row.monitor_id, parseDayStats(row.days_json));
     }
   }
   return out;
@@ -134,14 +124,7 @@ export async function upsertDay(
     [monitorId],
   );
 
-  let existing: DayStat[] = [];
-  if (row?.days_json) {
-    try {
-      existing = JSON.parse(row.days_json) as DayStat[];
-    } catch {
-      existing = [];
-    }
-  }
+  const existing = row ? parseDayStats(row.days_json) : [];
 
   const preserved = mergeDayObservation(existing.find(entry => entry.d === day.d), day);
   const retentionDays = await readSetting(env, 'retention.availabilityDays');
@@ -193,11 +176,7 @@ async function loadHeartbeatTransitions(
       batch,
     );
     for (const row of rows) {
-      try {
-        out.set(row.id, JSON.parse(row.json) as RingHeartbeat[]);
-      } catch {
-        out.set(row.id, []);
-      }
+      out.set(row.id, parseHeartbeatRing(row.json));
     }
   }
   return out;
@@ -255,8 +234,7 @@ export async function prepareAvailabilityDayWrites(
       monitorSQL[db.type].uptimeForIds(placeholders), batch,
     );
     for (const row of rows) {
-      try { existing.set(row.monitor_id, JSON.parse(row.days_json) as DayStat[]); }
-      catch { existing.set(row.monitor_id, []); }
+      existing.set(row.monitor_id, parseDayStats(row.days_json));
     }
   }
   return [...completed].map(([monitorId, day]) => {
@@ -271,25 +249,15 @@ function mergeHeartbeatRing(previous: RingHeartbeat[], heartbeat: RingHeartbeat)
   return [...previous.filter((point) => point.t !== heartbeat.t), heartbeat].slice(-RING_SIZE);
 }
 
-/** Load all Push heartbeats in one query; query failures return an empty map. / 一次查询加载所有 Push 心跳；查询失败返回空映射。 */
 export async function loadPushHeartbeats(
   env: Env,
 ): Promise<Map<string, PushHeartbeat>> {
   const out = new Map<string, PushHeartbeat>();
 
   const db = getDB(env);
-  let rows: { monitor_id: string; ts: number; status: number; msg: string; ping: number }[];
-  try {
-    rows = await db.query<{
-      monitor_id: string;
-      ts: number;
-      status: number;
-      msg: string;
-      ping: number;
-    }>(heartbeatSQL[db.type].pushAll);
-  } catch {
-    return out;
-  }
+  const rows = await db.query<{
+    monitor_id: string; ts: number; status: number; msg: string; ping: number;
+  }>(heartbeatSQL[db.type].pushAll);
 
   for (const row of rows) {
     out.set(row.monitor_id, {

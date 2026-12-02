@@ -38,7 +38,7 @@ const mf = new Miniflare({ modules: true, script: bundle.outputFiles[0].text, ho
   compatibilityDate: '2025-01-01', compatibilityFlags: ['nodejs_compat'],
   d1Databases: ['DB'], kvNamespaces: { CONFIG: 'agent-create-fixture-config' },
   analyticsEngineDatasets: { UPTIME: { dataset: 'agent_create_fixture' } },
-  bindings: { ADMIN_TOKEN: admin, PBKDF2_ITERATIONS: '3000' } });
+  bindings: { ADMIN_TOKEN: admin, PBKDF2_ITERATIONS: '5000' } });
 const request = (path, method = 'GET', body) => mf.dispatchFetch('http://fixture.test' + path, {
   method, redirect: 'manual', headers: { authorization: `Bearer ${admin}`, 'content-type': 'application/json' },
   ...(body === undefined ? {} : { body: JSON.stringify(body) }),

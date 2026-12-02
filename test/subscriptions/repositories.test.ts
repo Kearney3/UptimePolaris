@@ -19,7 +19,7 @@ const mf = new Miniflare({ modules: true, script: 'export default {fetch(){retur
 const original = globalThis.fetch;
 let offline = false;
 try {
-  const env = { DB: await mf.getD1Database('DB'), CONFIG: await mf.getKVNamespace('CONFIG'), UPTIME: { writeDataPoint() {} }, DATABASE_TYPE: 'd1', ADMIN_TOKEN: 'repository-fixture-admin-material', PBKDF2_ITERATIONS: '3000', AUTOMATIC_NOTIFICATIONS_DISABLED: 'true' } as unknown as Env;
+  const env = { DB: await mf.getD1Database('DB'), CONFIG: await mf.getKVNamespace('CONFIG'), UPTIME: { writeDataPoint() {} }, DATABASE_TYPE: 'd1', ADMIN_TOKEN: 'repository-fixture-admin-material', PBKDF2_ITERATIONS: '5000', AUTOMATIC_NOTIFICATIONS_DISABLED: 'true' } as unknown as Env;
   await bootstrapSchema(env);
   globalThis.fetch = async input => {
     const url = new URL(String(input));

@@ -153,7 +153,7 @@ func (a *App) aiEnabled(ctx context.Context) (bool, error) {
 }
 
 func (s *Store) upgradeAIPresentation(ctx context.Context) error {
-	return s.mutate(ctx, func(tx *transaction) error {
+	return s.mutateDomain(ctx, domainPresentation, func(tx *transaction) error {
 		state, err := tx.get("config", "presentation")
 		if err != nil {
 			return err
