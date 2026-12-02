@@ -251,11 +251,11 @@ try {
   assert.equal((await db.queryOne("SELECT state FROM agent_commands WHERE id='pg-lease-fixture'")).state, 'completed');
   console.log('PASS Postgres command lease expiry and atomic completion');
   await db.execute(agentLiveSQL.postgres.upsertFinalized, [
-    'pg-insert-fixture', summaryTs, 11.5, 22.5, 33.5, 44.5, 1.25, 2.25, 12, 60, 100, 200, 60, 'pg-insert-fixture',
+    'pg-insert-fixture', summaryTs, 11.5, 22.5, 33.5, 44.5, 1.25, 2.25, 12, 60, 100, 200, 60, 11, 10,
   ]);
   const snapshot = await db.queryOne(
     `SELECT cpu_avg, cpu_max, mem_pct_avg, mem_pct_max, sample_count, duration_sec, quality,
-            net_up_bytes, net_down_bytes
+            net_up_bytes, net_down_bytes, cpu_samples, mem_samples
        FROM machine_history WHERE agent_id = $1 AND bucket_ts = $2`,
     ['pg-insert-fixture', summaryTs],
   );
@@ -268,7 +268,9 @@ try {
   assert.equal(snapshot.quality, 'aggregate');
   assert.equal(Number(snapshot.net_up_bytes), 100);
   assert.equal(Number(snapshot.net_down_bytes), 200);
-  console.log('PASS Postgres agent.upsertFinalized: 14 params land on the right columns');
+  assert.equal(Number(snapshot.cpu_samples), 11);
+  assert.equal(Number(snapshot.mem_samples), 10);
+  console.log('PASS Postgres agent.upsertFinalized: 15 params land on the right columns');
 
   const dayStart = Date.UTC(2026, 0, 2, 0) / 1000;
   const availability = (minuteOffset, status) => [

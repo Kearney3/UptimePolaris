@@ -85,7 +85,6 @@ const mf = new Miniflare({
   script: worker.outputFiles[0].text,
   compatibilityDate: '2025-01-01',
   d1Databases: { DB: 'sync-recovery-fixture' },
-  kvNamespaces: { CONFIG: 'sync-recovery-config' },
   analyticsEngineDatasets: { UPTIME: { dataset: 'uptime_heartbeats' } },
 });
 
@@ -114,10 +113,11 @@ try {
   await db.prepare('INSERT INTO monitors (id,name,type,target,active,created_at,updated_at) VALUES (?,?,?,?,?,?,?)')
     .bind(pausedId, 'Paused exact fixture', 'http', 'https://example.invalid', 0, now, now).run();
   const priorSample = { d: failedDay, t: 60, u: 60, w: 0, avg: 12 };
+  const emptyMinutes = 'v1:' + 'A'.repeat(720);
   await db.prepare('INSERT INTO monitor_uptime (monitor_id,days_json,updated_at) VALUES (?,?,?)')
     .bind(pausedId, JSON.stringify([priorSample]), now).run();
   await db.prepare('INSERT INTO live_state (id,json,updated_at) VALUES (?,?,?)')
-    .bind('all', JSON.stringify({ [pausedId]: { availability: { endMinute: 0, minutes: [], daily: [failedDay, 1, 1, 0] } } }), now).run();
+    .bind('all', JSON.stringify({ [pausedId]: { st: 1, ts: now, availability: { endMinute: 0, minutes: emptyMinutes, daily: [failedDay, 1, 1, 0] } } }), now).run();
 
   const raceId = 'paused-race-fixture';
   await db.prepare('INSERT INTO monitors (id,name,type,target,active,created_at,updated_at) VALUES (?,?,?,?,?,?,?)')
@@ -127,8 +127,8 @@ try {
     .bind(raceId, JSON.stringify([committedRace]), now).run();
   await db.prepare('UPDATE live_state SET json=? WHERE id=\'all\'')
     .bind(JSON.stringify({
-      [pausedId]: { availability: { endMinute: 0, minutes: [], daily: [failedDay, 1, 1, 0] } },
-      [raceId]: { availability: { endMinute: 0, minutes: [], daily: [failedDay, 60, 60, 0] } },
+      [pausedId]: { st: 1, ts: now, availability: { endMinute: 0, minutes: emptyMinutes, daily: [failedDay, 1, 1, 0] } },
+      [raceId]: { st: 1, ts: now, availability: { endMinute: 0, minutes: emptyMinutes, daily: [failedDay, 60, 60, 0] } },
     })).run();
 
   const request = (path) => mf.dispatchFetch(`http://localhost${path}`);
@@ -266,12 +266,11 @@ try {
   );
   // 保留配置不可读或清理表故障时必须失败，不能静默采用默认值。
   // Fail when retention configuration or cleanup tables are unavailable.
-  const kv = await mf.getKVNamespace('CONFIG');
-  await kv.put('settings', 'not-json');
+  await db.prepare("UPDATE runtime_settings SET json='not-json' WHERE id='main'").run();
   const unavailableSettings = await mf.dispatchFetch('http://localhost/disabled');
   assert.equal(unavailableSettings.status, 500, 'settings');
   await unavailableSettings.text();
-  await kv.delete('settings');
+  await db.prepare("UPDATE runtime_settings SET json='{}' WHERE id='main'").run();
   for (const table of ['agent_commands', 'machine_history', 'events']) {
     await db.prepare(`ALTER TABLE ${table} RENAME TO fixture_unavailable`).run();
     const unavailable = await mf.dispatchFetch('http://localhost/disabled');
