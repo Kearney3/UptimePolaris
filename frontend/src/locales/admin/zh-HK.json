@@ -1146,6 +1146,7 @@
     "fieldPublicIpv6": "公網 IPv6",
     "fieldIsp": "營運商",
     "fieldRegion": "地區",
+    "fieldOs": "系統",
     "fieldTransport": "上報協議",
     "fieldUptime": "運行時長",
     "fieldLoad": "負載（1 分鐘）",

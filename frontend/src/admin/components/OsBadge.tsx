@@ -90,6 +90,14 @@ function ArmbianMark({ px }: { px: number }) {
   );
 }
 
+function OsMark({ os, px }: { os: string | null; px: number }) {
+  const hit = os ? OS_MARKS.find((entry) => entry.test.test(os)) : undefined;
+  if (!hit) return <Server size={Math.round(px * 0.9)} />;
+  if (hit.icon === 'windows') return <WindowsMark px={px} />;
+  if (hit.icon === 'armbian') return <ArmbianMark px={px} />;
+  return <SimpleMark icon={hit.icon} px={px} />;
+}
+
 export function OsBadge({
   os,
   size = 'md',
@@ -102,19 +110,22 @@ export function OsBadge({
   /** A status light on the tile's corner, as GlyphTile draws it. / 方块角落的状态灯，由 GlyphTile 绘制。 */
   badge?: Tone | 'maintenance';
 }) {
-  const hit = os ? OS_MARKS.find((entry) => entry.test.test(os)) : undefined;
-  const px = PX[size];
   return (
     <GlyphTile size={SIZE[size]} className={className} badge={badge}>
-      {!hit ? (
-        <Server size={Math.round(px * 0.9)} />
-      ) : hit.icon === 'windows' ? (
-        <WindowsMark px={px} />
-      ) : hit.icon === 'armbian' ? (
-        <ArmbianMark px={px} />
-      ) : (
-        <SimpleMark icon={hit.icon} px={px} />
-      )}
+      <OsMark os={os} px={PX[size]} />
     </GlyphTile>
+  );
+}
+
+/** Bare OS mark without the tile frame, for dense rows aligned beside flags. / 无方框底板的系统图标，用于与国旗对齐的紧凑行。 */
+export function OsGlyph({ os, size = 14 }: { os: string | null; size?: number }) {
+  return (
+    <span
+      className="inline-flex shrink-0 items-center justify-center text-[var(--polaris-ink-3)]"
+      style={{ width: size, height: size }}
+      aria-hidden="true"
+    >
+      <OsMark os={os} px={size} />
+    </span>
   );
 }

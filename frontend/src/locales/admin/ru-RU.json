@@ -1146,6 +1146,7 @@
     "fieldPublicIpv6": "Публичный IPv6",
     "fieldIsp": "Провайдер",
     "fieldRegion": "Регион",
+    "fieldOs": "ОС",
     "fieldTransport": "Транспорт",
     "fieldUptime": "Время работы",
     "fieldLoad": "Нагрузка (1 мин)",

@@ -1146,6 +1146,7 @@
     "fieldPublicIpv6": "IPv6 publique",
     "fieldIsp": "FAI",
     "fieldRegion": "Région",
+    "fieldOs": "OS",
     "fieldTransport": "Transport",
     "fieldUptime": "Disponibilité",
     "fieldLoad": "Charge (1 min)",

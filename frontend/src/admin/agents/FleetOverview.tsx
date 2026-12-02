@@ -12,7 +12,6 @@ import {
   Earth,
   Flame,
   Gauge,
-  Layers,
   WifiOff,
 } from 'lucide-react';
 import { useMemo, type ReactNode } from 'react';
@@ -21,11 +20,11 @@ import { AnimatedNumber } from '../../components/ui/MetricFigures';
 import { Meter } from '../../components/ui/MetricMeters';
 import type { Tone } from '../../types/tone';
 import { CountryFlag, countryOf } from '../components/CountryFlag';
-import { OsBadge } from '../components/OsBadge';
+
+export { countryOf };
+import { OsBadge, OsGlyph } from '../components/OsBadge';
 import { PanelHeader } from '../components/Panel';
-import { StatBand } from '../components/SummaryStats';
 import { peakResourcePercent } from './resource-model';
-import { formatBytes } from '../format';
 import type { FleetAgent, FleetSummary } from './types';
 
 /**
@@ -46,6 +45,8 @@ interface FleetOverviewProps {
   now: number;
   stateFilter: string | null;
   onFilter: (bucket: string) => void;
+  regionFilter?: string | null;
+  onRegionFilter?: (code: string) => void;
 }
 
 type MachineState = 'online' | 'never' | 'offline' | 'paused';
@@ -92,8 +93,17 @@ function formatAgo(seconds: number, t: Translator): string {
   return t('agoDays', { n: Math.round(seconds / 86400) });
 }
 
-export function FleetOverview({ agents, summary, now, stateFilter, onFilter }: FleetOverviewProps) {
+export function FleetOverview({
+  agents,
+  summary,
+  now,
+  stateFilter,
+  onFilter,
+  regionFilter,
+  onRegionFilter,
+}: FleetOverviewProps) {
   const t = useTranslations('admin.agents');
+  const { locale } = useLocale();
 
   const derived = useMemo(() => {
     const active = agents.filter((a) => a.active);
@@ -152,18 +162,38 @@ export function FleetOverview({ agents, summary, now, stateFilter, onFilter }: F
       } else versions.unknown += 1;
     }
 
+    const regionNames = (() => {
+      try {
+        return new Intl.DisplayNames([locale], { type: 'region' });
+      } catch {
+        return null;
+      }
+    })();
+    const regionCounts = new Map<string, { code: string | null; online: number; total: number }>();
+    for (const agent of agents) {
+      const code = countryOf(agent.region);
+      const key = code ?? '?';
+      const row = regionCounts.get(key) ?? { code, online: 0, total: 0 };
+      row.total += 1;
+      if (agent.active && agent.online === true) row.online += 1;
+      regionCounts.set(key, row);
+    }
+    const regions = [...regionCounts]
+      .map(([key, row]) => ({
+        key,
+        code: row.code,
+        online: row.online,
+        total: row.total,
+        name: row.code ? (regionNames?.of(row.code) ?? row.code) : t('regionUnknown'),
+      }))
+      .sort((a, b) => b.total - a.total || a.key.localeCompare(b.key));
+
     const mix = new Map<string, { os: string | null; n: number }>();
-    let cores = 0;
-    let memTotal = 0;
-    let diskTotal = 0;
     for (const agent of agents) {
       const family = familyOf(agent.os);
       const row = mix.get(family) ?? { os: agent.os, n: 0 };
       row.n += 1;
       mix.set(family, row);
-      cores += agent.cpu_cores ?? 0;
-      memTotal += agent.mem_total ?? 0;
-      diskTotal += agent.disk_total ?? 0;
     }
 
     return {
@@ -178,11 +208,9 @@ export function FleetOverview({ agents, summary, now, stateFilter, onFilter }: F
       versions,
       behindNames,
       osMix: [...mix.values()].sort((a, b) => b.n - a.n),
-      cores,
-      memTotal,
-      diskTotal,
+      regions,
     };
-  }, [agents, now]);
+  }, [agents, now, locale, t]);
 
   const fresh = derived.buckets[0].count;
 
@@ -200,7 +228,8 @@ export function FleetOverview({ agents, summary, now, stateFilter, onFilter }: F
   ] as const;
 
   return (
-    <StatBand className="grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-5">
+    <div className="polaris-card overflow-hidden">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4">
       <FleetCell
         icon={<Activity />}
         label={t('statHealth')}
@@ -360,40 +389,126 @@ export function FleetOverview({ agents, summary, now, stateFilter, onFilter }: F
         }
       />
 
-      <FleetCell
-        icon={<Layers />}
-        label={t('statTotal')}
-        value={<AnimatedNumber value={agents.length} />}
-        visual={
-          <span className="flex h-full items-center gap-2.5">
-            {derived.osMix.slice(0, 3).map((row) => (
-              <span key={familyOf(row.os)} className="flex shrink-0 items-center gap-1" title={`${row.os ?? t('osUnknown')} · ${row.n}`}>
-                <OsBadge os={row.os} size="sm" />
-                <span className="polaris-num text-[12px] text-[var(--polaris-ink-3)]">×{row.n}</span>
-              </span>
-            ))}
-            {derived.osMix.length > 3 ? (
-              <span
-                className="polaris-num inline-flex h-[22px] shrink-0 items-center rounded-full bg-[var(--polaris-active)] px-1.5 text-[11px] text-[var(--polaris-ink-3)]"
-                title={derived.osMix
-                  .slice(3)
-                  .map((row) => `${row.os ?? t('osUnknown')} · ${row.n}`)
-                  .join(' · ')}
+      </div>
+      {derived.regions.length > 0 || derived.osMix.length > 0 ? (
+        <FleetMetaBar
+          regions={derived.regions}
+          osMix={derived.osMix}
+          regionFilter={regionFilter}
+          onRegionFilter={onRegionFilter}
+          t={t}
+        />
+      ) : null}
+    </div>
+  );
+}
+
+/** Compact two-column region & OS distribution strip anchored to the bottom of the KPI frame, split along its 50% centerline. / 贴合在 KPI 卡片底部的双列地区与系统分布信息条，中线对齐上方 50% 中轴。 */
+function FleetMetaBar({
+  regions,
+  osMix,
+  regionFilter,
+  onRegionFilter,
+  t,
+}: {
+  regions: Array<{ key: string; code: string | null; name: string; online: number; total: number }>;
+  osMix: Array<{ os: string | null; n: number }>;
+  regionFilter?: string | null;
+  onRegionFilter?: (region: string) => void;
+  t: Translator;
+}) {
+  const visibleRegions = regions.length > 8 ? regions.slice(0, 7) : regions;
+  const extraRegions = regions.length > 8 ? regions.slice(7) : [];
+  const visibleOs = osMix.length > 8 ? osMix.slice(0, 7) : osMix;
+  const extraOs = osMix.length > 8 ? osMix.slice(7) : [];
+  return (
+    <div className="grid grid-cols-1 sm:grid-cols-2">
+      <div className="-ml-px flex min-w-0 items-center gap-3 border-t border-l border-[var(--polaris-line-soft)] px-5 py-2.5">
+        <span className="shrink-0 text-[11.5px] text-[var(--polaris-ink-4)]">{t('fieldRegion')}</span>
+        <span className="flex min-w-0 flex-wrap items-center gap-1">
+          {visibleRegions.map((row) =>
+            onRegionFilter ? (
+              <button
+                key={row.key}
+                type="button"
+                title={`${row.name} · ${row.online}/${row.total}`}
+                aria-pressed={regionFilter === row.key}
+                onClick={() => onRegionFilter(row.key)}
+                className={clsx(
+                  'inline-flex h-6 items-center gap-1.5 rounded-md border px-1.5 transition-colors',
+                  regionFilter === row.key
+                    ? 'border-[var(--polaris-ink)]/40 bg-[var(--polaris-active)]'
+                    : 'border-transparent hover:border-[var(--polaris-line)] hover:bg-[var(--polaris-hover)]',
+                )}
               >
-                +{derived.osMix.length - 3}
+                <span className="inline-flex h-3.5 w-3.5 shrink-0 items-center justify-center">
+                  <CountryFlag code={row.code} size={13} />
+                </span>
+                <span
+                  className={clsx(
+                    'polaris-num text-[12px] leading-none',
+                    row.online < row.total ? 'font-semibold text-danger-600' : 'text-[var(--polaris-ink-2)]',
+                  )}
+                >
+                  {row.total}
+                </span>
+              </button>
+            ) : (
+              <span
+                key={row.key}
+                title={`${row.name} · ${row.online}/${row.total}`}
+                className="inline-flex h-6 items-center gap-1.5 px-1.5"
+              >
+                <span className="inline-flex h-3.5 w-3.5 shrink-0 items-center justify-center">
+                  <CountryFlag code={row.code} size={13} />
+                </span>
+                <span
+                  className={clsx(
+                    'polaris-num text-[12px] leading-none',
+                    row.online < row.total ? 'font-semibold text-danger-600' : 'text-[var(--polaris-ink-2)]',
+                  )}
+                >
+                  {row.total}
+                </span>
               </span>
-            ) : null}
-          </span>
-        }
-        sub={[
-          derived.cores ? t('cores', { n: derived.cores }) : null,
-          derived.memTotal ? `${t('colMemory')} ${formatBytes(derived.memTotal)}` : null,
-          derived.diskTotal ? `${t('colDisk')} ${formatBytes(derived.diskTotal)}` : null,
-        ]
-          .filter(Boolean)
-          .join(' · ') || '—'}
-      />
-    </StatBand>
+            ),
+          )}
+          {extraRegions.length > 0 ? (
+            <span
+              title={extraRegions.map((row) => `${row.name} · ${row.online}/${row.total}`).join('\n')}
+              className="polaris-num inline-flex h-6 items-center px-1 text-[11.5px] leading-none text-[var(--polaris-ink-4)]"
+            >
+              +{extraRegions.length}
+            </span>
+          ) : null}
+        </span>
+      </div>
+      <div className="-ml-px flex min-w-0 items-center gap-3 border-t border-l border-[var(--polaris-line-soft)] px-5 py-2.5">
+        <span className="shrink-0 text-[11.5px] text-[var(--polaris-ink-4)]">{t('fieldOs')}</span>
+        <span className="flex min-w-0 flex-wrap items-center gap-3">
+          {visibleOs.map((row) => (
+            <span
+              key={familyOf(row.os)}
+              title={`${row.os ?? t('osUnknown')} · ${row.n}`}
+              className="inline-flex h-6 items-center gap-1.5"
+            >
+              <span className="inline-flex h-3.5 w-3.5 shrink-0 items-center justify-center">
+                <OsGlyph os={row.os} size={13} />
+              </span>
+              <span className="polaris-num text-[12px] leading-none text-[var(--polaris-ink-2)]">{row.n}</span>
+            </span>
+          ))}
+          {extraOs.length > 0 ? (
+            <span
+              title={extraOs.map((row) => `${row.os ?? t('osUnknown')} · ${row.n}`).join(' · ')}
+              className="polaris-num inline-flex h-6 items-center text-[11.5px] leading-none text-[var(--polaris-ink-4)]"
+            >
+              +{extraOs.length}
+            </span>
+          ) : null}
+        </span>
+      </div>
+    </div>
   );
 }
 

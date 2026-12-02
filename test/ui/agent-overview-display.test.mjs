@@ -52,7 +52,8 @@ const catalog = JSON.parse(readFileSync('frontend/src/locales/admin/en-US.json',
   useLocale: () => ({ locale: 'en-US' }),
   StatBand: ({ children }) => React.createElement('div', null, children),
   OsBadge: ({ os }) => React.createElement('span', null, `[${os}]`),
-  ...Object.fromEntries(['Activity', 'ArrowUpCircle', 'CircleSlash', 'Clock', 'Earth', 'Flame', 'Gauge', 'Layers', 'ShieldAlert', 'WifiOff'].map((name) => [name, lucideIcons[name]])),
+  OsGlyph: ({ os }) => React.createElement('span', { 'data-os-glyph': os }, `[${os}]`),
+  ...Object.fromEntries(['Activity', 'ArrowUpCircle', 'CheckCircle2', 'CircleSlash', 'Clock', 'Earth', 'Flame', 'Gauge', 'Layers', 'ShieldAlert', 'WifiOff'].map((name) => [name, lucideIcons[name]])),
   CountryFlag: ({ code }) => React.createElement('span', { 'data-flag': code }),
   PanelHeader: ({ title }) => React.createElement('h3', null, title),
   peakResourcePercent: () => null,
@@ -72,19 +73,23 @@ const summary = (over) => ({ online: 0, offline: 0, neverReported: 0, paused: 0,
 const overview = (agents, summ = summary({ total: agents.length })) =>
   renderToStaticMarkup(React.createElement(FleetOverview, { agents, summary: summ, now: 1000, stateFilter: null, onFilter: () => {} }));
 
-// 1. OS mix: at most three icon rows, then a +N overflow badge; the badge tooltip lists the rest.
+// 1. OS mix in FleetMetaBar: up to eight OS families render inline; beyond eight, seven render plus a +N overflow badge whose tooltip lists the rest.
 {
   const os = (family, index) => agentId({ os: `${family} 1`, name: family }, index);
-  const four = [os('Debian', 0), os('Ubuntu', 1), os('Alpine', 2), os('CentOS', 3)];
-  const html = overview(four, summary({ total: 4 }));
-  const counts = [...html.matchAll(/×(\d+)<\/span>/g)].map((m) => Number(m[1]));
-  assert.equal(counts.filter((n) => n === 1).length, 3, 'three OS icon+count pairs render');
-  assert.match(html, /\+1/, 'overflow badge shows the hidden count');
-  const badge = /title="([^"]*)"[^>]*>\+1/.exec(html)?.[1] ?? '';
-  assert.match(badge, /CentOS 1 · 1/, 'overflow tooltip lists the remaining OS and count');
+  const families = ['Debian', 'Ubuntu', 'Alpine', 'CentOS', 'Fedora', 'Rocky', 'Alma', 'Arch', 'Void'];
+  const nine = families.map((family, index) => os(family, index));
+  const html = overview(nine, summary({ total: 9 }));
+  const osSection = html.slice(html.indexOf('>OS</span>'));
+  const glyphs = [...osSection.matchAll(/data-os-glyph="([^"]*)"/g)].map((m) => m[1]);
+  assert.equal(glyphs.length, 7, 'seven OS glyphs render before overflow');
+  assert.match(osSection, /\+2/, 'overflow badge shows the hidden count');
+  const badge = /title="([^"]*)"[^>]*>\+2/.exec(osSection)?.[1] ?? '';
+  assert.match(badge, /Arch 1 · 1/, 'overflow tooltip lists the remaining OS and count');
+  assert.match(badge, /Void 1 · 1/, 'overflow tooltip lists all remaining OS families');
 
-  const three = [os('Debian', 0), os('Ubuntu', 1), os('Alpine', 2)];
-  assert.doesNotMatch(overview(three, summary({ total: 3 })), /\+\d/, 'no badge when three or fewer families');
+  const eight = families.slice(0, 8).map((family, index) => os(family, index));
+  const eightSection = overview(eight, summary({ total: 8 }));
+  assert.doesNotMatch(eightSection.slice(eightSection.indexOf('>OS</span>')), /\+\d/, 'no overflow badge when eight or fewer families');
 }
 
 // 2. Recency: stale_for_sec wins over the client clock; null falls back to now - last_reported_at.
@@ -146,12 +151,11 @@ const overview = (agents, summ = summary({ total: agents.length })) =>
 {
   const mix = ['Linux Mint 21', 'Raspberry Pi OS', 'Ubuntu 22.04', 'Ubuntu 24.04', 'Debian 12'].map((os, i) => agentId({ os, name: os }, i));
   const html = overview(mix, summary({ total: 5 }));
-  const statTotal = html.indexOf('>Total</span>');
-  const cell = html.slice(statTotal);
+  const osStart = html.indexOf('>OS</span>');
+  assert.ok(osStart > -1, 'FleetMetaBar renders the OS mix section');
+  const cell = html.slice(osStart);
   const mixRows = [...cell.matchAll(/title="([^"]*) · (\d+)"/g)].map((m) => [m[1], Number(m[2])]);
   assert.deepEqual(mixRows, [['Ubuntu 22.04', 2], ['Linux Mint 21', 1], ['Raspberry Pi OS', 1], ['Debian 12', 1]], 'Linux Mint and Raspberry Pi stay separate from other linux families');
-  const badge = /title="([^"]* · [^"]*)"[^>]*>\+1/.exec(cell)?.[1] ?? '';
-  assert.match(badge, /Debian 12 · 1/, 'overflow tooltip keeps the hidden family and its count');
 }
 
 // 5. New OS marks: Armbian draws its own emblem; Mint/Raspberry/Proxmox/NixOS/Kali/Void/Synology/Unraid resolve before generic linux.

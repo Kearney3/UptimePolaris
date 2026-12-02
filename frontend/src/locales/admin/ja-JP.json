@@ -1146,6 +1146,7 @@
     "fieldPublicIpv6": "公開 IPv6",
     "fieldIsp": "プロバイダ",
     "fieldRegion": "地域",
+    "fieldOs": "OS",
     "fieldTransport": "転送方式",
     "fieldUptime": "稼働時間",
     "fieldLoad": "負荷（1 分）",
