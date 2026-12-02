@@ -17,7 +17,7 @@ import {
   type RingHeartbeat,
   type Status,
 } from '../../types';
-import { latestAgentProbeObservation, loadProbeAgentStates, monitorProbeSource, probeAgentAvailable, pruneAgentProbeJobs, scheduleAgentProbeJobs } from '../agent/probes';
+import { latestAgentProbeObservation, loadProbeAgentStates, monitorProbeSource, probeAgentAvailable, scheduleAgentProbeJobs } from '../agent/probes';
 import { rollupAgentMetrics } from '../agent/rollup';
 import { beginAnalyticsBatch, writeHeartbeat, writeHeartbeatBatch } from '../analytics-engine';
 import { runAiTick } from '../ai/runtime';
@@ -229,7 +229,6 @@ export async function runClaimedTick(env: Env, now: number, tickOwner: string, e
   if(!options.batch&&!options.deferNotifications)await retryPending(env, now, externalBudget, 10);
   await ensureOwned();
   const monitors = (await loadMonitors(env)).filter(m=>(options.ids?options.ids.has(m.id):options.passiveOnly?!isQueueMonitor(m):true)&&(!options.batch||isQueueMonitor(m)));
-  if(!options.batch)await pruneAgentProbeJobs(env, now);
   if (!options.batch) { await scheduleLatencyJobs(env, now); await checkHostAlerts(env, now); }
   if (monitors.length === 0) return;
   const probeAgents = options.batch?new Map():await loadProbeAgentStates(env);

@@ -244,9 +244,9 @@ export async function pollAgentProbeJobs(env: Env, agent: Agent, now: number, li
   const rows = await db.query<Record<string, unknown>>(
     db.type === 'postgres'
       ? `SELECT run_id, monitor_id, probe_type, source_version, timeout_ms FROM agent_probe_jobs WHERE agent_id = $1 AND latency_target_id IS NULL AND scheduled_at <= $2 AND scheduled_at + interval_sec + $3 >= $2 AND attempts < $4 AND
-           (state = 'pending' OR (state = 'leased' AND lease_until <= $2)) ORDER BY scheduled_at LIMIT $5`
-      : `SELECT run_id, monitor_id, probe_type, source_version, timeout_ms FROM agent_probe_jobs WHERE agent_id = ? AND latency_target_id IS NULL AND scheduled_at <= ? AND scheduled_at + interval_sec + ? >= ? AND attempts < ? AND
-           (state = 'pending' OR (state = 'leased' AND lease_until <= ?)) ORDER BY scheduled_at LIMIT ?`,
+           state IN ('pending', 'leased') AND (state = 'pending' OR (state = 'leased' AND lease_until <= $2)) ORDER BY scheduled_at LIMIT $5`
+      : `SELECT run_id, monitor_id, probe_type, source_version, timeout_ms FROM agent_probe_jobs INDEXED BY idx_agent_probe_jobs_active WHERE agent_id = ? AND latency_target_id IS NULL AND scheduled_at <= ? AND scheduled_at + interval_sec + ? >= ? AND attempts < ? AND
+           state IN ('pending', 'leased') AND (state = 'pending' OR (state = 'leased' AND lease_until <= ?)) ORDER BY scheduled_at LIMIT ?`,
     db.type === 'postgres'
       ? [agent.id, now, POLL_GRACE_SEC, MAX_ATTEMPTS, limit]
       : [agent.id, now, POLL_GRACE_SEC, now, MAX_ATTEMPTS, now, limit],
@@ -391,23 +391,15 @@ export async function latestAgentProbeObservation(env: Env, monitor: Monitor, af
 
 export async function pruneAgentProbeJobs(env: Env, now: number): Promise<void> {
   const db = getDB(env);
-  await db.execute(`DELETE FROM monitor_probe_samples WHERE observed_at < ${db.type === 'postgres' ? '$1' : '?'}`, [now - 86400]);
-  await db.execute(db.type === 'postgres'
-    ? `DELETE FROM agent_probe_jobs WHERE
-         (state='expired' AND scheduled_at < $1 - 3600) OR
-         (state IN ('pending','leased') AND scheduled_at + interval_sec + $2 < $1) OR
-         (state='completed' AND consumed_at IS NOT NULL AND completed_at < $1 - 86400) OR
-         (state='completed' AND consumed_at IS NULL AND completed_at < $1 - $3) OR
-         (latency_target_id IS NULL AND NOT EXISTS (SELECT 1 FROM monitors m WHERE m.id=agent_probe_jobs.monitor_id AND m.active=1))`
-    : `DELETE FROM agent_probe_jobs WHERE
-         (state='expired' AND scheduled_at < ? - 3600) OR
-         (state IN ('pending','leased') AND scheduled_at + interval_sec + ? < ?) OR
-         (state='completed' AND consumed_at IS NOT NULL AND completed_at < ? - 86400) OR
-         (state='completed' AND consumed_at IS NULL AND completed_at < ? - ?) OR
-         (latency_target_id IS NULL AND NOT EXISTS (SELECT 1 FROM monitors m WHERE m.id=agent_probe_jobs.monitor_id AND m.active=1))`,
-    db.type === 'postgres'
-      ? [now, POLL_GRACE_SEC, RESULT_TTL_SEC]
-      : [now, POLL_GRACE_SEC, now, now, now, RESULT_TTL_SEC]);
+  const cutoff = db.type === 'postgres' ? '$1' : '?';
+  await db.commit([
+    { sql: `DELETE FROM monitor_probe_samples WHERE observed_at < ${cutoff}`, params: [now - 86400] },
+    { sql: `DELETE FROM agent_probe_jobs WHERE state='expired' AND scheduled_at < ${cutoff}`, params: [now - 3600] },
+    { sql: `DELETE FROM agent_probe_jobs WHERE state IN ('pending', 'leased') AND scheduled_at + interval_sec < ${cutoff}`, params: [now - POLL_GRACE_SEC] },
+    { sql: `DELETE FROM agent_probe_jobs WHERE state='completed' AND completed_at < ${cutoff}`, params: [now - RESULT_TTL_SEC] },
+    { sql: `DELETE FROM agent_probe_jobs WHERE latency_target_id IS NULL
+        AND NOT EXISTS (SELECT 1 FROM monitors m WHERE m.id=agent_probe_jobs.monitor_id AND m.active=1)` },
+  ]);
 }
 
 /** Machine probe rotation is an administrator setting. / 机器探测开关由管理员设置。 */

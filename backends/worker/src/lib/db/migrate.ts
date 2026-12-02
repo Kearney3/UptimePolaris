@@ -54,6 +54,7 @@ const EXPECTED_PG_MIGRATIONS = [
   '0043_agent_probe_capabilities.postgres.sql',
   '0044_runtime_settings.postgres.sql',
   '0045_agent_summary_samples.postgres.sql',
+  '0046_d1_read_indexes.postgres.sql',
 ] as const;
 
 export interface MigrateProbeResult {
@@ -143,6 +144,14 @@ export async function probeSchema(
     'idx_agent_latency_samples_series',
     'idx_agent_latency_samples_retention',
     'idx_agent_probe_jobs_latency',
+    'idx_agent_probe_jobs_active',
+    'idx_agent_probe_jobs_observed',
+    'idx_agent_commands_active',
+    'idx_agent_host_alerts_created',
+    'idx_machine_history_bucket',
+    'idx_agent_probe_jobs_expired',
+    'idx_agent_probe_jobs_deadline',
+    'idx_agent_probe_jobs_completed',
   ];
   const missingIndexes = requiredIndexes.filter((name) => !indexNames.has(name));
   if (missingIndexes.length) missing.push(`indexes:${missingIndexes.join(',')}`);

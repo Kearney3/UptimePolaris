@@ -15,8 +15,9 @@ const d1 = {
 
   /** Claimable commands: not expired, under the attempt cap, unclaimed or lease lapsed. / 可领取命令：未过期、未超尝试次数、未领取或租约已失效。 */
   pollable: `SELECT id, action, queued_at
-       FROM agent_commands
+       FROM agent_commands INDEXED BY idx_agent_commands_active
       WHERE agent_id = ? AND attempts < ? AND queued_at + ? >= ?
+        AND state IN ('pending', 'leased')
         AND (state = 'pending' OR (state = 'leased' AND lease_until <= ?))
       ORDER BY queued_at LIMIT ?`,
 
@@ -60,6 +61,7 @@ const postgres: CommandsSQL = {
   pollable: `SELECT id, action, queued_at
        FROM agent_commands
       WHERE agent_id = $1 AND attempts < $2 AND queued_at + $3 >= $4
+        AND state IN ('pending', 'leased')
         AND (state = 'pending' OR (state = 'leased' AND lease_until <= $5))
       ORDER BY queued_at LIMIT $6`,
   claim: `UPDATE agent_commands

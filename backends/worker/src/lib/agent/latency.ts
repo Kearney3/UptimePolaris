@@ -46,8 +46,8 @@ export async function pollLatencyJobs(env: Env, agent: Agent, now: number, limit
   const db = getDB(env), targets = await loadLatencyTargets(env);
   const live = await db.queryOne<{ probe_capabilities: string | null }>(hostSQL(db, 'SELECT probe_capabilities FROM machine_live WHERE agent_id=?'), [agent.id]);
   const capabilities: string[] = JSON.parse(live?.probe_capabilities ?? '[]');
-  const rows = await db.query<Record<string, unknown>>(hostSQL(db, `SELECT * FROM agent_probe_jobs WHERE agent_id=? AND latency_target_id IS NOT NULL
-    AND scheduled_at<=? AND (state='pending' OR (state='leased' AND lease_until<=?)) ORDER BY scheduled_at,run_id LIMIT 32`), [agent.id, now, now]);
+  const rows = await db.query<Record<string, unknown>>(hostSQL(db, `SELECT * FROM agent_probe_jobs${db.type === 'd1' ? ' INDEXED BY idx_agent_probe_jobs_active' : ''} WHERE agent_id=? AND latency_target_id IS NOT NULL
+    AND scheduled_at<=? AND state IN ('pending', 'leased') AND (state='pending' OR (state='leased' AND lease_until<=?)) ORDER BY scheduled_at,run_id LIMIT 32`), [agent.id, now, now]);
   const jobs: ProbeJob[] = [];
   for (const row of rows) {
     const target = targets.find(t => t.id === row.latency_target_id);
@@ -96,17 +96,18 @@ export async function latencySummaries(env: Env, ids: string[], publicView: bool
   const db = getDB(env), targets = (await loadLatencyTargets(env)).filter(t => !publicView || t.enabled && t.is_public);
   const result = new Map<string, (LatencySummary & { avg_ms?: number | null; p95_ms?: number | null })[]>();
   if (!ids.length) return result;
-  for (let offset = 0; offset < ids.length; offset += 80) {
-    const chunk = ids.slice(offset, offset + 80);
-    const sql = `SELECT * FROM (SELECT target_id,agent_id,latency_ms,success,checked_at,ROW_NUMBER() OVER (PARTITION BY agent_id,target_id ORDER BY checked_at DESC,id DESC) AS rn
-      FROM agent_latency_samples WHERE agent_id IN (${chunk.map(() => '?').join(',')}) AND checked_at<=?${since === undefined ? '' : ' AND checked_at>=?'}) ranked ${since === undefined ? 'WHERE rn<=20' : ''} ORDER BY checked_at,rn DESC`;
-    const rows = await db.query<Record<string, unknown>>(hostSQL(db, sql), [...chunk, new Date(now * 1000).toISOString(), ...(since === undefined ? [] : [new Date(since * 1000).toISOString()])]);
-    for (const id of chunk) result.set(id, targets.filter(t => assigned(t, id)).map(target => {
-      const points: LatencyPoint[] = rows.filter(r => r.agent_id === id && r.target_id === target.id).map(r => ({ checked_at: String(r.checked_at), latency_ms: r.latency_ms == null ? null : Number(r.latency_ms), success: Number(r.success) === 1 }));
+  const nowIso = new Date(now * 1000).toISOString();
+  for (const id of ids) {
+    result.set(id, await Promise.all(targets.filter(t => assigned(t, id)).map(async target => {
+      const sql = `SELECT latency_ms,success,checked_at FROM agent_latency_samples WHERE agent_id=? AND target_id=? AND checked_at<=?${since === undefined
+        ? ' ORDER BY checked_at DESC,id DESC LIMIT 20' : ' AND checked_at>=? ORDER BY checked_at,id'}`;
+      const rows = await db.query<Record<string, unknown>>(hostSQL(db, sql), [id, target.id, nowIso, ...(since === undefined ? [] : [new Date(since * 1000).toISOString()])]);
+      if (since === undefined) rows.reverse();
+      const points: LatencyPoint[] = rows.map(r => ({ checked_at: String(r.checked_at), latency_ms: r.latency_ms == null ? null : Number(r.latency_ms), success: Number(r.success) === 1 }));
       const summary = latencySummary(points);
       return { target_id: target.id, name: target.name, protocol: target.protocol, latest_ms: summary.latest_ms, loss_percent: summary.loss_percent, points: summary.points,
         ...(since === undefined ? {} : { avg_ms: summary.avg_ms, p95_ms: summary.p95_ms }) };
-    }));
+    })));
   }
   return result;
 }

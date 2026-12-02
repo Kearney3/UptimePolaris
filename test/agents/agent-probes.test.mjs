@@ -478,6 +478,8 @@ try {
   assert.equal(staleCreate.status, 400);
   assert.equal(staleCreate.body.error, 'agent_probe_capability_required');
 
+  assert.ok((await db.prepare('SELECT COUNT(*) AS n FROM agent_probe_jobs').first()).n > 0, 'minute ticks leave retention cleanup to housekeeping');
+  await request(`/__prune?now=${now + 90300}`);
   const jobsCount = await db.prepare('SELECT COUNT(*) AS n FROM agent_probe_jobs').first();
   assert.equal(jobsCount.n, 0);
   const pgNormalization = await request('/__pg-normalize');
@@ -488,3 +490,4 @@ try {
 }
 
 await import('./agent-probe-capabilities.test.mjs');
+await import('./agent-read-indexes.test.mjs');
