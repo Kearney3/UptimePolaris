@@ -75,7 +75,13 @@ const VALUE_INK: Record<'down' | 'warn' | 'none', string> = {
 /** The family an OS string belongs to, for the mix: "Ubuntu 24.04" and "Ubuntu 22.04" are one row. / 系统字符串所属的系列，用于汇总；例如两个 Ubuntu 版本归为一行。 */
 function familyOf(os: string | null): string {
   if (!os) return '?';
-  return os.trim().split(/[\s/_-]+/)[0].toLowerCase() || '?';
+  const trimmed = os.trim().toLowerCase();
+  if (!trimmed) return '?';
+  // Multi-word distro names must not collapse into their generic first token.
+  // 多词发行版名不能折叠成通用的第一个词。
+  if (/^linux\s+mint\b/.test(trimmed)) return 'linux-mint';
+  if (/^raspberry\s+pi\b/.test(trimmed)) return 'raspberry-pi';
+  return trimmed.split(/[\s/_-]+/)[0] || '?';
 }
 
 export function FleetOverview({ agents, summary, now, stateFilter, onFilter }: FleetOverviewProps) {
@@ -112,7 +118,12 @@ export function FleetOverview({ agents, summary, now, stateFilter, onFilter }: F
       { key: '>30m', max: Infinity, count: 0 },
     ];
     for (const agent of active) {
-      const silence = agent.last_reported_at === null ? Infinity : now - agent.last_reported_at;
+      // Same silence measure as the table's “最后上报” column: the server's
+      // `stale_for_sec` when present, the client clock only as a fallback.
+      // 与表格“最后上报”列同一静默度量：优先用服务端 `stale_for_sec`，
+      // 仅在其缺失时回退到客户端时钟。
+      const silence =
+        agent.stale_for_sec ?? (agent.last_reported_at === null ? Infinity : Math.max(0, now - agent.last_reported_at));
       const bucket = buckets.find((b) => silence < b.max) ?? buckets[buckets.length - 1];
       bucket.count += 1;
     }
@@ -308,15 +319,23 @@ export function FleetOverview({ agents, summary, now, stateFilter, onFilter }: F
         label={t('statTotal')}
         value={<AnimatedNumber value={agents.length} />}
         visual={
-          <span className="flex h-full items-center gap-2.5 overflow-hidden">
-            {derived.osMix.slice(0, 4).map((row) => (
+          <span className="flex h-full items-center gap-2.5">
+            {derived.osMix.slice(0, 3).map((row) => (
               <span key={familyOf(row.os)} className="flex shrink-0 items-center gap-1" title={`${row.os ?? t('osUnknown')} · ${row.n}`}>
                 <OsBadge os={row.os} size="sm" />
                 <span className="polaris-num text-[12px] text-[var(--polaris-ink-3)]">×{row.n}</span>
               </span>
             ))}
-            {derived.osMix.length > 4 ? (
-              <span className="polaris-num text-[12px] text-[var(--polaris-ink-4)]">+{derived.osMix.length - 4}</span>
+            {derived.osMix.length > 3 ? (
+              <span
+                className="polaris-num inline-flex h-[22px] shrink-0 items-center rounded-full bg-[var(--polaris-active)] px-1.5 text-[11px] text-[var(--polaris-ink-3)]"
+                title={derived.osMix
+                  .slice(3)
+                  .map((row) => `${row.os ?? t('osUnknown')} · ${row.n}`)
+                  .join(' · ')}
+              >
+                +{derived.osMix.length - 3}
+              </span>
             ) : null}
           </span>
         }
@@ -451,6 +470,75 @@ function MachineDots({ agents, t }: { agents: FleetAgent[]; t: Translator }) {
 
 const RECENCY_FILL = ['bg-[var(--polaris-rail-up)]', 'bg-warning/60', 'bg-warning', 'bg-danger'];
 
+/** Up to sixteen per-machine lights per region; larger regions collapse to a proportional bar. / 每个地区最多十六个逐机状态灯；超过后折叠为比例条。 */
+const REGION_DOT_LIMIT = 16;
+
+/** One region's machines as discrete lights (or one proportional bar), so an all-green row never reads as partial downtime. / 一个地区的机器用逐机灯（或比例条）表示，全绿的一行不会被误读为部分停机。 */
+function RegionRow({
+  row,
+  maxTotal,
+  totalAgents,
+  t,
+}: {
+  row: { code: string | null; name: string; online: number; total: number; agents: FleetAgent[] };
+  maxTotal: number;
+  totalAgents: number;
+  t: Translator;
+}) {
+  const label: Record<MachineState, string> = {
+    online: t('stateOnline'),
+    never: t('stateNever'),
+    offline: t('stateOffline'),
+    paused: t('statePaused'),
+  };
+  const sorted = row.agents
+    .map((agent) => ({ agent, state: stateOf(agent) }))
+    .sort((a, b) => STATE_ORDER[a.state] - STATE_ORDER[b.state]);
+  const share = totalAgents > 0 ? Math.round((row.total / totalAgents) * 100) : 0;
+
+  return (
+    <li className="flex items-center gap-3 rounded-lg px-1.5 py-2">
+      <CountryFlag code={row.code} size={18} />
+      <span className="w-28 shrink-0 truncate text-[13px] text-[var(--polaris-ink)]">{row.name}</span>
+      {row.total <= REGION_DOT_LIMIT ? (
+        <span className="flex min-w-0 flex-1 items-center gap-1">
+          {sorted.map(({ agent, state }) => (
+            <span key={agent.id} title={`${agent.name} · ${label[state]}`} className={clsx('h-3 w-2 rounded-[3px]', STATE_FILL[state])} />
+          ))}
+        </span>
+      ) : (
+        <span className="flex min-w-0 flex-1 items-center">
+          {/* No grey track behind the segments: the bar's own length already carries the region's size. / 段后无灰色轨道：条长本身已表达地区规模。 */}
+          <span
+            className="flex h-1.5 gap-[2px] overflow-hidden rounded-full first:rounded-l-full last:rounded-r-full"
+            style={{ width: `${(row.total / maxTotal) * 100}%` }}
+          >
+            {(['online', 'never', 'offline', 'paused'] as const)
+              .map((state) => ({ state, n: sorted.filter((entry) => entry.state === state).length }))
+              .filter((entry) => entry.n > 0)
+              .map((entry) => (
+                <span key={entry.state} className={clsx('h-full', STATE_FILL[entry.state])} style={{ width: `${(entry.n / row.total) * 100}%` }} />
+              ))}
+          </span>
+        </span>
+      )}
+      <span className="polaris-num shrink-0 text-right text-[12px] text-[var(--polaris-ink-4)]">
+        {row.online === row.total ? (
+          <span>
+            <span className="font-semibold text-[var(--polaris-ink)]">{row.total}</span>
+            <span className="ml-1">{share}%</span>
+          </span>
+        ) : (
+          <span>
+            <span className="font-semibold text-danger-600">{row.online}</span>
+            <span>/{row.total}</span>
+          </span>
+        )}
+      </span>
+    </li>
+  );
+}
+
 /** How long ago each machine last reported, in four buckets with their labels under them. / 各机器距上次上报的时间分为四个桶，标签显示在下方。 */
 function RecencyBars({ buckets }: { buckets: Array<{ key: string; count: number }> }) {
   const reduced = useReducedMotion();
@@ -525,12 +613,13 @@ export function FleetInsights({ agents, onOpen }: { agents: FleetAgent[]; onOpen
         return null;
       }
     })();
-    const counts = new Map<string, { code: string | null; online: number; total: number }>();
+    const counts = new Map<string, { code: string | null; online: number; total: number; agents: FleetAgent[] }>();
     for (const agent of agents) {
       const code = countryOf(agent.region);
       const key = code ?? '?';
-      const row = counts.get(key) ?? { code, online: 0, total: 0 };
+      const row = counts.get(key) ?? { code, online: 0, total: 0, agents: [] };
       row.total += 1;
+      row.agents.push(agent);
       if (agent.active && agent.online === true) row.online += 1;
       counts.set(key, row);
     }
@@ -560,26 +649,9 @@ export function FleetInsights({ agents, onOpen }: { agents: FleetAgent[]; onOpen
       <section className="polaris-card p-5">
         <PanelHeader icon={<Earth />} title={t('regionTitle')} description={t('regionHint')} className="mb-3" />
         <ul className="flex flex-col">
-          {regions.slice(0, 6).map((row) => {
-            const onlinePct = row.total > 0 ? (row.online / row.total) * 100 : 0;
-            return (
-              <li key={row.code ?? 'unknown'} className="flex items-center gap-3 rounded-lg px-1.5 py-2">
-                <CountryFlag code={row.code} size={18} />
-                <span className="w-28 shrink-0 truncate text-[13px] text-[var(--polaris-ink)]">{row.name}</span>
-                <div className="flex h-1.5 flex-1 overflow-hidden rounded-full bg-[var(--polaris-rail-empty)]">
-                  {row.online > 0 ? (
-                    <span
-                      className={clsx('h-full bg-[var(--polaris-rail-up)]', onlinePct >= 100 ? 'rounded-full' : 'rounded-l-full')}
-                      style={{ width: `${onlinePct}%` }}
-                    />
-                  ) : null}
-                </div>
-                <span className="polaris-num w-14 shrink-0 text-right text-[12px] text-[var(--polaris-ink-4)]">
-                  <span className="font-semibold text-[var(--polaris-ink)]">{row.online}</span> / {row.total}
-                </span>
-              </li>
-            );
-          })}
+          {regions.slice(0, 6).map((row) => (
+            <RegionRow key={row.code ?? 'unknown'} row={row} maxTotal={Math.max(...regions.map((r) => r.total), 1)} totalAgents={agents.length} t={t} />
+          ))}
         </ul>
       </section>
 

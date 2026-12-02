@@ -8,12 +8,20 @@ import {
   siDebian,
   siFedora,
   siFreebsd,
+  siKalilinux,
   siLinux,
+  siLinuxmint,
+  siNixos,
   siOpensuse,
   siOpenwrt,
+  siProxmox,
+  siRaspberrypi,
   siRedhat,
   siRockylinux,
+  siSynology,
   siUbuntu,
+  siUnraid,
+  siVoidlinux,
   type SimpleIcon,
 } from 'simple-icons';
 import type { GlyphSize } from '../../components/ui/GlyphTile';
@@ -32,8 +40,9 @@ import { SimpleMark } from '../notifications/ProviderLogo';
  * 而机器列表更多用于快速浏览。simple-icons 不含 Windows 标志，因此在此绘制四格图形；
  * 未识别系统回退到普通服务器图标。
  */
-const OS_MARKS: Array<{ test: RegExp; icon: SimpleIcon | 'windows' }> = [
+const OS_MARKS: Array<{ test: RegExp; icon: SimpleIcon | 'windows' | 'armbian' }> = [
   { test: /ubuntu/i, icon: siUbuntu },
+  { test: /armbian/i, icon: 'armbian' },
   { test: /debian/i, icon: siDebian },
   { test: /centos/i, icon: siCentos },
   { test: /rocky/i, icon: siRockylinux },
@@ -47,6 +56,16 @@ const OS_MARKS: Array<{ test: RegExp; icon: SimpleIcon | 'windows' }> = [
   { test: /mac|darwin|os x/i, icon: siApple },
   { test: /freebsd/i, icon: siFreebsd },
   { test: /openwrt/i, icon: siOpenwrt },
+  // These must precede the generic /linux/ match, or their names never reach them.
+  // 这些匹配必须排在通用 /linux/ 之前，否则永远轮不到它们。
+  { test: /linux ?mint|\bmint\b/i, icon: siLinuxmint },
+  { test: /proxmox|\bpve\b/i, icon: siProxmox },
+  { test: /nixos/i, icon: siNixos },
+  { test: /raspbian|raspberry/i, icon: siRaspberrypi },
+  { test: /kali/i, icon: siKalilinux },
+  { test: /void/i, icon: siVoidlinux },
+  { test: /synology|\bdsm\b/i, icon: siSynology },
+  { test: /unraid/i, icon: siUnraid },
   { test: /linux/i, icon: siLinux },
 ];
 
@@ -57,6 +76,15 @@ function WindowsMark({ px }: { px: number }) {
   return (
     <svg viewBox="0 0 24 24" width={px} height={px} role="img" aria-label="Windows">
       <path fill="#0078D4" d="M3 5.1 10.4 4v7.2H3zM11.4 3.9 21 2.5v8.7h-9.6zM3 12.3h7.4v7.2L3 18.4zM11.4 12.3H21v8.8l-9.6-1.4z" />
+    </svg>
+  );
+}
+
+/** Armbian's mark is not in simple-icons; its flame-leaning emblem in coral red. / simple-icons 不含 Armbian 标志；此处绘制其珊瑚红色的徽标。 */
+function ArmbianMark({ px }: { px: number }) {
+  return (
+    <svg viewBox="0 0 24 24" width={px} height={px} role="img" aria-label="Armbian">
+      <path fill="#D83A2E" d="M12 2.2c.5 2.6 1.7 4.6 3.2 6.3 1.2 1.4 2.6 2.7 3.5 4.4.9 1.8 1.2 3.9.5 5.8-.8 2.1-2.7 3.6-4.9 4.2.8-1 1.2-2.3 1-3.6-.2-1.5-1.1-2.7-2.2-3.7-.4 1.3-1.2 2.4-2.3 3.2-1 .8-1.9 1.7-2.3 2.9-.3 1-.2 2 .3 2.9-2.7-.9-4.9-3.2-5.6-6-.6-2.4 0-4.9 1.4-6.9 1-1.5 2.4-2.6 3.5-4C9.9 6 10.9 4.2 12 2.2z" />
     </svg>
   );
 }
@@ -78,6 +106,8 @@ export function OsBadge({
         <Server size={Math.round(px * 0.9)} />
       ) : hit.icon === 'windows' ? (
         <WindowsMark px={px} />
+      ) : hit.icon === 'armbian' ? (
+        <ArmbianMark px={px} />
       ) : (
         <SimpleMark icon={hit.icon} px={px} />
       )}
